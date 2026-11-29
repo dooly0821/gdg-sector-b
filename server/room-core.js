@@ -95,7 +95,13 @@ function command(room,p,cmd){
  const staticBlocks=world(room).blocks,blocks=staticBlocks.concat(lockerDoorBlocks(s));
  if(cmd.type==='jump'&&!p.motionMode)p.jump=true;
  if(cmd.type==='slide'&&!p.motionMode)s.slideRequested=true;
- if(cmd.type==='signal'&&!closedLocker(s)){const signal=emitSignal(s,q,blocks);if(signal)pushEvent(room,{type:'signal',player:p.id,x:signal.x,z:signal.z});else pushEvent(room,{type:'notice',player:p.id,message:'F 신호 · 손전등을 켜고 열린 공간을 조준하세요 (12초 재사용 대기).'});}
+ if(cmd.type==='signal'&&!closedLocker(s)){
+  // Aim at the click-time view without changing the authoritative player orientation.
+  const yaw=s.yaw,pitch=s.pitch;let signal;
+  try{if(Number.isFinite(cmd.yaw)&&Number.isFinite(cmd.pitch)){s.yaw=clamp(cmd.yaw,-1e4,1e4);s.pitch=clamp(cmd.pitch,-1.3,1.3);}signal=emitSignal(s,q,blocks);}
+  finally{s.yaw=yaw;s.pitch=pitch;}
+  if(signal)pushEvent(room,{type:'signal',player:p.id,x:signal.x,z:signal.z});else pushEvent(room,{type:'notice',player:p.id,message:'좌클릭 신호 · 손전등을 켜고 열린 공간을 조준하세요 (12초 재사용 대기).'});
+ }
  if(cmd.type==='torch'){if(!s.handAction)toggleFlashlight(s);}
  if(cmd.type==='use'&&reviveTarget(room,p)){p.reviveHeld=p.input.keys.includes('KeyE');if(s.handAction&&!s.handAction.result){s.handAction=null;s.pendingUse=null;}}
  else if(cmd.type==='use'&&!s.handAction&&!s.pendingUse){
