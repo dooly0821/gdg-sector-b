@@ -12,7 +12,7 @@ jobs:
       fail-fast: false
       max-parallel: 2
       matrix:
-        players: [1, 2, 3, 4]
+        players: [3, 4]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4

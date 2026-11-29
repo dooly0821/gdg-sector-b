@@ -47,6 +47,11 @@ try{
  if(count>1)assert(after.every(a=>a.phase==='playing'&&a.players===count&&a.connection==='connected'));
  console.log('PLAY_MATRIX '+JSON.stringify({count,before,after,statuses,requests:latencies.length,medianMs:latencies.sort((a,b)=>a-b)[Math.floor(latencies.length/2)]??null,errors}));
 }finally{
- await Promise.allSettled(pages.map(p=>p.evaluate(()=>qa.leave())));
- await browser?.close();server.kill();
+ const leaves=await Promise.allSettled(pages.map(p=>p.evaluate(()=>qa.leave())));
+ // Drain pending intercepted network requests before destroying browser contexts.
+ const drains=await Promise.allSettled(pages.map(p=>p.unrouteAll({behavior:'wait'})));
+ console.log('PLAY_CLEANUP '+JSON.stringify({count,leaves:leaves.map(x=>x.status==='fulfilled'?x.value??null:false),drains:drains.map(x=>x.status)}));
+ try{await browser?.close();}finally{server.kill();}
+ if(count>1)assert(leaves.every(x=>x.status==='fulfilled'&&x.value===true),'all isolated clients must leave');
+ assert(drains.every(x=>x.status==='fulfilled'),'intercepted requests must drain');
 }
