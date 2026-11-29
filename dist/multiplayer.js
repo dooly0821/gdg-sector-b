@@ -165,7 +165,7 @@ export function applyCoopSnapshot(s,snap,first=false){
   s.netCorrection=[dx*weight,dz*weight];
  }else s.netCorrection=[0,0];
  s.netGrounded=!!v.grounded&&!v.vault;s.netOnRail=!!v.onRail;
- if(first||revived){s.yaw=v.yaw;s.pitch=v.pitch;s.coopVisualClock=snap.elapsed??0;}else if(hidden&&!oldHidden){s.yaw=0;s.pitch=0;}
+ if(first||revived){s.yaw=v.yaw;s.pitch=v.pitch;s.coopVisualClock=snap.elapsed??0;}
  for(const k of ['cargo','states','parked','deliveryOrder','deliveryBays','lockers','lockerRevision','elapsed','cargoDeadlines','shiftEvents','powerZones','signals'])s[k]=snap[k];
  s.difficultyLevel=snap.difficulty?.level??'normal';s.startCount=snap.startCount??1;
  const prevAction=s.handAction;

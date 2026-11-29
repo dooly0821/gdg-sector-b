@@ -11,12 +11,12 @@ import {sectorName,clock,telemetry,progressBar,decorateManual,updateHud} from '.
 import {normalizeNickname,escapeNickname} from './nickname.js';
 import {PUBLIC_SERVERS,serverName} from './public-servers.js';
 import {CoopClient,peerLayers,applyCoopSnapshot,interpolateCoopHaunt,advanceCoopPrediction} from './multiplayer.js';
-import {REVIVE_SECONDS,findReviveTarget} from './revive.js';
+import {REVIVE_SECONDS,findReviveTarget,reviveGauge} from './revive.js';
 import {spectatorTarget,spectatorCamera,rescueLayers} from './spectator.js';
 import {remoteAt} from './net-smoothing.js';
 import {drawTraversalDebug} from './traversal-debug.js';
 import {equipmentClearance,nearbyBlocks} from './contact.js';
-import {posePoint,renderPosition,shiftPrevious,mouseDelta,blockGameplayShortcut,frameBudget} from './frame-pacing.js';
+import {posePoint,renderPosition,shiftPrevious,mouseLookDelta,blockGameplayShortcut,frameBudget} from './frame-pacing.js';
 import {updateHaunt,hauntLayers,SPAWN_BALANCE} from './haunt.js';
 import {HIDING_POINTS,REFUGES} from './annex.js';
 import {DENSE_PROPS} from './density.js';
@@ -46,7 +46,7 @@ function beep(hz,time=.12,type='sine',gain=.1){if(!sound||!settings.audio||setti
 const reducedLureMotion=matchMedia('(prefers-reduced-motion: reduce)');
 function lureJingle(){if(!sound||!settings.audio||settings.volume<=0)return;const o=sound.createOscillator(),g=sound.createGain(),t=sound.currentTime,v=Math.max(.0001,.055*(settings.volume??1));o.type='triangle';for(const [i,hz] of [392,523.25,659.25,783.99,523.25].entries()){o.frequency.setValueAtTime(hz,t+i*.075);g.gain.setValueAtTime(v,t+i*.075);g.gain.exponentialRampToValueAtTime(.0001,t+i*.075+.066);}o.connect(g);g.connect(sound.destination);o.onended=()=>{o.disconnect();g.disconnect();};o.start(t);o.stop(t+.39);}
 function say(line,duration=5){$('#radio').innerHTML='<strong>관제실</strong>'+line;radioUntil=performance.now()+duration*1000;}
-const rows=[['W A S D','이동'],['MOUSE','시점 회전'],['SHIFT','달리기'],['C (누르고 유지)','앉기 / 은신'],['V','달리기 / 공중 슬라이딩 · 종료 후 0.4초 재사용 대기'],['F','손전등 유인 신호 · 12초 재사용 대기'],['위협 경보','화살표 방향으로 귀신 접근 · 즉시 도주'],['C + W A S D','앉은 채 이동 / 낮은 은신처 진입'],['W + SPACE','난간 · 선반 · 상자 위 자유 점프'],['SHIFT + W + SPACE','달리면서 난간 점프'],['W + C + SPACE','전진 버니합 · 도약할 때만 가속'],['A / D','공중 방향 조절 · 추가 가속 없음'],['SPACE / WHEEL','기본 점프 (약 1.2m) · 연속 점프'],['C + SPACE','앉기 점프 (약 1m) · 버니합 가속 시 최대 1.35m'],['Q','손전등 들기 / 내리기'],['E','상자 들기 · 내려놓기 / 쓰러진 팀원 근처 '+REVIVE_SECONDS+'초 유지해 구조'],['M','전체 지도 확대 / 축소'],['ENTER','멀티 팀 채팅 열기 / 전송'],['ESC','채팅 닫기 / 일시 정지']];
+const rows=[['W A S D','이동'],['MOUSE','시점 회전'],['SHIFT','달리기'],['C (누르고 유지)','앉기 / 은신'],['V','달리기 / 공중 슬라이딩 · 종료 후 0.4초 재사용 대기'],['F','즉시 180도 뒤돌기'],['손전등 ON + 좌클릭','유인 신호 · 12초 재사용 대기'],['위협 경보','화살표 방향으로 귀신 접근 · 즉시 도주'],['C + W A S D','앉은 채 이동 / 낮은 은신처 진입'],['W + SPACE','난간 · 선반 · 상자 위 자유 점프'],['SHIFT + W + SPACE','달리면서 난간 점프'],['W + C + SPACE','전진 버니합 · 도약할 때만 가속'],['A / D','공중 방향 조절 · 추가 가속 없음'],['SPACE / WHEEL','기본 점프 (약 1.2m) · 연속 점프'],['C + SPACE','앉기 점프 (약 1m) · 버니합 가속 시 최대 1.35m'],['Q','손전등 들기 / 내리기'],['E','상자 들기 · 내려놓기 / 쓰러진 팀원 근처 '+REVIVE_SECONDS+'초 유지해 구조'],['M','전체 지도 확대 / 축소'],['ENTER','멀티 팀 채팅 열기 / 전송'],['ESC','채팅 닫기 / 일시 정지']];
 const links='<a class="doc" href="characters.html" target="_blank" rel="noopener">캐릭터 검수실 ↗</a><div class="panel-actions"><a class="doc" href="unity-migration.html" target="_blank" rel="noopener">Unity 이식 가이드 ↗</a></div>';
 function action(name,label,primary=false){return '<button class="'+(primary?'primary':'secondary')+'" data-action="'+name+'">'+label+'</button>';}
 const emptyMapBlocks=[],sceneCache=new Map();let renderLayout=null;
@@ -236,7 +236,7 @@ function clockOut(){
  $('#modal').hidden=true;$('#briefing').hidden=true;$('#play').hidden=true;$('#ended').hidden=false;
  $('#ended button').focus();if(document.pointerLockElement===canvas)document.exitPointerLock();audioOn();
 }
-function releaseGameInput(){clearThreatHud();clearSignalFeedback($('#signal-markers'),$('#signal-status'));if(session)session.warningShown=[];keys.clear();jump=false;drag=false;coop?.inputChanged();if(session){session.renderPrevious=null;session.slideRequested=false;}accumulator=0;last=performance.now();}
+function releaseGameInput(){lookReady=performance.now()+65;clearThreatHud();clearSignalFeedback($('#signal-markers'),$('#signal-status'));if(session)session.warningShown=[];keys.clear();jump=false;drag=false;coop?.inputChanged();if(session){session.renderPrevious=null;session.slideRequested=false;}accumulator=0;last=performance.now();}
 function pauseShift(show=true){if(mode!=='game')return;closeTeamChat(false);mode='paused';releaseGameInput();cancelAnimationFrame(raf);if(document.pointerLockElement===canvas)document.exitPointerLock();audioOn();if(show)openPane('pause');}
 async function lock(){if(chatOpen||grabbing||document.pointerLockElement===canvas)return;grabbing=true;try{await canvas.requestPointerLock();}catch{}finally{grabbing=false;}}
 function resume(){if(session?.failed&&coopStarting){beginSpectator();return;}if(!renderer||session?.failed)return;canvas.classList.remove('captured');mode='game';pane='';$('#modal').hidden=true;$('#briefing').hidden=true;$('#play').hidden=false;canvas.focus();lock();audioOn();last=performance.now();accumulator=0;session.renderPrevious=null;cancelAnimationFrame(raf);raf=requestAnimationFrame(frame);}
@@ -248,11 +248,12 @@ function beginSpectator(){
  if(document.pointerLockElement===canvas)document.exitPointerLock();audioOn();last=performance.now();cancelAnimationFrame(raf);raf=requestAnimationFrame(frame);
 }
 function switchSpectator(direction){const p=spectatorTarget(coop?.snapshot?.players,coop?.snapshot?.you,spectateId,direction);if(p){spectateId=p.id;spectateCamera=null;}}
-function updateRescueMarkers(s,eye){
+function updateRescueMarkers(s,eye,down=null,me=null){
  const host=$('#rescue-markers');if(!host)return;
  const players=coopStarting?coop?.snapshot?.players??[]:[],seen=new Set();
- for(const p of players){if(!p.failed||p.id===coop?.snapshot?.you)continue;seen.add(p.id);let el=[...host.children].find(n=>n.dataset.player===p.id);if(!el){el=document.createElement('div');el.dataset.player=p.id;el.className='rescue-marker';const icon=document.createElement('b');icon.textContent='✚';const label=document.createElement('span');el.append(icon,label);host.append(el);}
-  const d=Math.round(Math.hypot(p.x-eye[0],p.y-eye[1],p.z-eye[2])),clip=renderer.project([p.x,p.y+.85,p.z]);el.hidden=!clip||Math.abs(clip[0])>1.02||Math.abs(clip[1])>1.02;if(!el.hidden){el.style.transform='translate('+((clip[0]+1)*50/100*host.clientWidth)+'px,'+((1-clip[1])*50/100*host.clientHeight)+'px) translate(-50%,-100%)';textIfChanged(el.lastElementChild,p.name+' · 구조 '+d+'m');}
+ for(const p of players){if(!p.failed||p.id===coop?.snapshot?.you)continue;seen.add(p.id);let el=[...host.children].find(n=>n.dataset.player===p.id);if(!el){el=document.createElement('div');el.dataset.player=p.id;el.className='rescue-marker';const icon=document.createElement('b');icon.textContent='✚';const label=document.createElement('span');const ring=document.createElement('div');ring.className='rescue-ring';ring.hidden=true;const count=document.createElement('strong'),hint=document.createElement('small');ring.append(count,hint);el.append(icon,ring,label);host.append(el);}
+  const active=down?.id===p.id&&!s.failed,ring=el.querySelector('.rescue-ring');el.classList.toggle('revive-active',active);ring.hidden=!active;if(active){const {percent,remaining}=reviveGauge(me,p);if(ring.dataset.percent!==String(percent)){ring.dataset.percent=String(percent);ring.style.setProperty('--revive-progress',percent+'%');}textIfChanged(ring.firstElementChild,remaining+'s');textIfChanged(ring.lastElementChild,percent>0?percent+'%':'E 유지');}
+  const d=Math.round(Math.hypot(p.x-eye[0],p.y-eye[1],p.z-eye[2])),clip=renderer.project([p.x,p.y+(active?.65:.85),p.z]);el.hidden=!clip||Math.abs(clip[0])>1.02||Math.abs(clip[1])>1.02;if(!el.hidden){el.style.transform='translate('+((clip[0]+1)*50/100*host.clientWidth)+'px,'+((1-clip[1])*50/100*host.clientHeight)+'px) translate(-50%,-100%)';textIfChanged(el.lastElementChild,p.name+' · 구조 '+d+'m');}
  }
  for(const el of [...host.children])if(!seen.has(el.dataset.player))el.remove();
 }
@@ -340,7 +341,7 @@ function use(target=null,locked=false){
  if(coopStarting&&coop){const blocks=nearbyBlocks(worlds[0].blocks,session.x,session.z).concat(lockerDoorBlocks(session)),t=handlingTarget(session,blocks);const index=t&&!t.drop&&!t.dock&&canUse(session,t,blocks)?t.index:null;coop.command('use',{cargoIndex:index,yaw:session.yaw,pitch:session.pitch});return;}
  const staticBlocks=worlds[0].blocks,blocks=staticBlocks.concat(lockerDoorBlocks(session));
  if(!locked&&!closedLocker(session)){const panel=powerTarget(session,blocks);if(panel){const e=toggleZone(session,panel);say(e.message,3);beep(180,.12,'triangle',.06);return;}}
- if(!locked&&!session.handAction&&!session.pendingUse){const l=lockerTarget(session,staticBlocks);if(l&&session.carried<0){const result=useLocker(session,l);if(result==='opening'||result==='closing'){beep(112,.19,'triangle',.08);if(result==='closing')session.lockerLook={yaw:session.yaw,pitch:session.pitch,t:0};}else if(result==='step-back')say('문이 열릴 공간이 필요합니다. 한 걸음 물러서서 E를 누르세요.',2.5);else if(result==='enter-first')say('문이 열린 상태입니다. 내부 중앙으로 들어가 E를 누르세요.',2.5);return;}}
+ if(!locked&&!session.handAction&&!session.pendingUse){const l=lockerTarget(session,staticBlocks);if(l&&session.carried<0){const result=useLocker(session,l);if(result==='opening'||result==='closing'){beep(112,.19,'triangle',.08);}else if(result==='step-back')say('문이 열릴 공간이 필요합니다. 한 걸음 물러서서 E를 누르세요.',2.5);else if(result==='enter-first')say('문이 열린 상태입니다. 내부 중앙으로 들어가 E를 누르세요.',2.5);return;}}
  target??=handlingTarget(session,blocks);
  if(session.handAction||session.pendingUse||!canUse(session,target,blocks,locked))return;
  // Match the server: lock the valid interaction immediately instead of waiting for torch stow.
@@ -379,7 +380,7 @@ function frame(now){if(mode!=='game')return;const rawDt=Math.max(0,(now-last)/10
  if(coopStarting&&coop?.snapshot?.phase==='playing'){const before=posePoint(s);advanceCoopPrediction(s,worlds[0].blocks,dynamic,dt,now);s.renderPrevious=shiftPrevious(s.renderPrevious,before,posePoint(s));}
  if((s.collisionRecovery||s.netRecoveryNeeded)&&now-(s.lastRecoveryNotice??-6000)>5000){s.lastRecoveryNotice=now;say(s.collisionRecovery?'장애물 충돌 복구 중 · 주변 공간을 확보하세요.':'위치 동기화 지연 · 장애물에서 벗어나세요.',2.5);}
  equipmentClearance(s,worlds[0].blocks,dt,dynamic);
- if(s.lockerLook){const a=s.lockerLook;a.t=Math.min(1,a.t+dt/.44);const t=a.t*a.t*(3-2*a.t);s.yaw=a.yaw+Math.atan2(Math.sin(-a.yaw),Math.cos(-a.yaw))*t;s.pitch=a.pitch*(1-t);if(a.t>=1)s.lockerLook=null;}updateViewmodel(s,dt);
+ updateViewmodel(s,dt);
  if(s.pendingUse&&s.flashAmount===0){const target=s.pendingUse;s.pendingUse=null;use(target.drop?dropTarget(s,interactionBlocks):target,true);if(!s.handAction&&s.restoreTorch){s.flashlight=true;s.restoreTorch=false;}}
  if(s.grounded&&Math.floor(s.steps/1.12)>Math.floor(was/1.12))beep(95,.08,'sine',.04);
  if(s.zoneScare){const zone=s.zoneScare;s.zoneScare=null;if(zone==='lab'||zone==='waste'){beep(zone==='lab'?64:43,.42,'triangle',.095);if(zone==='lab')say('경고: 격리 설비의 접근 제한이 해제되었습니다.',2.6);}}
@@ -434,7 +435,9 @@ function frame(now){if(mode!=='game')return;const rawDt=Math.max(0,(now-last)/10
  const perfRender=performance.now()-perfRenderStart;s.frameDiagnostics={physicsMs:perfPhysics,renderCpuMs:perfRender,frameMs:rawDt*1000,overlap:!!s.collisionRecovery,netRecovery:!!s.netRecoveryNeeded};
  renderThreatHud(s);
  if(Object.keys(s.signals??{}).length){const cache=s.signalLosBlocks;if(!cache||cache.static!==worlds[0].blocks||cache.revision!==s.lockerRevision){s.signalLosBlocks={static:worlds[0].blocks,revision:s.lockerRevision,blocks:worlds[0].blocks.concat(doors)};}renderSignalFeedback(s,eye,s.signalLosBlocks.blocks,pt=>renderer.project(pt),$('#signal-markers'),$('#signal-status'),now);}else{clearSignalFeedback($('#signal-markers'),$('#signal-status'));s.signalSightCache={};}
- if(coopStarting)updateRescueMarkers(s,eye);
+ const rescueMe=coopStarting?coop?.snapshot?.players.find(a=>a.id===coop.snapshot.you):null;
+ const rescueDown=coopStarting&&coop?.snapshot&&!hiddenLocker?findReviveTarget(s,coop.snapshot.players,interactionBlocks,coop.snapshot.you,rescueMe?.reviveTarget):null;
+ if(coopStarting)updateRescueMarkers(s,eye,rescueDown,rescueMe);
  if(s.showTraversal||document.querySelector('#traversal-debug'))drawTraversalDebug(s,worlds[0].blocks,renderer,pose,eye,view);
  const mark=$('#waypoint'),p=$('#prompt'),brackets=$('#target-brackets');
  let msg=s.climbHint>s.elapsed?'높은 선반에 오르려면 E로 상자를 내려놓으세요.':'';brackets.hidden=true;mark.hidden=true;
@@ -453,9 +456,9 @@ function frame(now){if(mode!=='game')return;const rawDt=Math.max(0,(now-last)/10
  if(s.handAction)msg=s.handAction.placing?'상자 내려놓는 중':'상자 드는 중';
  if(l&&!s.handAction&&s.carried<0){msg=lockerPrompt(s,l);brackets.hidden=true;if(hiddenLocker){msg='은신 중 · 문틈 관찰 / Q 소등 / E 열기';mark.hidden=true;}}
  const powerPanel=hiddenLocker?null:powerTarget(s,interactionBlocks);if(powerPanel){msg='<kbd>E</kbd> '+powerPanel.name+' 전력 '+(s.powerZones?.[powerPanel.id]===false?'복구':'차단');brackets.hidden=true;}
- if(coopStarting&&coop?.snapshot){const me=coop.snapshot.players.find(a=>a.id===coop.snapshot.you),down=findReviveTarget(s,coop.snapshot.players,interactionBlocks,coop.snapshot.you,me?.reviveTarget);if(down&&!hiddenLocker){const percent=Math.min(100,Math.floor((me?.reviveProgress??0)/REVIVE_SECONDS*100));msg='<kbd>E</kbd> '+REVIVE_SECONDS+'초 유지 · '+escapeNickname(down.name)+' 구조 '+percent+'%<span style="display:block;height:4px;background:#48392a;margin-top:5px"><i style="display:block;height:100%;width:'+percent+'%;background:#ffbb54"></i></span>';brackets.hidden=true;}}
+ if(rescueDown){const {percent}=reviveGauge(rescueMe,rescueDown);msg='<kbd>E</kbd> '+REVIVE_SECONDS+'초 유지 · '+escapeNickname(rescueDown.name)+' 구조 '+percent+'%';brackets.hidden=true;}
  if(document.pointerLockElement!==canvas&&!drag&&!s.failed)msg='화면 클릭 · 마우스 고정 재개'+(msg?' | '+msg:'');
- textIfChanged($('#torch-status'),'Q · 손전등 '+(s.flashlight?'ON':'OFF')+' · F '+(activeSignal(s)?'유인 중':signalReady(s)>0?Math.ceil(signalReady(s))+'초':'신호')+(s.shiftEvents?.active?' · '+(s.shiftEvents.active.kind==='blackout'?'정전':'전파 간섭'):''));if(p.innerHTML!==msg)p.innerHTML=msg;textIfChanged($('#delivered'),deliveryCount(s)+' / '+missionTotal(s));
+ textIfChanged($('#torch-status'),'Q · 손전등 '+(s.flashlight?'ON':'OFF')+' · 좌클릭 '+(activeSignal(s)?'유인 중':signalReady(s)>0?Math.ceil(signalReady(s))+'초':'신호')+(s.shiftEvents?.active?' · '+(s.shiftEvents.active.kind==='blackout'?'정전':'전파 간섭'):''));if(p.innerHTML!==msg)p.innerHTML=msg;textIfChanged($('#delivered'),deliveryCount(s)+' / '+missionTotal(s));
  textIfChanged($('#carry-status span'),s.handAction?(s.handAction.placing?'내려놓는 중':'드는 중'):s.carried>=0?(s.flashlight?'한 손 운반 중':'운반 중'):'빈손');
  const special=specialLabel(s,s.carried>=0?s.carried:target?.index??-1);
  textIfChanged($('#taskLine'),(target?(target.dock?shiftParcel(s,s.carried).id+' → '+target.id+' 출고대':target.id+' · '+(areaNames[target.area]??'')):'전체 배송 완료')+(special?' · '+special:''));
@@ -518,12 +521,28 @@ document.addEventListener('keydown',e=>{
  if(e.code==='KeyM'){e.preventDefault();if(!e.repeat){session.mapExpanded=!session.mapExpanded;$('#play').classList.toggle('map-expanded',session.mapExpanded);}return;}
  if(e.code==='F3'){e.preventDefault();if(!e.repeat)session.showTraversal=!session.showTraversal;return;}
  if(e.code==='KeyV'){e.preventDefault();if(!e.repeat){session.slideRequested=true;if(coopStarting&&coop)coop.command('slide');}return;}
- if(e.code==='KeyF'){e.preventDefault();if(!e.repeat){if(coopStarting&&coop)coop.command('signal');else if(!closedLocker(session)&&emitSignal(session,session,worlds[0].blocks.concat(lockerDoorBlocks(session)))){lureJingle();say('디스코 유인 신호 전송 · 12초 대기',2.5);}else say(signalReady(session)>0?'유인 신호 재사용 대기 중':'손전등을 켜고 열린 공간을 조준하세요.',2);}return;}
+ if(e.code==='KeyF'){e.preventDefault();if(!e.repeat&&session&&!session.failed&&!document.hidden&&document.hasFocus())quickTurn();return;}
  if(e.code==='KeyQ'&&!e.repeat){if(coopStarting&&coop){coop.command('torch');return;}if(session.handAction){session.restoreTorch=!session.restoreTorch;return;}if(toggleFlashlight(session)){session.pendingUse=false;session.restoreTorch=false;beep(180,.055,'triangle',.025);}else say('상자를 집거나 내려놓는 동안에는 장비 전환을 할 수 없습니다.',2);return;}if(e.code==='KeyE'&&!e.repeat){if(coopStarting&&coop){keys.add('KeyE');coop.inputChanged();}use();return;}if(e.code==='Space'&&!e.repeat){jump=true;if(coopStarting&&coop)coop.command('jump');}const changed=!keys.has(e.code);keys.add(e.code);if(changed&&coopStarting&&coop&&['KeyW','KeyA','KeyS','KeyD','KeyC','ShiftLeft','ShiftRight','Space'].includes(e.code))coop.inputChanged();
 });document.addEventListener('keyup',e=>{chatHeldKeys.delete(e.code);const changed=keys.delete(e.code);if(changed&&coopStarting&&coop)coop.inputChanged();});
 canvas.addEventListener('wheel',e=>{if(mode==='game'&&!chatOpen){e.preventDefault();if(session?.failed){switchSpectator(e.deltaY>0?1:-1);return;}jump=true;if(coopStarting&&coop)coop.command('jump');}},{passive:false});
-function pointer(e){if(mode!=='game'||chatOpen||session?.failed||(document.pointerLockElement!==canvas&&!drag)||performance.now()<lookReady)return;session.yaw-=mouseDelta(e.movementX,settings.sensitivity);session.yaw=Math.atan2(Math.sin(session.yaw),Math.cos(session.yaw));session.pitch=Math.max(-CONFIG.pitchLimit,Math.min(CONFIG.pitchLimit,session.pitch-mouseDelta(e.movementY,settings.sensitivity)*(settings.invert?-1:1)));if(coopStarting&&coop){const old=session.lastSentLook??[0,0];if(Math.abs(Math.atan2(Math.sin(session.yaw-old[0]),Math.cos(session.yaw-old[0])))>.10||Math.abs(session.pitch-old[1])>.12){session.lastSentLook=[session.yaw,session.pitch];coop.inputChanged();}}}
-document.addEventListener('mousemove',pointer);canvas.addEventListener('mousedown',e=>{if(mode==='game'&&!chatOpen&&!session?.failed&&e.button===0){e.preventDefault();canvas.focus({preventScroll:true});drag=true;lock();}});document.addEventListener('mouseup',()=>drag=false);
+function quickTurn(){
+ const s=session;s.yaw=Math.atan2(Math.sin(s.yaw+Math.PI),Math.cos(s.yaw+Math.PI));
+ if(coopStarting&&coop){s.lastSentLook=[s.yaw,s.pitch];coop.inputChanged();}
+}
+function primaryAction(locked){
+ if(mode!=='game'||chatOpen||!session||session.failed||document.hidden||!document.hasFocus())return;
+ if(!locked){drag=true;lock();return;}
+ if(!session.flashlight||closedLocker(session))return;
+ if(signalReady(session)>0){say('유인 신호 재사용 대기 중',2);return;}
+ if(coopStarting&&coop){
+  const now=performance.now();if(now-(session.lastSignalClick??-Infinity)<350)return;
+  session.lastSignalClick=now;coop.command('signal',{yaw:session.yaw,pitch:session.pitch});return;
+ }
+ if(emitSignal(session,session,worlds[0].blocks.concat(lockerDoorBlocks(session)))){lureJingle();say('디스코 유인 신호 전송 · 12초 대기',2.5);}
+ else say('손전등을 켜고 열린 공간을 조준하세요.',2);
+}
+function pointer(e){if(mode!=='game'||chatOpen||session?.failed||(document.pointerLockElement!==canvas&&!drag)||document.hidden||!document.hasFocus())return;const now=performance.now();if(now<lookReady)return;const [dx,dy]=mouseLookDelta(e.movementX,e.movementY,settings.sensitivity,now,e.timeStamp);session.yaw-=dx;session.yaw=Math.atan2(Math.sin(session.yaw),Math.cos(session.yaw));session.pitch=Math.max(-CONFIG.pitchLimit,Math.min(CONFIG.pitchLimit,session.pitch-dy*(settings.invert?-1:1)));if(coopStarting&&coop){const old=session.lastSentLook??[0,0];if(Math.abs(Math.atan2(Math.sin(session.yaw-old[0]),Math.cos(session.yaw-old[0])))>.10||Math.abs(session.pitch-old[1])>.12){session.lastSentLook=[session.yaw,session.pitch];coop.inputChanged();}}}
+document.addEventListener('mousemove',pointer);canvas.addEventListener('mousedown',e=>{if(mode==='game'&&!chatOpen&&!session?.failed&&e.button===0){e.preventDefault();const locked=document.pointerLockElement===canvas;canvas.focus({preventScroll:true});primaryAction(locked);}});document.addEventListener('mouseup',()=>drag=false);
 // Browser focus/pointer lock loss is not an intentional menu action.
  document.addEventListener('pointerlockchange',()=>{lookReady=performance.now()+65;if(document.pointerLockElement!==canvas&&mode==='game'&&!chatOpen&&!session?.failed)releaseGameInput();});window.addEventListener('blur',()=>{if(mode==='game')releaseGameInput();});document.addEventListener('visibilitychange',()=>{if(mode==='game')releaseGameInput();});canvas.addEventListener('contextmenu',e=>e.preventDefault());
 canvas.addEventListener('webglcontextlost',e=>{e.preventDefault();pauseShift(false);panel('error','<p>그래픽 연결이 끊어졌습니다. 새로 열어 창고에 다시 접속하세요.</p><div class="panel-actions">'+action('reload','다시 열기',true)+'</div>','그래픽 연결 중단');});

@@ -52,3 +52,15 @@ const before=p.state.z;
 const bad=operateRoom(room,{op:'sync',token:tokens[0],inputSeq:2,input:{keys:[],yaw:0,pitch:0},motion:{version:1,epoch:1,frames:[[999,1,0,0,0]]}},100250);
 assert.equal(bad.snapshot.motionAck,24);assert.equal(p.state.z,before);
 console.log('PASS motion stream credit, gaps and position authority');
+
+// Simulate delayed authoritative locker state updates for every party size.
+for(const count of [2,3,4]){
+ const {room,players,locals,t}=fixture(count);
+ for(let i=0;i<count;i++){
+  const s=locals[i],p=players[i];s.yaw=.73+i*.11;s.pitch=.23;s.coopHidden=false;
+  const snap=snapshot(room,p);snap.players.find(q=>q.id===snap.you).hidden=true;snap.self.yaw=0;snap.self.pitch=0;snap.netReceived=t+250;snap.netSample=t;snap.netRtt=250;
+  const before=[s.yaw,s.pitch];applyCoopSnapshot(s,snap);assert.deepEqual([s.yaw,s.pitch],before,'delayed locker update must preserve local look');assert.equal(s.coopHidden,true);
+  snap.players.find(q=>q.id===snap.you).hidden=false;applyCoopSnapshot(s,snap);assert.deepEqual([s.yaw,s.pitch],before,'locker exit must preserve look');
+ }
+ console.log('PASS camera continuity on delayed locker enter/exit: '+count+' players');
+}

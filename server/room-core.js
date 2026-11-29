@@ -95,7 +95,13 @@ function command(room,p,cmd){
  const staticBlocks=world(room).blocks,blocks=staticBlocks.concat(lockerDoorBlocks(s));
  if(cmd.type==='jump'&&!p.motionMode)p.jump=true;
  if(cmd.type==='slide'&&!p.motionMode)s.slideRequested=true;
- if(cmd.type==='signal'&&!closedLocker(s)){const signal=emitSignal(s,q,blocks);if(signal)pushEvent(room,{type:'signal',player:p.id,x:signal.x,z:signal.z});else pushEvent(room,{type:'notice',player:p.id,message:'F 신호 · 손전등을 켜고 열린 공간을 조준하세요 (12초 재사용 대기).'});}
+ if(cmd.type==='signal'&&!closedLocker(s)){
+  // Aim at the click-time view without changing the authoritative player orientation.
+  const yaw=s.yaw,pitch=s.pitch;let signal;
+  try{if(Number.isFinite(cmd.yaw)&&Number.isFinite(cmd.pitch)){s.yaw=clamp(cmd.yaw,-1e4,1e4);s.pitch=clamp(cmd.pitch,-1.3,1.3);}signal=emitSignal(s,q,blocks);}
+  finally{s.yaw=yaw;s.pitch=pitch;}
+  if(signal)pushEvent(room,{type:'signal',player:p.id,x:signal.x,z:signal.z});else pushEvent(room,{type:'notice',player:p.id,message:'좌클릭 신호 · 손전등을 켜고 열린 공간을 조준하세요 (12초 재사용 대기).'});
+ }
  if(cmd.type==='torch'){if(!s.handAction)toggleFlashlight(s);}
  if(cmd.type==='use'&&reviveTarget(room,p)){p.reviveHeld=p.input.keys.includes('KeyE');if(s.handAction&&!s.handAction.result){s.handAction=null;s.pendingUse=null;}}
  else if(cmd.type==='use'&&!s.handAction&&!s.pendingUse){
@@ -103,7 +109,7 @@ function command(room,p,cmd){
   if(panel&&!closedLocker(s)){pushEvent(room,{...toggleZone(s,panel,q),player:p.id});}
   else if(l&&s.carried<0){
    const other=live(room).some(a=>a!==p&&insideLocker(a.state,l));
-   if(!other){const result=useLocker(s,l);if(result==='closing'){s.yaw=0;s.pitch=0;p.input.yaw=0;p.input.pitch=0;}if(result==='opening'||result==='closing')pushEvent(room,{type:'door',x:l.x,z:l.z,player:p.id});else if(result==='step-back')pushEvent(room,{type:'notice',player:p.id,message:'문이 열릴 공간이 필요합니다. 한 걸음 물러서세요.'});}
+   if(!other){const result=useLocker(s,l);if(result==='opening'||result==='closing')pushEvent(room,{type:'door',x:l.x,z:l.z,player:p.id});else if(result==='step-back')pushEvent(room,{type:'notice',player:p.id,message:'문이 열릴 공간이 필요합니다. 한 걸음 물러서세요.'});}
    else pushEvent(room,{type:'notice',player:p.id,message:'다른 작업자가 사용하는 사물함입니다.'});
   }else {s.placementWorkers=live(room).filter(a=>a!==p).map(a=>a.state);const explicit=Number.isSafeInteger(cmd.cargoIndex)&&s.carried<0;const t=explicit?pickupTargetByIndex(s,cmd.cargoIndex):handlingTarget(s,blocks);if(canUse(s,t,blocks)){s.restoreTorch=s.flashlight;beginHandling(s,t,blocks);}else if(explicit)pushEvent(room,{type:'notice',player:p.id,message:'상자 집기 실패 · 상자가 이동했거나 거리/시야가 맞지 않습니다.'});}
  }

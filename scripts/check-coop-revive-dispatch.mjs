@@ -1,6 +1,10 @@
 import assert from 'node:assert/strict';
 import {createRoom,operateRoom,tickRoom,REVIVE_SECONDS} from '../server/room-core.js';
 import {DOCKS,nextTarget,createScene,randomCargo,canUse} from '../dist/mission.js';
+import {reviveGauge} from '../dist/revive.js';
+assert.deepEqual(reviveGauge({reviveTarget:'a',reviveProgress:.85},{id:'a'}),{percent:50,remaining:'0.8'});
+assert.deepEqual(reviveGauge({reviveTarget:'b',reviveProgress:1.2},{id:'a'}),{percent:0,remaining:'1.7'});
+assert.equal(reviveGauge({reviveTarget:'a',reviveProgress:1.7},{id:'a'}).percent,100);
 const start=100000;const {room,player:a}=createRoom('REVIVE',start,'WorkerA');
 const joined=operateRoom(room,{op:'join',nickname:'WorkerB'},start);const b=Object.values(room.players).find(p=>p.token===joined.token);
 operateRoom(room,{op:'start',token:a.token},start);for(const p of [a,b])operateRoom(room,{op:'ready',token:p.token},start);
