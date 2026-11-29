@@ -112,7 +112,7 @@ export function teamDifficulty(count=1,selected='normal',startCount=count){
 function chooseTeamTarget(root,actor,nav,assigned,difficulty){
  const players=root.teamPlayers.filter(p=>!p.failed);
  const old=players.find(p=>p.id===actor.targetId);
- if(old&&(actor.climb||actor.lockerId&&closedLocker(old)?.id===actor.lockerId||['windup','charge'].includes(actor.state)||(actor.targetDelay??0)>0))return old;
+ if(old&&(actor.climb||actor.lockerId&&closedLocker(old)?.id===actor.lockerId||['windup','charge','lure'].includes(actor.state)||(actor.targetDelay??0)>0))return old;
  actor.targetDelay=.40+actor.kind*.045;
  let best=null,score=Infinity;
  for(const p of players){
@@ -226,7 +226,7 @@ export function updateHaunt(root,blocks,rootForward,dt,rng=Math.random){
   if(team)actor.targetDelay=Math.max(0,(actor.targetDelay??0)-dt);
   const s=team?chooseTeamTarget(root,actor,nav,assigned,difficulty):root;if(!s)return;
   const forward=team?s.teamView??rootForward:rootForward;
-  if(team){s.hauntSounds=root.hauntSounds??=[];s.hauntCooldown=root.hauntCooldown;if(actor.targetId!==s.id){actor.warningHold=null;actor.targetId=s.id;clearObservation(actor);actor.lastHeardTime=null;actor.sightDelay=0;actor.seenCache=false;actor.beam=0;if(!actor.climb){actor.pursuit=false;actor.lastKnown=null;actor.state='patrol';actor.navPath=null;actor.navJob=null;actor.navDelay=0;}}assigned.set(s.id,(assigned.get(s.id)??0)+1);}
+  if(team){s.hauntSounds=root.hauntSounds??=[];s.hauntCooldown=root.hauntCooldown;if(actor.targetId!==s.id){actor.warningHold=null;actor.targetId=s.id;clearObservation(actor);actor.lastHeardTime=null;actor.sightDelay=0;actor.seenCache=false;actor.beam=0;if(!actor.climb&&!(actor.signalPoint&&root.elapsed<actor.signalUntil)){actor.pursuit=false;actor.lastKnown=null;actor.state='patrol';actor.navPath=null;actor.navJob=null;actor.navDelay=0;}}assigned.set(s.id,(assigned.get(s.id)??0)+1);}
   if((actor.spawnGrace??0)>0){
    const old=actor.spawnGrace;actor.spawnGrace=Math.max(0,old-dt);
    actor.speed=0;actor.phase+=dt*.65;
@@ -254,7 +254,16 @@ export function updateHaunt(root,blocks,rootForward,dt,rng=Math.random){
   const hiding=closedLocker(s),entry=hiding?lockerEntry(hiding):null;
   const safe=s.grounded&&REFUGES.some(([x,y,z,r])=>Math.abs(s.y-y)<.09&&Math.hypot(s.x-x,s.z-z)<r);
   const protectedHit=()=>s.netHitProtected||(s.hitProtectedUntil??0)>root.elapsed||s.hauntCooldown>0;
-  if(actor.warningHold){
+  // A valid decoy interrupts ground pursuit, even a close windup/charge.
+  // Do not teleport a climbing or already captured creature.
+  if(actor.signalPoint&&root.elapsed>=actor.signalUntil){actor.signalPoint=null;actor.state='patrol';actor.navDelay=0;actor.sightDelay=0;actor.seenCache=false;}
+  const incoming=!actor.climb&&!actor.signalPoint?signalForActor(root,actor,nav,freeAt,body):null;
+  if(incoming){
+   actor.lastSignal=incoming.id;actor.signalPoint=[incoming.x,incoming.z];actor.signalUntil=root.elapsed+4;
+   actor.state='lure';actor.pursuit=false;actor.warningHold=null;actor.strikePoints=null;actor.chargeTarget=null;actor.lastKnown=null;actor.inspect=null;actor.searchPoint=null;actor.timer=0;actor.navDelay=0;actor.navPath=null;actor.navJob=null;actor.recoverPoint=null;clearObservation(actor);
+  }
+  const investigating=!!actor.signalPoint&&!actor.climb;
+  if(actor.warningHold&&!investigating){
    const torchRepels=(i===0||i===3)&&(s.flashAmount??0)>.25&&lightSense(local,actor,s,forward)>.25;
    if(i===3&&s.horrorEvent?.type==='drop'&&s.elapsed-s.horrorEvent.time<.55&&dist<4){actor.warningHold=null;actor.state='disappear';return;}
    if(!s.failed&&!hiding&&!safe&&!torchRepels&&strikeContact(actor,s,local,i)){
@@ -264,7 +273,7 @@ export function updateHaunt(root,blocks,rootForward,dt,rng=Math.random){
    }
    actor.warningHold=null;actor.state='recovery';actor.timer=.12;actor.strikePoints=null;
   }
-  const climb=updateClimber(actor,s,nav,local,dt,!!hiding);
+  const climb=investigating?null:updateClimber(actor,s,nav,local,dt,!!hiding);
   if(climb?.handled){if(actor.state==='disappear')return;if(climb.hit&&!hiding&&!s.failed&&!protectedHit()&&warnedForCapture(s,actor,root.elapsed)){captured=type.name;captureWorker(s,actor);}return;}
   const pursuit=actor.pursuit??false,torchOn=(s.flashAmount??0)>.25;
   const detectRange=type.range*difficulty.range*1.04*(zonePower(root,s.x,s.z)<.5&&!torchOn?.76:1)*(s.bodyHeight<1.2&&!torchOn?.67:1);
@@ -278,11 +287,11 @@ export function updateHaunt(root,blocks,rootForward,dt,rng=Math.random){
    actor.beam=lightSense(local,actor,s,forward);
    actor.wasNear=near;actor.wasTorch=torchOn;
   }
-  const lit=!hiding&&!safe&&torchOn&&(actor.beam??0)>.25;
-  const seen=!hiding&&!safe&&actor.seenCache&&(dist<range||torchOn&&dist<type.range*difficulty.range+4)||lit;
+  const lit=!investigating&&!hiding&&!safe&&torchOn&&(actor.beam??0)>.25;
+  const seen=!investigating&&(!hiding&&!safe&&actor.seenCache&&(dist<range||torchOn&&dist<type.range*difficulty.range+4)||lit);
   const acquired=seen&&!pursuit;
   const noise=s.noise,hearing=[1.12,1.55,.85,.95][i]*difficulty.hearing*profile.hearing;
-  const heard=!hiding&&noise&&s.elapsed-noise.time<.55&&Math.hypot(noise.x-actor.x,noise.z-actor.z,noise.y-eyeHeights[i])<noise.radius*hearing;
+  const heard=!investigating&&!hiding&&noise&&s.elapsed-noise.time<.55&&Math.hypot(noise.x-actor.x,noise.z-actor.z,noise.y-eyeHeights[i])<noise.radius*hearing;
   if(!hiding&&actor.lockerId){
    const done=actor.lockerDone;
    if(done){const route=routes.filter(path=>path.every(p=>Math.hypot(p[0]-s.x,p[1]-s.z)>9)).sort((a,b)=>Math.hypot(a[0][0]-actor.x,a[0][1]-actor.z)-Math.hypot(b[0][0]-actor.x,b[0][1]-actor.z))[0];if(route){actor.path=route;actor.pathIndex=0;}}
@@ -309,7 +318,8 @@ export function updateHaunt(root,blocks,rootForward,dt,rng=Math.random){
   actor.reveal=Math.max(0,(actor.reveal??0)-dt*2.8);
   const repelled=lit&&(i===0||i===3);
   actor.timer=Math.max(0,actor.timer-dt);
-  if(hiding&&(actor.lockerId===hiding.id||actor.pursuit||actor.state==='search'||dist<6)){
+  if(investigating){actor.state='lure';actor.pursuit=false;actor.warningHold=null;actor.strikePoints=null;}
+  else if(hiding&&(actor.lockerId===hiding.id||actor.pursuit||actor.state==='search'||dist<6)){
    if(actor.lockerId!==hiding.id){
     actor.lockerId=hiding.id;actor.lockerDone=false;actor.lockerAway=null;actor.state='lockerSearch';actor.timer=12;
     actor.pursuit=false;actor.lastKnown=entry;actor.inspect=null;actor.searchPoint=null;actor.navDelay=0;actor.navPath=null;actor.navJob=null;actor.recoverPoint=null;
@@ -402,12 +412,8 @@ export function updateHaunt(root,blocks,rootForward,dt,rng=Math.random){
    actor.pathIndex=(actor.pathIndex+actor.direction+path.length)%path.length;
   const target=actor.state==='lockerSearch'?entry:actor.state==='lockerWait'?[(actor.lockerPaceOrigin?.[0]??actor.x)+Math.sin(actor.age*2.1)*.36,actor.lockerPaceOrigin?.[1]??actor.z]:['lockerLeave','lockerAway'].includes(actor.state)?(actor.lockerAway??[actor.x,actor.z]):actor.state==='guard'?(actor.guardPoint??[actor.x,actor.z]):actor.state==='fakeLeave'?(actor.fakeTarget??[actor.x,actor.z]):actor.state==='ambush'?[actor.x,actor.z]:actor.inspect&&(actor.state==='search'||actor.state==='inspect')?actor.inspect:(actor.state==='charge'||actor.state==='windup')?(actor.chargeTarget??actor.lastKnown??[s.x,s.z]):actor.state==='search'&&actor.lastKnown?(actor.searchPoint??actor.lastKnown):chasing?(seen?pursueVisible(actor,s,nav,body,dt):(actor.lastKnown??path[actor.pathIndex])):path[actor.pathIndex];
   const retreat=actor.state==='retreat';
-  const still=actor.state==='inspect'||actor.state==='ambush';
+  const still=actor.state==='inspect'||actor.state==='ambush'||(investigating&&Math.hypot(actor.x-actor.signalPoint[0],actor.z-actor.signalPoint[1])<.65);
   if(actor.navState!==actor.state){actor.navState=actor.state;actor.navDelay=0;actor.navDirect=false;if(still||retreat){actor.navPath=null;actor.navJob=null;actor.recoverPoint=null;}}
-  const incoming=!hiding&&!safe&&!still&&!retreat&&!['charge','windup','lockerSearch','lockerWait','lockerLeave','lockerAway'].includes(actor.state)&&!(seen&&dist<5.5)?signalForActor(root,actor,nav,freeAt,body):null;
-  if(incoming){actor.lastSignal=incoming.id;actor.signalPoint=[incoming.x,incoming.z];actor.signalUntil=root.elapsed+4;actor.navDelay=0;actor.navPath=null;actor.navJob=null;actor.recoverPoint=null;}
-  if(actor.signalPoint&&(root.elapsed>=actor.signalUntil||seen&&dist<5.5||Math.hypot(actor.x-actor.signalPoint[0],actor.z-actor.signalPoint[1])<.65)){actor.signalPoint=null;actor.navDelay=0;}
-  const investigating=!!actor.signalPoint&&!hiding&&!safe&&!still&&!retreat&&!['charge','windup','lockerSearch','lockerWait','lockerLeave','lockerAway'].includes(actor.state);
   const seek=investigating?actor.signalPoint:retreat?[actor.x-delta[0]/Math.max(.01,dist)*2,actor.z-delta[1]/Math.max(.01,dist)*2]:target;
   const resolved=!still&&recover(actor,nav,body,seek,dt);
   const aim=still||resolved?null:navigate(actor,seek,nav,body,dt,difficulty.budget*(root.stateless?4:1));
@@ -449,7 +455,7 @@ export function updateHaunt(root,blocks,rootForward,dt,rng=Math.random){
    if(s.hauntSounds.length>4)s.hauntSounds.shift();
   }
   if(actor.state!=='charge')actor.strikePoints=null;
-  if(!s.failed&&!hiding&&!safe&&(!captured||team)&&strikeContact(actor,s,local,i)){
+  if(!investigating&&!s.failed&&!hiding&&!safe&&(!captured||team)&&strikeContact(actor,s,local,i)){
    if(!warnedForCapture(s,actor,root.elapsed)){actor.warningHold=true;actor.speed=0;}
    else if(!protectedHit()){captured=type.name;captureWorker(s,actor);}
   }

@@ -11,7 +11,7 @@ import {sectorName,clock,telemetry,progressBar,decorateManual,updateHud} from '.
 import {normalizeNickname,escapeNickname} from './nickname.js';
 import {PUBLIC_SERVERS,serverName} from './public-servers.js';
 import {CoopClient,peerLayers,applyCoopSnapshot,interpolateCoopHaunt,advanceCoopPrediction} from './multiplayer.js';
-import {REVIVE_SECONDS,findReviveTarget} from './revive.js';
+import {REVIVE_SECONDS,findReviveTarget,reviveGauge} from './revive.js';
 import {spectatorTarget,spectatorCamera,rescueLayers} from './spectator.js';
 import {remoteAt} from './net-smoothing.js';
 import {drawTraversalDebug} from './traversal-debug.js';
@@ -248,11 +248,12 @@ function beginSpectator(){
  if(document.pointerLockElement===canvas)document.exitPointerLock();audioOn();last=performance.now();cancelAnimationFrame(raf);raf=requestAnimationFrame(frame);
 }
 function switchSpectator(direction){const p=spectatorTarget(coop?.snapshot?.players,coop?.snapshot?.you,spectateId,direction);if(p){spectateId=p.id;spectateCamera=null;}}
-function updateRescueMarkers(s,eye){
+function updateRescueMarkers(s,eye,down=null,me=null){
  const host=$('#rescue-markers');if(!host)return;
  const players=coopStarting?coop?.snapshot?.players??[]:[],seen=new Set();
- for(const p of players){if(!p.failed||p.id===coop?.snapshot?.you)continue;seen.add(p.id);let el=[...host.children].find(n=>n.dataset.player===p.id);if(!el){el=document.createElement('div');el.dataset.player=p.id;el.className='rescue-marker';const icon=document.createElement('b');icon.textContent='✚';const label=document.createElement('span');el.append(icon,label);host.append(el);}
-  const d=Math.round(Math.hypot(p.x-eye[0],p.y-eye[1],p.z-eye[2])),clip=renderer.project([p.x,p.y+.85,p.z]);el.hidden=!clip||Math.abs(clip[0])>1.02||Math.abs(clip[1])>1.02;if(!el.hidden){el.style.transform='translate('+((clip[0]+1)*50/100*host.clientWidth)+'px,'+((1-clip[1])*50/100*host.clientHeight)+'px) translate(-50%,-100%)';textIfChanged(el.lastElementChild,p.name+' · 구조 '+d+'m');}
+ for(const p of players){if(!p.failed||p.id===coop?.snapshot?.you)continue;seen.add(p.id);let el=[...host.children].find(n=>n.dataset.player===p.id);if(!el){el=document.createElement('div');el.dataset.player=p.id;el.className='rescue-marker';const icon=document.createElement('b');icon.textContent='✚';const label=document.createElement('span');const ring=document.createElement('div');ring.className='rescue-ring';ring.hidden=true;const count=document.createElement('strong'),hint=document.createElement('small');ring.append(count,hint);el.append(icon,ring,label);host.append(el);}
+  const active=down?.id===p.id&&!s.failed,ring=el.querySelector('.rescue-ring');el.classList.toggle('revive-active',active);ring.hidden=!active;if(active){const {percent,remaining}=reviveGauge(me,p);if(ring.dataset.percent!==String(percent)){ring.dataset.percent=String(percent);ring.style.setProperty('--revive-progress',percent+'%');}textIfChanged(ring.firstElementChild,remaining+'s');textIfChanged(ring.lastElementChild,percent>0?percent+'%':'E 유지');}
+  const d=Math.round(Math.hypot(p.x-eye[0],p.y-eye[1],p.z-eye[2])),clip=renderer.project([p.x,p.y+(active?.65:.85),p.z]);el.hidden=!clip||Math.abs(clip[0])>1.02||Math.abs(clip[1])>1.02;if(!el.hidden){el.style.transform='translate('+((clip[0]+1)*50/100*host.clientWidth)+'px,'+((1-clip[1])*50/100*host.clientHeight)+'px) translate(-50%,-100%)';textIfChanged(el.lastElementChild,p.name+' · 구조 '+d+'m');}
  }
  for(const el of [...host.children])if(!seen.has(el.dataset.player))el.remove();
 }
@@ -434,7 +435,9 @@ function frame(now){if(mode!=='game')return;const rawDt=Math.max(0,(now-last)/10
  const perfRender=performance.now()-perfRenderStart;s.frameDiagnostics={physicsMs:perfPhysics,renderCpuMs:perfRender,frameMs:rawDt*1000,overlap:!!s.collisionRecovery,netRecovery:!!s.netRecoveryNeeded};
  renderThreatHud(s);
  if(Object.keys(s.signals??{}).length){const cache=s.signalLosBlocks;if(!cache||cache.static!==worlds[0].blocks||cache.revision!==s.lockerRevision){s.signalLosBlocks={static:worlds[0].blocks,revision:s.lockerRevision,blocks:worlds[0].blocks.concat(doors)};}renderSignalFeedback(s,eye,s.signalLosBlocks.blocks,pt=>renderer.project(pt),$('#signal-markers'),$('#signal-status'),now);}else{clearSignalFeedback($('#signal-markers'),$('#signal-status'));s.signalSightCache={};}
- if(coopStarting)updateRescueMarkers(s,eye);
+ const rescueMe=coopStarting?coop?.snapshot?.players.find(a=>a.id===coop.snapshot.you):null;
+ const rescueDown=coopStarting&&coop?.snapshot&&!hiddenLocker?findReviveTarget(s,coop.snapshot.players,interactionBlocks,coop.snapshot.you,rescueMe?.reviveTarget):null;
+ if(coopStarting)updateRescueMarkers(s,eye,rescueDown,rescueMe);
  if(s.showTraversal||document.querySelector('#traversal-debug'))drawTraversalDebug(s,worlds[0].blocks,renderer,pose,eye,view);
  const mark=$('#waypoint'),p=$('#prompt'),brackets=$('#target-brackets');
  let msg=s.climbHint>s.elapsed?'높은 선반에 오르려면 E로 상자를 내려놓으세요.':'';brackets.hidden=true;mark.hidden=true;
@@ -453,7 +456,7 @@ function frame(now){if(mode!=='game')return;const rawDt=Math.max(0,(now-last)/10
  if(s.handAction)msg=s.handAction.placing?'상자 내려놓는 중':'상자 드는 중';
  if(l&&!s.handAction&&s.carried<0){msg=lockerPrompt(s,l);brackets.hidden=true;if(hiddenLocker){msg='은신 중 · 문틈 관찰 / Q 소등 / E 열기';mark.hidden=true;}}
  const powerPanel=hiddenLocker?null:powerTarget(s,interactionBlocks);if(powerPanel){msg='<kbd>E</kbd> '+powerPanel.name+' 전력 '+(s.powerZones?.[powerPanel.id]===false?'복구':'차단');brackets.hidden=true;}
- if(coopStarting&&coop?.snapshot){const me=coop.snapshot.players.find(a=>a.id===coop.snapshot.you),down=findReviveTarget(s,coop.snapshot.players,interactionBlocks,coop.snapshot.you,me?.reviveTarget);if(down&&!hiddenLocker){const percent=Math.min(100,Math.floor((me?.reviveProgress??0)/REVIVE_SECONDS*100));msg='<kbd>E</kbd> '+REVIVE_SECONDS+'초 유지 · '+escapeNickname(down.name)+' 구조 '+percent+'%<span style="display:block;height:4px;background:#48392a;margin-top:5px"><i style="display:block;height:100%;width:'+percent+'%;background:#ffbb54"></i></span>';brackets.hidden=true;}}
+ if(rescueDown){const {percent}=reviveGauge(rescueMe,rescueDown);msg='<kbd>E</kbd> '+REVIVE_SECONDS+'초 유지 · '+escapeNickname(rescueDown.name)+' 구조 '+percent+'%';brackets.hidden=true;}
  if(document.pointerLockElement!==canvas&&!drag&&!s.failed)msg='화면 클릭 · 마우스 고정 재개'+(msg?' | '+msg:'');
  textIfChanged($('#torch-status'),'Q · 손전등 '+(s.flashlight?'ON':'OFF')+' · 좌클릭 '+(activeSignal(s)?'유인 중':signalReady(s)>0?Math.ceil(signalReady(s))+'초':'신호')+(s.shiftEvents?.active?' · '+(s.shiftEvents.active.kind==='blackout'?'정전':'전파 간섭'):''));if(p.innerHTML!==msg)p.innerHTML=msg;textIfChanged($('#delivered'),deliveryCount(s)+' / '+missionTotal(s));
  textIfChanged($('#carry-status span'),s.handAction?(s.handAction.placing?'내려놓는 중':'드는 중'):s.carried>=0?(s.flashlight?'한 손 운반 중':'운반 중'):'빈손');
