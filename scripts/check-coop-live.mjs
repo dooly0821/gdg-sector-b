@@ -3,9 +3,9 @@ import {performance} from 'node:perf_hooks';
 const URL='https://gdg-sector-b.vercel.app/api/room';
 const wait=ms=>new Promise(r=>setTimeout(r,ms));
 const pctl=(arr,p)=>arr.length?Math.round([...arr].sort((a,b)=>a-b)[Math.max(0,Math.ceil(arr.length*p)-1)]):null;
-const clients=[];let requests=0;
+const clients=[];let requests=0;const LIMIT=260;
 async function call(body){
- const start=performance.now();requests++;
+ if(requests>=LIMIT)throw Error('request budget exhausted');const start=performance.now();requests++;
  try{const r=await fetch(URL,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body),signal:AbortSignal.timeout(4500)});
  let json;try{json=await r.json()}catch{json={error:'non-JSON response'};}
  return {status:r.status,json,ms:performance.now()-start};
@@ -13,7 +13,7 @@ async function call(body){
 }
 async function retry(body){let result;for(let i=0;i<5;i++){result=await call(body);if(result.status===200)return result.json;if(result.status!==423)break;await wait(100+i*70);}throw Error(body.op+' HTTP '+result.status+' '+String(result.json.error??'').slice(0,100));}
 async function stage(n){
- const own=[];let room;
+ const own=[];let room,cleanupOk=0,cleanupFailed=0;
  try{
   const first=await retry({op:'create',nickname:'GDGTEST01'});room=first.snapshot.room;own.push({token:first.token,seq:0,snap:first.snapshot});clients.push(...own);
   for(let i=1;i<n;i++){const j=await retry({op:'join',room,nickname:'GDGTEST0'+(i+1)});const c={token:j.token,seq:0,snap:j.snapshot};own.push(c);clients.push(c);}
@@ -21,10 +21,10 @@ async function stage(n){
   for(const c of own){const r=await retry({op:'ready',room,token:c.token});c.snap=r.snapshot;}
   if(own.at(-1).snap.phase!=='playing')throw Error('not playing');
   const start=performance.now(),duration=10000,stats=[],gaps=[],drifts=[];let frames=0,valid=0,ended=false;
-  await Promise.all(own.map(async(c,i)=>{
+  const settled=await Promise.allSettled(own.map(async(c,i)=>{
    let rtt=120,cont=0,last=start,priorElapsed=0,tick=0;
    await wait(i*43);
-   while(performance.now()-start<duration&&!ended&&requests<260){
+   while(performance.now()-start<duration&&!ended&&requests<LIMIT-5*n-(n===2?12:0)){
     const elapsed=performance.now()-start,phase=Math.floor(elapsed/1600)%4;
     const keys=phase===0?['KeyW','ShiftLeft']:phase===1?['KeyW','ShiftLeft','KeyC','Space']:phase===2?['KeyD','KeyC','Space']:['KeyS'];
     const commands=tick%12===0?[{seq:++c.seq,type:'torch'}]:[];
@@ -39,19 +39,21 @@ async function stage(n){
     await wait((r.status===423?Math.min(220,45+20*cont)+32:normal+14));
    }
   }));
+  const rejected=settled.filter(r=>r.status==='rejected');if(rejected.length)throw rejected[0].reason;
   const ok=stats.filter(r=>r.status===200),statusCounts={};for(const r of stats)statusCounts[r.status]=(statusCounts[r.status]??0)+1;
   const wall=(performance.now()-start)/1000;
-  const report={players:n,seconds:+wall.toFixed(2),requests:stats.length,statusCounts,successful:valid,medianMs:pctl(ok.map(r=>r.ms),.5),p95Ms:pctl(ok.map(r=>r.ms),.95),maxMs:pctl(ok.map(r=>r.ms),1),p95SnapshotGapMs:pctl(gaps,.95),maxSnapshotGapMs:pctl(gaps,1),gameSeconds:+Math.max(...own.map(c=>c.snap.elapsed??0)).toFixed(2),lastPhases:own.map(c=>c.snap.phase),moved:own.map(c=>+(c.snap.self.steps??0).toFixed(2))};
+  const report={players:n,seconds:+wall.toFixed(2),requests:stats.length,statusCounts,successful:valid,medianMs:pctl(ok.map(r=>r.ms),.5),p95Ms:pctl(ok.map(r=>r.ms),.95),maxMs:pctl(ok.map(r=>r.ms),1),p95SnapshotGapMs:pctl(gaps,.95),maxSnapshotGapMs:pctl(gaps,1),gameSeconds:+Math.max(...own.map(c=>c.snap.elapsed??0)).toFixed(2),lastPhases:own.map(c=>c.snap.phase),ended,budgetLimited:wall<9.9&&!ended,moved:own.map(c=>+(c.snap.self.steps??0).toFixed(2))};
   console.log('GDG_RESULT '+JSON.stringify(report));
   return report;
- }finally{if(room)for(const c of own.reverse()){try{await retry({op:'leave',room,token:c.token})}catch(e){console.log('cleanup: '+e.message)}}}
+ }finally{if(room)for(const c of own.reverse()){try{await retry({op:'leave',room,token:c.token});cleanupOk++}catch(e){cleanupFailed++;console.log('cleanup: '+e.message)}}console.log('GDG_CLEANUP '+JSON.stringify({players:n,cleanupOk,cleanupFailed,requests}));}
 }
 let health,data;
-for(let i=0;i<8;i++){
- const start=performance.now();health=await fetch(URL,{signal:AbortSignal.timeout(6000)});data=await health.json();console.log('GDG_HEALTH '+JSON.stringify({http:health.status,ms:Math.round(performance.now()-start),online:data.online,storage:data.storage,region:data.region,maxPlayers:data.maxPlayers,netRevision:data.netRevision??1}));
- if(health.ok&&data.online&&data.netRevision===3)break;
+for(let i=0;i<4;i++){
+ const start=performance.now();requests++;health=await fetch(URL,{signal:AbortSignal.timeout(6000)});data=await health.json();console.log('GDG_HEALTH '+JSON.stringify({http:health.status,ms:Math.round(performance.now()-start),online:data.online,storage:data.storage,region:data.region,maxPlayers:data.maxPlayers,netRevision:data.netRevision??1}));
+ if(health.ok&&data.online&&data.netRevision===6)break;
  await wait(1500);
 }
-if(!health?.ok||!data?.online||data.netRevision!==3)throw Error('production revision 3 not yet visible');
+if(!health?.ok||!data?.online||data.netRevision!==6)throw Error('production revision 6 not visible');
+requests++;const home=await fetch('https://gdg-sector-b.vercel.app/',{signal:AbortSignal.timeout(6000),cache:'no-store'});const html=await home.text();const patch=home.ok&&html.includes('app.js?v=20261130-lure-rescue');console.log('GDG_PATCH '+JSON.stringify({http:home.status,patch}));if(!patch)throw Error('latest production client not visible');
 const reports=[];for(const n of [2,4]){reports.push(await stage(n));await wait(400);}
 console.log('GDG_SUMMARY '+JSON.stringify({reports,requests}));
