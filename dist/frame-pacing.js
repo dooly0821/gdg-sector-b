@@ -12,6 +12,14 @@ export function mouseDelta(value,sensitivity){
  const gain=.0021*Math.max(.1,Math.min(5,Number(sensitivity)||1));
  return Math.max(-.60,Math.min(.60,value*gain));
 }
+// Reject extreme pointer-warp events and delayed large deltas, not normal fast flicks.
+export function mouseLookDelta(x,y,sensitivity,now,stamp){
+ if(!Number.isFinite(x)||!Number.isFinite(y)||Math.max(Math.abs(x),Math.abs(y))>=1000)return [0,0];
+ const gain=.0021*Math.max(.1,Math.min(5,Number(sensitivity)||1));
+ const age=now-stamp;
+ if(Number.isFinite(age)&&age>120&&Math.max(Math.abs(x),Math.abs(y))*gain>.60)return [0,0];
+ return [mouseDelta(x,sensitivity),mouseDelta(y,sensitivity)];
+}
 export function blockGameplayShortcut(e){
  return !!(e.ctrlKey||e.metaKey||e.altKey||['ControlLeft','ControlRight','AltLeft','AltRight','MetaLeft','MetaRight','Tab','F1','F5','F7','F10','F11','F12','ContextMenu'].includes(e.code));
 }
