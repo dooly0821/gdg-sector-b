@@ -1,0 +1,52 @@
+import assert from 'node:assert/strict';
+import {chromium} from 'playwright';
+import {spawn} from 'node:child_process';
+const count=Number(process.env.QA_PLAYERS||1),base='http://127.0.0.1:8099';
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+const server=spawn(process.execPath,['server/index.mjs'],{env:{...process.env,PORT:'8099',UPSTASH_REDIS_REST_URL:'',UPSTASH_REDIS_REST_TOKEN:'',KV_REST_API_URL:'',KV_REST_API_TOKEN:''},stdio:'inherit'});
+let browser;const pages=[],errors=[],statuses={},latencies=[];
+try{
+ for(let i=0;i<80;i++){try{if((await fetch(base)).ok)break;}catch{}await sleep(100);}
+ browser=await chromium.launch({headless:true,args:['--no-sandbox','--enable-webgl','--use-angle=swiftshader','--enable-unsafe-swiftshader','--disable-background-timer-throttling','--disable-renderer-backgrounding','--disable-backgrounding-occluded-windows']});
+ for(let i=0;i<count;i++){
+  const context=await browser.newContext({viewport:{width:800,height:600}});
+  const page=await context.newPage();pages.push(page);page.on('pageerror',e=>errors.push(e.message));
+  await page.addInitScript(()=>localStorage.setItem('gdg.settings',JSON.stringify({quality:'PERFORMANCE',scale:.5,audio:false,difficulty:'normal'})));
+  await page.route('**/app.js*',async route=>{const res=await route.fetch();await route.fulfill({response:res,body:(await res.text())+'\n;window.qa={state:()=>({mode,phase:coop?.snapshot?.phase,players:coop?.snapshot?.players?.length,x:session?.x,y:session?.y,z:session?.z,yaw:session?.yaw,pitch:session?.pitch,failed:session?.failed,flashlight:session?.flashlight,steps:session?.steps,hard:session?.netHardCorrections??0,frame:session?.frameDiagnostics,connection:coop?.connectionState,gl:!!renderer?.gl,gap:coop?.snapshotGap,rtt:coop?.rtt}),leave:()=>coop?.leave()};'});});
+  // Inject one retryable collision per client after play begins and realistic bounded jitter.
+  let active=false,seq=0;
+  await page.route('**/api/room',async route=>{
+   const req=route.request(),body=req.postDataJSON();const start=performance.now();
+   if(body.op==='sync'&&active){seq++;if(seq===6){statuses[423]=(statuses[423]??0)+1;await route.fulfill({status:423,contentType:'application/json',body:JSON.stringify({error:'QA contention'})});return;}await sleep([25,50,85,125][seq%4]);}
+   const res=await route.fetch();const status=res.status();statuses[status]=(statuses[status]??0)+1;
+   if(body.op==='sync'&&status===200){const data=await res.json();active=data.snapshot?.phase==='playing';if(active)latencies.push(performance.now()-start);}
+   await route.fulfill({response:res});
+  });
+  await page.goto(base);await page.waitForFunction(()=>!!window.qa);
+ }
+ if(count===1){await pages[0].click('#start');await pages[0].locator('[data-action="solo-confirm"]').click();}
+ else{
+  // Local public-slot UI only; isolated process and no production credentials.
+  for(const [i,page] of pages.entries()){
+   await page.locator('[data-pane="coop"]').first().click();await page.locator('#coop-nickname').fill('QAWorker'+i);
+   await page.locator('#server-join').click();await page.waitForFunction(()=>window.qa.state().players>=1);
+  }
+  await pages[0].waitForFunction(n=>window.qa.state().players===n,count);
+  await pages[0].locator('[data-action="coop-start"]').click();
+ }
+ await Promise.all(pages.map(p=>p.waitForFunction(()=>window.qa.state().mode==='game'&&(!window.qa.state().phase||window.qa.state().phase==='playing')&&!!window.qa.state().frame,{},{timeout:150000})));
+ const before=await Promise.all(pages.map(p=>p.evaluate(()=>qa.state())));
+ for(const p of pages){await p.bringToFront();await p.keyboard.press('f');const a=await p.evaluate(()=>qa.state());assert(Number.isFinite(a.yaw));await p.keyboard.press('f');await p.keyboard.press('q');}
+ await Promise.all(pages.map(p=>p.keyboard.down('w')));
+ await sleep(2200);
+ await Promise.all(pages.map(p=>p.keyboard.up('w')));
+ await sleep(800);
+ const after=await Promise.all(pages.map(p=>p.evaluate(()=>qa.state())));
+ for(let i=0;i<count;i++){const a=after[i];assert([a.x,a.y,a.z,a.yaw,a.pitch].every(Number.isFinite));assert(!a.failed,'unexpected capture in initial movement');assert.equal(a.hard,0,'unexpected hard correction');assert(a.steps>=before[i].steps,'movement must not rewind steps');}
+ assert.equal(errors.length,0,errors.join('; '));assert(!Object.keys(statuses).some(s=>+s>=500),'server 5xx');
+ if(count>1)assert(after.every(a=>a.phase==='playing'&&a.players===count&&a.connection==='connected'));
+ console.log('PLAY_MATRIX '+JSON.stringify({count,before,after,statuses,requests:latencies.length,medianMs:latencies.sort((a,b)=>a-b)[Math.floor(latencies.length/2)]??null,errors}));
+}finally{
+ await Promise.allSettled(pages.map(p=>p.evaluate(()=>qa.leave())));
+ await browser?.close();server.kill();
+}
