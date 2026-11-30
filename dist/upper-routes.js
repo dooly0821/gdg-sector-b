@@ -1,4 +1,4 @@
-import {expandedLayout} from './map-layout.js';
+import {expandedLayout,EXTENSION_STAIRS} from './map-layout.js';
 import {RUN_LANES} from './layout.js';
 import {lockersFor} from './lockers.js';
 import {docksFor} from './dispatch-bays.js';
@@ -15,7 +15,7 @@ export function upperRoutes(blocks){return blocks.filter(b=>b[6]==='upper-deck'&
 export function upperAt(routes,s){return routes.find(r=>s.y>=r.top-.35&&s.y<=r.top+.35&&s.x>=r.deck[0]+.12&&s.x<=r.deck[2]-.12&&s.z>=r.deck[1]+.12&&s.z<=r.deck[3]-.12)??null;}
 export function buildUpperNetwork(w,level,cargo){
  const original=w.blocks.slice(),wide=expandedLayout(level);
- const protectedSpace=[...cargo.map(([x,y,z])=>[x-.67,z-.67,x+.67,z+.67,Math.max(0,y-.1),y+1.55]),...lockersFor(level).map(({x,z})=>[x-.95,z-2.0,x+.95,z+.6,0,2.2]),...docksFor(level).map(([x,y,z])=>[x-2,z-2,x+2,z+2,0,2.5]),[-1,12,4,17,0,2.3],[11,-20,14.9,15.2,0,4.8],[-19,62.8,-11,69.2,0,2.1],[-13,68.5,-9,73,0,2.1]];
+ const protectedSpace=[...(wide?EXTENSION_STAIRS.map(([x,z])=>[x-1.65,z-3.9,x+1.65,z+3.1,0,3.45]):[]),...cargo.map(([x,y,z])=>[x-.67,z-.67,x+.67,z+.67,Math.max(0,y-.1),y+1.55]),...lockersFor(level).map(({x,z})=>[x-.95,z-2.0,x+.95,z+.6,0,2.2]),...docksFor(level).map(([x,y,z])=>[x-2,z-2,x+2,z+2,0,2.5]),[-1,12,4,17,0,2.3],[11,-20,14.9,15.2,0,4.8],[-19,62.8,-11,69.2,0,2.1],[-13,68.5,-9,73,0,2.1]];
  const lanes=RUN_LANES.map(({a,b})=>[...range(a,b,.75),0,2.1]);
  const steel=w.mat('upper-steel','#465361','metal'),deckMat=w.mat('upper-deck','#626a70','metal'),trim=w.mat('upper-edge','#ad8541','paint');
  const box=(b,m,kind,meta=null,route=null)=>{w.box((b[0]+b[2])/2,(b[4]+b[5])/2,(b[1]+b[3])/2,b[2]-b[0],b[5]-b[4],b[3]-b[1],m);if(kind)w.block(...b,kind,null,meta,route);};
