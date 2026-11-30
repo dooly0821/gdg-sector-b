@@ -32,3 +32,9 @@ jobs:
         if: matrix.level == 'normal'
       - run: node scripts/check-survival-response.mjs
         if: matrix.level == 'normal'
+      - run: node scripts/check-shift-difficulty.mjs
+        if: matrix.level == 'hell'
+      - run: node scripts/check-shift-events.mjs
+        if: matrix.level == 'hell'
+      - run: node scripts/check-coop-release-matrix.mjs
+        if: matrix.level == 'hell'

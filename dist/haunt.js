@@ -107,7 +107,7 @@ function spawnCue(s,a,initial=false){
 }
 export function teamDifficulty(count=1,selected='normal',startCount=count){
  const n=clamp(Math.trunc(count)||1,1,4),extra=n-1,level=effectiveDifficulty(selected,startCount),p=DIFFICULTIES[level];
- return {level,count:n,maxActive:Math.min(4,n+1+(level==='hell'?1:0)),interval:Math.max(5,Math.max(8,12-2*extra)*p.interval),range:(1+.075*extra)*p.range,speed:(1+.035*extra)*p.speed,hearing:(1+.10*extra)*p.hearing,memory:Math.max(1.5,3.2+.7*extra+p.memory*.35),memoryBonus:p.memory,escape:23+2*extra+p.memory,budget:24+8*extra};
+ return {level,count:n,maxActive:Math.min(level==='hell'?3:4,n+1),interval:Math.max(5,Math.max(8,12-2*extra)*p.interval),range:(1+.075*extra)*p.range,speed:(1+.035*extra)*p.speed,hearing:(1+.10*extra)*p.hearing,memory:Math.max(1.5,3.2+.7*extra+p.memory*.35),memoryBonus:p.memory,escape:23+2*extra+p.memory,budget:24+8*extra};
 }
 function chooseTeamTarget(root,actor,nav,assigned,difficulty){
  const players=root.teamPlayers.filter(p=>!p.failed);
