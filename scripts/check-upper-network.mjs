@@ -10,7 +10,7 @@ for(const level of ['normal','hard']){
  assert(routes.length>0,'no upper routes');
  for(const r of routes){
   for(const [i,st] of r.stairs.entries()){
-   const p=st.entry,goal=st.top.map((v,k)=>v+((r.deck[k]+r.deck[k+2])/2-v)*(k===r.axis?0:1));
+   const p=st.entry,goal=st.top.map((v,k)=>k===(st.axis===0?0:1)?v-st.dir*Math.min(1.0,(r.deck[k+2]-r.deck[k])/2):v);
    for(const hz of [60,120]){
     const s=Object.assign(newShift(undefined,level),{x:p[0],z:p[1],yaw:Math.atan2(p[0]-goal[0],p[1]-goal[1])});
     let max=0;for(let n=0;n<hz*4&&Math.hypot(s.x-goal[0],s.z-goal[1])>.25;n++){step(s,new Set(['KeyW']),w.blocks,1/hz);max=Math.max(max,s.y);}
@@ -18,7 +18,7 @@ for(const level of ['normal','hard']){
     assert(Math.hypot(s.x-goal[0],s.z-goal[1])<.4,'reach landing '+r.id);
    }
   }
-  const st=r.stairs[0],p=st.entry,goal=st.top.map((v,k)=>v+((r.deck[k]+r.deck[k+2])/2-v)*(k===r.axis?0:1));
+  const st=r.stairs[0],p=st.entry,goal=st.top.map((v,k)=>k===(st.axis===0?0:1)?v-st.dir*Math.min(1.0,(r.deck[k+2]-r.deck[k])/2):v);
   for(const kind of [0,1,2,3]){
    const a={kind,x:p[0],z:p[1],yaw:0,phase:0,pursuit:true,state:'alert'},s={x:goal[0],z:goal[1],y:r.top,grounded:true};
    let hit=false,peak=0;

@@ -3,7 +3,7 @@ import {freeAt,segmentFree,navigate,recover,queryBlocks} from './haunt-navigatio
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
 const body={r:.35,y:0,h:1.95};
 const dist=(a,b)=>Math.hypot(a[0]-b[0],a[1]-b[1]);
-const center=(r,s)=>s.top.map((v,k)=>v+((r.deck[k]+r.deck[k+2])/2-v)*(k===r.axis?0:1));
+const center=(r,s)=>s.top.map((v,k)=>k===(s.axis===0?0:1)?v-s.dir*Math.min(1.0,(r.deck[k+2]-r.deck[k])/2):v);
 const reset=a=>{a.navDelay=0;a.navPath=null;a.navJob=null;a.recoverPoint=null;a.navDirect=false;a.stuck=0;};
 function move(a,p,speed,dt,nav,y=0){
  const from=[a.x,a.z],d=dist(from,p),q=d<speed*dt?p:from.map((v,k)=>v+(p[k]-v)*speed*dt/d);
