@@ -9,7 +9,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 3
     steps:
-      - name: Verify current production and compare bounded private rooms
+      - name: December 1 production check - bounded private rooms
         shell: bash
         run: |
           node --input-type=module <<'GDG_JS'
