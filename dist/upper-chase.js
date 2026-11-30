@@ -25,12 +25,13 @@ export function updateUpperChase(a,s,nav,dt,hidden=false){
  if(c&&!c.upper)return null;
  if(!c){
   if(!target||!a.pursuit||dist([a.x,a.z],[s.x,s.z])>26)return null;
-  const side=dist([a.x,a.z],target.stairs[0].entry)<=dist([a.x,a.z],target.stairs[1].entry)?0:1;
-  c=a.climb={upper:true,id:target.id,side,stage:'approach',progress:0,clock:0,blocked:0};reset(a);
+  const first=target.parent?routes.find(r=>r.id===target.parent):target;if(!first)return null;
+  const side=dist([a.x,a.z],first.stairs[0].entry)<=dist([a.x,a.z],first.stairs[1].entry)?0:1;
+  c=a.climb={upper:true,id:first.id,side,stage:'approach',progress:0,clock:0,blocked:0};reset(a);
  }
  const r=routes.find(r=>r.id===c.id);
  if(!r){a.climb=null;return null;}
- const active=target?.id===r.id;let stair=r.stairs[c.side];
+ const active=target?.id===r.id||target?.parent===r.id,base=r.base??0;let stair=r.stairs[c.side];
  a.pursuit=true;a.aggression=Math.min(1,(a.aggression??0)+dt*2);a.phase+=dt*5;a.timer=0;a.speed=2.6;
  if(c.stage==='approach'){
   if(!active){a.climb=null;a.state='search';reset(a);return null;}
@@ -46,13 +47,23 @@ export function updateUpperChase(a,s,nav,dt,hidden=false){
   if(c.blocked>4){a.climb=null;a.state='search';reset(a);return null;}
   return {handled:true};
  }
+ if(c.stage==='approachUpper'||c.stage==='returnBase'){
+  const entering=c.stage==='approachUpper',p=entering?stair.bottom:stair.entry,from=[a.x,a.z],d=dist(from,p),q=d<dt*2.2?p:from.map((v,k)=>v+(p[k]-v)*dt*2.2/d);
+  a.state='climbTop';
+  if(stairClear(nav,r,c.side,...q,base)){[a.x,a.z]=q;a.surfaceY=base;c.blocked=0;}else c.blocked+=dt;
+  if(d<dt*2.2+.001){
+   if(entering){c.stage='up';c.progress=0;}
+   else{const parent=routes.find(x=>x.id===r.parent);if(!parent){a.climb=null;return null;}const side=dist([a.x,a.z],parent.stairs[0].top)<=dist([a.x,a.z],parent.stairs[1].top)?0:1;a.climb={upper:true,id:parent.id,side,stage:'top',progress:1,clock:0,blocked:0};}
+  }
+  return {handled:true};
+ }
  if(c.stage==='up'||c.stage==='down'){
   const up=c.stage==='up';a.state=up?'climbUp':'climbDown';
-  const p=clamp(c.progress+(up?1:-1)*dt*2.1/dist(stair.bottom,stair.top),0,1),q=stair.bottom.map((v,k)=>v+(stair.top[k]-v)*p),y=r.top*p;
+  const p=clamp(c.progress+(up?1:-1)*dt*2.1/dist(stair.bottom,stair.top),0,1),q=stair.bottom.map((v,k)=>v+(stair.top[k]-v)*p),y=base+(r.top-base)*p;
   if(stairClear(nav,r,c.side,...q,y)){[a.x,a.z]=q;a.surfaceY=y;c.progress=p;c.blocked=0;}
   else {c.blocked+=dt;if(c.blocked>1&&up){c.stage='down';c.blocked=0;}}
   if(up&&c.progress>=1){c.stage='landing';c.clock=0;}
-  if(!up&&c.progress<=0){a.climb=null;a.surfaceY=0;a.state='search';reset(a);return null;}
+  if(!up&&c.progress<=0){if(r.parent){c.stage='returnBase';return {handled:true};}a.climb=null;a.surfaceY=0;a.state='search';reset(a);return null;}
   if(up&&!active)c.stage='down';
   return {handled:true};
  }
@@ -60,7 +71,7 @@ export function updateUpperChase(a,s,nav,dt,hidden=false){
   a.state='climbTop';if(move(a,center(r,stair),2.4,dt,nav,r.top)){c.stage='top';c.clock=0;}return {handled:true};
  }
  if(c.stage==='top'){
-  a.state='climbTop';if(!active){c.side=dist([a.x,a.z],r.stairs[0].top)<=dist([a.x,a.z],r.stairs[1].top)?0:1;c.stage='exit';return {handled:true};}
+  a.state='climbTop';if(target?.parent===r.id){const side=dist([a.x,a.z],target.stairs[0].entry)<=dist([a.x,a.z],target.stairs[1].entry)?0:1;a.climb={upper:true,id:target.id,side,stage:'approachUpper',progress:0,clock:0,blocked:0};return {handled:true};}if(!active){c.side=dist([a.x,a.z],r.stairs[0].top)<=dist([a.x,a.z],r.stairs[1].top)?0:1;c.stage='exit';return {handled:true};}
   const p=[clamp(s.x,r.deck[0]+.45,r.deck[2]-.45),clamp(s.z,r.deck[1]+.45,r.deck[3]-.45)];
   if(dist([a.x,a.z],[s.x,s.z])<.85&&Math.abs(s.y-r.top)<.28&&segmentFree(nav,[a.x,a.z],[s.x,s.z],{...body,y:r.top},0)){a.state='climbWindup';a.speed=0;c.clock+=dt;return {handled:true,hit:c.clock>.65};}
   c.clock=0;move(a,p,2.5,dt,nav,r.top);return {handled:true};

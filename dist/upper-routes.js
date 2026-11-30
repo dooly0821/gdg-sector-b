@@ -20,6 +20,49 @@ export function buildUpperNetwork(w,level,cargo){
  const steel=w.mat('upper-steel','#465361','metal'),deckMat=w.mat('upper-deck','#626a70','metal'),trim=w.mat('upper-edge','#ad8541','paint');
  const box=(b,m,kind,meta=null,route=null)=>{w.box((b[0]+b[2])/2,(b[4]+b[5])/2,(b[1]+b[3])/2,b[2]-b[0],b[5]-b[4],b[3]-b[1],m);if(kind)w.block(...b,kind,null,meta,route);};
  function rail(p,q,y){const b=rect(p,q,.08,y,y+1.02);w.block(...b,'rail');for(const h of [.52,1.02])w.beam([p[0],y+h,p[1]],[q[0],y+h,q[1]],.055,.055,trim);const n=Math.max(1,Math.ceil(near(p,q)/2));for(let i=0;i<=n;i++){const t=i/n;w.box(p[0]+(q[0]-p[0])*t,y+.51,p[1]+(q[1]-p[1])*t,.065,1.02,.065,steel);}}
+ function buildRoute(r,extraOpenings=[]){
+  const {deck,stairs,axis,top:H}=r,base=r.base??0;box([...deck,H-.20,H],deckMat,'upper-deck',null,r);
+  const xy=(u,v)=>axis===0?[u,v]:[v,u],u0=deck[axis===0?0:1],u1=deck[axis===0?2:3],v0=deck[axis===0?1:0],v1=deck[axis===0?3:2];
+  // Open exactly the rail section where a stair touches the platform.
+  for(const [p,q] of [[[deck[0],deck[1]],[deck[2],deck[1]]],[[deck[0],deck[3]],[deck[2],deck[3]]],[[deck[0],deck[1]],[deck[0],deck[3]]],[[deck[2],deck[1]],[deck[2],deck[3]]]]){
+   const k=p[0]===q[0]?1:0,j=1-k,point=v=>p.map((a,i)=>i===k?v:a);let start=p[k];
+   const holes=[...stairs.map(s=>s.top),...extraOpenings].filter(s=>Math.abs(s[j]-p[j])<.01&&s[k]>=p[k]&&s[k]<=q[k]).map(s=>s[k]).sort((a,b)=>a-b);
+   for(const h of holes){if(h-SW/2>start+.02)rail(point(start),point(h-SW/2),H);start=Math.max(start,h+SW/2);}
+   if(q[k]>start+.02)rail(point(start),q,H);
+  }
+  for(const [i,s] of stairs.entries()){
+   const id='upper:'+r.id+':'+i,coord=s.axis===0?0:1;
+   const low=s.bottom[coord],high=s.top[coord],meta={id,axis:s.axis,low:low-(high-low)*.035,high:high-(high-low)*.035,top:H,base};
+   for(let j=0;j<N;j++){const t0=j/N,t1=(j+1)/N,a=s.bottom.map((x,k)=>x+(s.top[k]-x)*t0),b=s.bottom.map((x,k)=>x+(s.top[k]-x)*t1),y=base+(H-base)*t1;
+    const block=rect(a,b,SW,base,y);w.block(...block,'climb',null,meta);box([...block.slice(0,4),y-.09,y],deckMat);const edge=rect(a,a.map((x,k)=>x+(b[k]-x)*.16),SW,y,y+.012);box(edge,trim);
+   }
+   for(const d of [-1,1]){
+    const off=p=>p.map((x,k)=>x+(k===coord?0:d*(SW/2+.06))),a=off(s.bottom),b=off(s.top);
+    w.beam([a[0],base+.05,a[1]],[b[0],H-.12,b[1]],.13,.17,steel);
+    for(const h of [.52,1.02])w.beam([a[0],base+h,a[1]],[b[0],H+h,b[1]],.055,.055,trim);
+    // A sloped stair rail would require axis-dependent collision metadata; retain
+    // individual small posts with exact height rather than a false full-height wall.
+    for(let j=0;j<=4;j++){const t=j/4,p=a.map((x,k)=>x+(b[k]-x)*t),y=base+(H-base)*t;w.box(p[0],y+.51,p[1],.065,1.02,.065,steel);w.block(p[0]-.045,p[1]-.045,p[0]+.045,p[1]+.045,y,y+1.02,'rail');}
+   }
+  }
+  // Suspended supports, no new ground-level columns or lights.
+  for(const u of [u0+.35,(u0+u1)/2,u1-.35])for(const v of [v0+.1,v1-.1]){const p=xy(u,v);w.box(p[0],(H+10.4)/2,p[1],.06,10.4-H,.06,steel);}
+ }
+ function thirdFor(r,area,local){
+  if(!wide||r.len<12||!['D-02','D-03','E-01','E-02'].includes(r.zone))return null;
+  const {axis,deck}=r,k=axis,j=1-k,xy=(u,v)=>axis===0?[u,v]:[v,u],u0=deck[k],u1=deck[k+2],top=2*H;
+  const clear=b=>!local.some(o=>intersect(b,o));
+  for(const dir of [-1,1]){
+   const edge=deck[j+(dir>0?2:0)],v=edge+dir*(RUN+W/2),lo=u0+2.65,hi=u1-2.65;
+   const upper=rect(xy(lo,v),xy(hi,v),W,top-.2,top+2.05);
+   if(!inside(pad(upper,.2),area)||!clear(pad(upper,.12)))continue;
+   const stairs=[lo+1.2,hi-1.2].map(u=>({bottom:xy(u,edge),entry:xy(u,edge-dir*.95),top:xy(u,edge+dir*RUN),dir:-dir,axis:axis===0?2:0}));
+   if(stairs.some(s=>r.stairs.some(t=>near(s.bottom,t.top)<2.3)))continue;
+   if(!stairs.every(s=>{for(let n=0;n<N;n++){const t=n/N,u=(n+1)/N,a=s.bottom.map((x,k)=>x+(s.top[k]-x)*t),b=s.bottom.map((x,k)=>x+(s.top[k]-x)*u);if(!clear(pad(rect(a,b,SW+.18,H,H+(top-H)*u+2.05),.08)))return false;}return inside(pad(rect(s.bottom,s.top,SW+.2,H,top+2.05),.1),area);}))continue;
+   return {id:r.zone+'-third',zone:r.zone,base:H,top,parent:r.id,axis,deck:upper.slice(0,4),stairs,len:hi-lo};
+  }
+  return null;
+ }
  for(const area of areas.slice(0,wide?8:6)){
   const local=[...original,...protectedSpace,...w.blocks.filter(b=>b[6]==='upper-deck'||b[8]?.id?.startsWith('upper:'))].filter(b=>b[0]<area[3]+1&&b[2]>area[1]-1&&b[1]<area[4]+1&&b[3]>area[2]-1);
   const clear=b=>!local.some(o=>intersect(b,o));
@@ -58,31 +101,6 @@ export function buildUpperNetwork(w,level,cargo){
    }
   }
   if(!best)continue;
-  const r=best,{deck,stairs,axis}=r;box([...deck,H-.20,H],deckMat,'upper-deck',null,r);
-  const xy=(u,v)=>axis===0?[u,v]:[v,u],u0=deck[axis===0?0:1],u1=deck[axis===0?2:3],v0=deck[axis===0?1:0],v1=deck[axis===0?3:2];
-  // Open exactly the rail section where a stair touches the platform.
-  for(const [p,q] of [[[deck[0],deck[1]],[deck[2],deck[1]]],[[deck[0],deck[3]],[deck[2],deck[3]]],[[deck[0],deck[1]],[deck[0],deck[3]]],[[deck[2],deck[1]],[deck[2],deck[3]]]]){
-   const k=p[0]===q[0]?1:0,j=1-k,point=v=>p.map((a,i)=>i===k?v:a);let start=p[k];
-   const holes=stairs.filter(s=>Math.abs(s.top[j]-p[j])<.01&&s.top[k]>=p[k]&&s.top[k]<=q[k]).map(s=>s.top[k]).sort((a,b)=>a-b);
-   for(const h of holes){if(h-SW/2>start+.02)rail(point(start),point(h-SW/2),H);start=Math.max(start,h+SW/2);}
-   if(q[k]>start+.02)rail(point(start),q,H);
-  }
-  for(const [i,s] of stairs.entries()){
-   const id='upper:'+r.id+':'+i,coord=s.axis===0?0:1;
-   const low=s.bottom[coord],high=s.top[coord],meta={id,axis:s.axis,low:low-(high-low)*.035,high:high-(high-low)*.035,top:H};
-   for(let j=0;j<N;j++){const t0=j/N,t1=(j+1)/N,a=s.bottom.map((x,k)=>x+(s.top[k]-x)*t0),b=s.bottom.map((x,k)=>x+(s.top[k]-x)*t1),y=H*t1;
-    const block=rect(a,b,SW,0,y);w.block(...block,'climb',null,meta);box([...block.slice(0,4),y-.09,y],deckMat);const edge=rect(a,a.map((x,k)=>x+(b[k]-x)*.16),SW,y,y+.012);box(edge,trim);
-   }
-   for(const d of [-1,1]){
-    const off=p=>p.map((x,k)=>x+(k===coord?0:d*(SW/2+.06))),a=off(s.bottom),b=off(s.top);
-    w.beam([a[0],.05,a[1]],[b[0],H-.12,b[1]],.13,.17,steel);
-    for(const h of [.52,1.02])w.beam([a[0],h,a[1]],[b[0],H+h,b[1]],.055,.055,trim);
-    // A sloped stair rail would require axis-dependent collision metadata; retain
-    // individual small posts with exact height rather than a false full-height wall.
-    for(let j=0;j<=4;j++){const t=j/4,p=a.map((x,k)=>x+(b[k]-x)*t),y=H*t;w.box(p[0],y+.51,p[1],.065,1.02,.065,steel);w.block(p[0]-.045,p[1]-.045,p[0]+.045,p[1]+.045,y,y+1.02,'rail');}
-   }
-  }
-  // Suspended supports, no new ground-level columns or lights.
-  for(const u of [u0+.35,(u0+u1)/2,u1-.35])for(const v of [v0+.1,v1-.1]){const p=xy(u,v);w.box(p[0],(H+10.4)/2,p[1],.06,10.4-H,.06,steel);}
+  const third=thirdFor(best,area,local);buildRoute(best,third?.stairs.map(s=>s.bottom)??[]);if(third)buildRoute(third);
  }
 }
