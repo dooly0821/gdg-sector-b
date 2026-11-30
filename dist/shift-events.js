@@ -42,6 +42,15 @@ export function eventLighting(s){
  const wave=.5+.5*Math.sin((age+a.seed)*4.1);
  return {power:1-fade*(.20+.49*wave*wave),torch:1};
 }
+// Rendering only: preserve authoritative event timing, torch and detection rules.
+export function worldLighting(s){
+ const lighting=eventLighting(s),level=normalizeDifficulty(s?.difficultyLevel);
+ if(level==='hard'||level==='hell')return {...lighting,ambientBoost:1,softwareLight:1};
+ const boost=level==='easy'?1.65:1.40;
+ const blackout=s.shiftEvents?.active?.kind==='blackout';
+ const power=blackout?1-(1-lighting.power)*(level==='easy'?.53:.66):lighting.power;
+ return {...lighting,power,ambientBoost:1+(boost-1)*lighting.power,softwareLight:(1+(boost-1)*lighting.power)*(.35+.65*power)};
+}
 export function specialLabel(s,index){
  const type=s.cargo?.[index]?.special;if(!SPECIAL[type])return '';
  const label=SPECIAL[type].label,deadline=s.cargoDeadlines?.[index];

@@ -2,6 +2,14 @@ import assert from 'node:assert/strict';
 import {createRoom,operateRoom,snapshot,serializeRoom} from '../server/room-core.js';
 import {createSyncEngine} from '../server/room-sync.js';
 import {applyCoopSnapshot,recordCoopPrediction,advanceCoopPrediction,CoopClient,retryLeave,retryableAction} from '../dist/multiplayer.js';
+{
+ const c=new CoopClient();c.running=true;c.snapshot={phase:'playing'};c.runPoll=()=>{};c.lastRequestAt=performance.now()-100;c.retryNotBefore=performance.now()+220;
+ const original=globalThis.setTimeout,clear=globalThis.clearTimeout;let delay;
+ try{globalThis.setTimeout=(_,ms)=>{delay=ms;return 1};globalThis.clearTimeout=()=>{};for(let i=0;i<20;i++){c.inputChanged();assert(delay>180,'input must not bypass retry backoff');}}
+ finally{globalThis.setTimeout=original;globalThis.clearTimeout=clear;}
+ const originalFetch=globalThis.fetch;try{globalThis.fetch=async()=>({ok:false,status:423,json:async()=>{throw Error('not json')}});await assert.rejects(c.request('sync'),e=>e.status===423);}finally{globalThis.fetch=originalFetch;}
+ console.log('PASS input cannot bypass contention backoff; non-JSON HTTP status retained');
+}
 import {roomConnectionTimeout} from '../dist/public-servers.js';
 for(const count of [2,3,4]){
  let now=100000;const {room,player}=createRoom('MAT234',now);const tokens=[player.token];

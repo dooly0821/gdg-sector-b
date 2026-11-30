@@ -16,11 +16,11 @@ export async function retryLeave(request,room,token,pause=ms=>new Promise(r=>set
 }
 export const retryableAction=e=>!e?.status||[408,423,429,500,502,503,504].includes(e.status);
 export class CoopClient{
- constructor(onState,onError,input){this.onState=onState;this.onError=onError;this.input=input;this.room=null;this.token=null;this.snapshot=null;this.seq=0;this.inputSeq=0;this.queue=[];this.running=false;this.busy=false;this.peers=new Map();this.remoteTracks=new Map();this.motionFrames=[];this.motionSeq=0;this.motionEpoch=null;this.motionAckPose=null;this.enableMotion=false;}
+ constructor(onState,onError,input){this.onState=onState;this.onError=onError;this.input=input;this.room=null;this.token=null;this.snapshot=null;this.seq=0;this.inputSeq=0;this.queue=[];this.running=false;this.busy=false;this.peers=new Map();this.remoteTracks=new Map();this.motionFrames=[];this.motionSeq=0;this.motionEpoch=null;this.motionAckPose=null;this.enableMotion=false;this.retryNotBefore=0;}
  async request(op,extra={}){
   const sent=performance.now();this.lastRequestAt=sent;
   const res=await fetch('/api/room',{method:'POST',headers:{'Content-Type':'application/json'},cache:'no-store',body:JSON.stringify({op,room:this.room,token:this.token,...extra}),signal:AbortSignal.timeout(op==='sync'?3000:10000)});
-  let data;try{data=await res.json();}catch{throw Error('협동 서버에 연결할 수 없습니다.');}
+  let data;try{data=await res.json();}catch{const e=new Error('협동 서버 응답을 읽을 수 없습니다.');if(!res.ok)e.status=res.status;throw e;}
   if(!res.ok){const e=new Error(data.error||'서버 연결 오류');e.status=res.status;throw e;}
   const received=performance.now(),rtt=received-sent;
   this.rtt=this.rtt==null?rtt:blend(this.rtt,rtt,.2);
@@ -53,7 +53,7 @@ export class CoopClient{
  }
  async connect(op,room=null,nickname){
   if(this.running)return;
-  this.room=room;this.seq=0;this.inputSeq=0;this.failures=0;this.authFailures=0;this.connectionState='connected';this.queue=[];this.peers.clear();this.remoteTracks.clear();this.rtt=null;this.contention=0;this.dirty=false;this.motionFrames=[];this.motionSeq=0;this.motionEpoch=null;this.motionAckPose=null;
+  this.room=room;this.seq=0;this.inputSeq=0;this.failures=0;this.authFailures=0;this.connectionState='connected';this.queue=[];this.peers.clear();this.remoteTracks.clear();this.rtt=null;this.contention=0;this.retryNotBefore=0;this.dirty=false;this.motionFrames=[];this.motionSeq=0;this.motionEpoch=null;this.motionAckPose=null;
   this.accept(await this.request(op,{nickname}));this.running=true;this.poll();
  }
  async action(op,extra={}){
@@ -62,7 +62,7 @@ export class CoopClient{
   if(this.busy){this.pendingAction={op,extra};return;}
   this.busy=true;try{const data=await this.request(op,extra);if(this.running)this.accept(data);}catch(e){if(retryableAction(e))this.pendingAction={op,extra};else this.onError?.(e);}finally{this.busy=false;}
  }
- inputChanged(){if(!this.running||this.snapshot?.phase!=='playing')return;this.dirty=true;if(!this.busy&&this.runPoll){clearTimeout(this.timer);this.timer=setTimeout(this.runPoll,Math.max(0,30-(performance.now()-(this.lastRequestAt??0))));}}
+ inputChanged(){if(!this.running||this.snapshot?.phase!=='playing')return;this.dirty=true;if(!this.busy&&this.runPoll){clearTimeout(this.timer);this.timer=setTimeout(this.runPoll,Math.max(0,30-(performance.now()-(this.lastRequestAt??0)),this.retryNotBefore-performance.now()));}}
  usesMotion(){return this.enableMotion&&this.snapshot?.motionProtocol===MOTION_VERSION;}
  canRecordMotion(){return !this.usesMotion()||this.motionFrames.length<MAX_PENDING_MOTION;}
  recordMotion(s,keys,jump,slide,now){if(!this.usesMotion()||!this.canRecordMotion())return;this.motionFrames.push({frame:packMotion(++this.motionSeq,keys,s.yaw,s.pitch,jump,slide),pose:motionPose(s,now)});}
@@ -71,6 +71,7 @@ export class CoopClient{
   if(!this.running)return;
   const run=async()=>{
    if(!this.running)return;
+   const retryWait=this.retryNotBefore-performance.now();if(retryWait>0){this.timer=setTimeout(run,retryWait);return;}
    let collided=false;
    if(!this.busy){
     this.busy=true;
@@ -78,7 +79,7 @@ export class CoopClient{
     try{
      const input=this.input?.()??{keys:[],yaw:0,pitch:0};this.dirty=false;
      const data=await this.request(pending?.op||'sync',pending?pending.extra:{input,inputSeq:++this.inputSeq,commands:this.queue.slice(0,16),...(this.usesMotion()?{motion:{version:MOTION_VERSION,epoch:this.motionEpoch,frames:this.motionFrames.slice(0,MAX_MOTION_BATCH).map(a=>a.frame)}}:{})});
-     if(this.running){this.accept(data);this.failures=0;this.authFailures=0;this.connectionState='connected';this.contention=Math.max(0,(this.contention??0)-1);}
+     if(this.running){this.accept(data);this.failures=0;this.authFailures=0;this.connectionState='connected';this.retryNotBefore=0;this.contention=Math.max(0,(this.contention??0)-1);}
     }catch(e){
      if(this.running&&e.status!==423){this.dirty=true;this.failures=(this.failures??0)+1;this.connectionState='recovering';if(pending&&retryableAction(e))this.pendingAction=pending;this.authFailures=(e.status===401||e.status===404)?(this.authFailures??0)+1:0;if(this.authFailures>=3){this.connectionState='expired';this.running=false;this.onError?.(new Error('방 연결이 만료되었습니다. 메인 메뉴에서 다시 참가하세요.'));return;}if(this.failures===3)this.onError?.(new Error('서버 연결 복구 중 · 잠시 안전한 위치에서 대기하세요.'));}
      else if(this.running){collided=true;this.contention=Math.min(5,(this.contention??0)+1);if(pending)this.pendingAction=pending;}
@@ -87,7 +88,7 @@ export class CoopClient{
    if(this.running){
     const playing=this.snapshot?.phase==='playing',players=this.snapshot?.players?.length??2;
     const delay=pollDelay({playing,players,rtt:finite(this.rtt,120),collided,contention:this.contention??0,dirty:this.dirty||this.queue.length>0,spectating:!!this.snapshot?.self?.failed,gap:this.snapshotGap??0});
-    this.timer=setTimeout(run,Math.max(delay,Math.min(450,(this.failures??0)*60)));
+    const wait=Math.max(delay,Math.min(450,(this.failures??0)*60));if(collided||this.failures>0)this.retryNotBefore=performance.now()+wait;this.timer=setTimeout(run,wait);
    }
   };this.runPoll=run;this.timer=setTimeout(run,70+Math.random()*70);
  }

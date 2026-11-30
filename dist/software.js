@@ -78,6 +78,7 @@ export class SoftwareRenderer{
  render(eye,forward,parcels,pose,scale){
   const c=this.canvas,base={HIGH:1100,BALANCED:760,PERFORMANCE:520}[this.quality],w=Math.max(80,Math.floor(Math.min(base,c.clientWidth)*scale)),h=Math.max(60,Math.round(w*c.clientHeight/c.clientWidth));
   if(c.width!==w||c.height!==h||!this.image){c.width=w;c.height=h;this.image=this.ctx.createImageData(w,h);this.pixels=new Uint32Array(this.image.data.buffer);this.zbuffer=new Float32Array(w*h);}
+  this.worldLight=pose.softwareLight??1;
   this.f=h/(2*Math.tan(78*Math.PI/360));this.w=w;this.h=h;this.pixels.fill(0xff100b09);this.zbuffer.fill(0);
   const cam=cameraView(eye,forward);this.vp=multiply(perspective(78*Math.PI/180,w/h,.045,95),cam);
   const draw=(group,offset,view,arms,flex)=>{for(let mesh of this.groups[group])this.drawMesh(mesh,offset,view,arms,mesh.shape.includes("_glove_")?flex:null);};
@@ -139,7 +140,7 @@ export class SoftwareRenderer{
   const zbuf=this.zbuffer,img=this.pixels;
   const ur=u0*iz0*n,vr=v0*iz0*n,ub=u1*iz1*n-ur,uc=u2*iz2*n-ur,vb=v1*iz1*n-vr,vc=v2*iz2*n-vr;
   const r0=p[a+5],g0=p[a+6],b0=p[a+7],rb=p[b+5]-r0,rc=p[c+5]-r0,gb=p[b+6]-g0,gc=p[c+6]-g0,bb=p[b+7]-b0,bc=p[c+7]-b0;
-  let fog=arms?0:Math.min(.39,1-Math.exp(-.03/(iz0+iz1+iz2))),clear=1-fog;
+  let fog=arms?0:Math.min(.39,1-Math.exp(-.03/(iz0+iz1+iz2))),clear=(1-fog)*(arms?1:this.worldLight??1);
   for(let y=y0;y<=y1;y++){let wb=(x0+.5-ax)*ibx+(y+.5-ay)*iby,wc=(x0+.5-ax)*icx+(y+.5-ay)*icy;
    for(let x=x0,idx=y*W+x0;x<=x1;x++,idx++,wb+=ibx,wc+=icx){if(wb<-.00004||wc<-.00004||wb+wc>1.00004)continue;let iz=iz0+wb*(iz1-iz0)+wc*(iz2-iz0);if(iz<=zbuf[idx])continue;
     let z=1/iz,uvx=Math.floor((ur+ub*wb+uc*wc)*z)&mask,uvy=Math.floor((vr+vb*wb+vc*wc)*z)&mask,px=im[uvy*n+uvx];if((px>>>24)<100)continue;
