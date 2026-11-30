@@ -41,7 +41,7 @@ export function buildUpperNetwork(w,level,cargo){
        const valid=stairs.every(s=>{
         const footprint=pad(rect(s.top,s.entry,SW+.15,0,H+2.05),.05);
         if(!inside(footprint,area))return false;
-        const entry=pad(rect(s.bottom,s.entry,SW,0,2.05),.12);if(!clear(entry))return false;
+        const entry=pad(rect(s.bottom,s.entry,SW,0,2.05),.42);if(!clear(entry))return false;
         for(let j=0;j<N;j++){const t=j/N,u=(j+1)/N,a=s.bottom.map((v,k)=>v+(s.top[k]-v)*t),b=s.bottom.map((v,k)=>v+(s.top[k]-v)*u);
          const section=pad(rect(a,b,SW+.16,0,H*u+2.05),.05);
          if(!clear(section))return false;
