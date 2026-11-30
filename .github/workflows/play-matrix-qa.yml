@@ -1,0 +1,26 @@
+name: Isolated browser play matrix
+on:
+  push:
+    branches: [qa-release-upper-20261201]
+permissions:
+  contents: read
+jobs:
+  play:
+    runs-on: ubuntu-latest
+    timeout-minutes: 7
+    strategy:
+      fail-fast: false
+      max-parallel: 4
+      matrix:
+        players: [1, 2, 3, 4]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node scripts/check-render-visibility.mjs && node scripts/check-coop-release-matrix.mjs && node scripts/check-coop-motion-replay.mjs && node scripts/check-movement-rescue.mjs && node scripts/check-frame-pacing.mjs
+      - run: npm install --no-save --no-package-lock playwright
+      - run: npx playwright install chromium
+      - run: node scripts/check-browser-play-matrix.mjs
+        env:
+          QA_PLAYERS: ${{ matrix.players }}
