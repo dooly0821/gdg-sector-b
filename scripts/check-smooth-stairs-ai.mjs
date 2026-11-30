@@ -4,7 +4,7 @@ import {movementBlocks} from '../dist/movement.js';
 import {CLIMB_ROUTES} from '../dist/dressing.js';
 import {HUNT_PROFILE,observePlayer,pursueVisible,rememberSweep,sweepVisited,hidingScore,clearObservation} from '../dist/haunt-tactics.js';
 import {indexBlocks} from '../dist/haunt-navigation.js';
-const [{blocks}]=createScene(),ramps=movementBlocks(blocks).filter(b=>b[6]==='stair-ramp');assert.equal(ramps.length,8);assert.equal(movementBlocks(blocks),movementBlocks(blocks));
+const [{blocks}]=createScene(),ramps=movementBlocks(blocks).filter(b=>b[6]==='stair-ramp');assert.equal(ramps.filter(b=>!b[8]?.id?.startsWith('upper:')).length,8);assert(ramps.length>8,'new ramps present');assert.equal(movementBlocks(blocks),movementBlocks(blocks));
 for(const hz of [60,120]){
  const dt=1/hz,w=new Set(['KeyW']);
  for(const r of CLIMB_ROUTES){
