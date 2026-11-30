@@ -4,6 +4,7 @@ import {CharacterSkins} from './character-skins.js';
 import {defaultFingers} from './hand-motion.js';
 import {CORE} from './annex.js';
 import {geometry} from './geometry.js';
+import {frustumPlanes,boxVisible,sphereVisible} from './render-visibility.js';
 import {cameraView,perspective,multiply,unit,dot,cross} from './world.js';
 const vs=`#version 300 es
 precision highp float;
@@ -258,7 +259,7 @@ export class Renderer{
    for(const [i,size,off] of [[0,3,0],[1,3,12],[2,2,24]]){gl.enableVertexAttribArray(i);gl.vertexAttribPointer(i,size,gl.FLOAT,false,32,off);}
    let inst=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,inst);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(b.values),gl.STATIC_DRAW);
    for(const [i,size,off] of [[3,3,0],[4,3,3],[5,3,6],[6,3,9],[7,4,12],[8,4,16]]){gl.enableVertexAttribArray(i);gl.vertexAttribPointer(i,size,gl.FLOAT,false,80,4*off);gl.vertexAttribDivisor(i,1);}
-   let center=b.min.map((v,i)=>(v+b.max[i])*.5);return {vao,inst,verts,indexType,shape:b.shape,count:b.values.length/20,staticShadow:b.staticShadow,translucent:b.translucent,center,radius:Math.hypot(...b.max.map((v,i)=>v-center[i]))};});
+   let center=b.min.map((v,i)=>(v+b.max[i])*.5),half=b.max.map((v,i)=>v-center[i]);return {vao,inst,verts,indexType,shape:b.shape,count:b.values.length/20,staticShadow:b.staticShadow,translucent:b.translucent,center,half,radius:Math.hypot(...half),tightBounds:['box','face','sphere','cylinder'].includes(b.shape)};});
  }
  setWorld(world){const gl=this.gl;for(const b of this.groups[0]){gl.deleteVertexArray(b.vao);gl.deleteBuffer(b.inst);}this.groups[0]=this.batch(world,this.materialSlots,true);this.lights=world.lights;this.setQuality(this.quality??'BALANCED');}
  setQuality(name){
@@ -315,8 +316,9 @@ export class Renderer{
   // Assign all sampler units before the first draw, including the fallback path.
   gl.activeTexture(gl.TEXTURE3);gl.bindTexture(gl.TEXTURE_2D,this.floorTex);gl.uniform1i(u.skinBase,3);
   gl.activeTexture(gl.TEXTURE4);gl.bindTexture(gl.TEXTURE_2D,this.floorTex);gl.uniform1i(u.skinEmission,4);gl.activeTexture(gl.TEXTURE0);
-  const planes=[];for(let i=0;i<3;i++)for(let s of [-1,1]){let pl=[0,1,2,3].map(j=>vp[4*j+3]+s*vp[4*j+i]);planes.push(pl.map(v=>v/Math.hypot(...pl.slice(0,3))));}
-  for(const b of this.groups[0])if(planes.every(p=>p[0]*b.center[0]+p[1]*b.center[1]+p[2]*b.center[2]+p[3]>-b.radius))this.draw(b);
+  const planes=frustumPlanes(vp);let draws=0,instances=0;
+  for(const b of this.groups[0])if(b.tightBounds?boxVisible(planes,b.center,b.half):sphereVisible(planes,b.center,b.radius)){this.draw(b);draws++;instances+=b.count;}
+  this.worldDrawStats={draws,instances,total:this.groups[0].length};
   for(const xyz of items){if(!planes.every(p=>p[0]*xyz[0]+p[1]*(xyz[1]+.24)+p[2]*xyz[2]+p[3]>-.65))continue;setGlow(xyz[3]??0,xyz[3]?(xyz[0]-eye[0])**2+(xyz[1]+.24-eye[1])**2+(xyz[2]-eye[2])**2:0);gl.uniform3f(u.offset,xyz[0],xyz[1],xyz[2]);for(const b of this.groups[1])this.draw(b);}
   setGlow();
   if(pose.actors?.length){

@@ -16,7 +16,7 @@ import {spectatorTarget,spectatorCamera,rescueLayers} from './spectator.js';
 import {remoteAt} from './net-smoothing.js';
 import {drawTraversalDebug} from './traversal-debug.js';
 import {equipmentClearance,nearbyBlocks} from './contact.js';
-import {posePoint,renderPosition,shiftPrevious,mouseLookDelta,blockGameplayShortcut,frameBudget} from './frame-pacing.js';
+import {adaptiveFrame,posePoint,renderPosition,shiftPrevious,mouseLookDelta,blockGameplayShortcut,frameBudget} from './frame-pacing.js';
 import {updateHaunt,hauntLayers,SPAWN_BALANCE} from './haunt.js';
 import {HIDING_POINTS,REFUGES} from './annex.js';
 import {DENSE_PROPS} from './density.js';
@@ -427,13 +427,10 @@ function frame(now){if(mode!=='game')return;const rawDt=Math.max(0,(now-last)/10
  pose.actors=[...hauntLayers(s,name=>renderer?.skins?.has(name)),...lockerLayers(s,LOCKER_DOOR_GROUP),...(hiddenLocker?[]:workerLegLayers(s)),...peerLayers(coop,s,dt,TEAM_WORKER_GROUP)];pose.rescueActors=coopStarting?rescueLayers(coop?.snapshot?.players,coop?.snapshot?.you,TEAM_WORKER_GROUP):[];pose.clock=visualTime;const lighting=worldLighting(s);pose.gridPower=lighting.power;pose.ambientBoost=lighting.ambientBoost;pose.softwareLight=lighting.softwareLight;pose.zonePowers=zonePowers(s);pose.localPower=zonePower(s,s.x,s.z);const lure=activeSignal(s);if(s.flashlight&&lure){const reduced=reducedLureMotion.matches;pose.flashlight=(pose.flashlight??0)*(reduced?1.65:signalPower(lure,s.elapsed));pose.torchRainbow=signalRainbow(lure,s.elapsed,reduced);}
  if(hiddenLocker){pose.hands=[];if(Math.floor(s.elapsed*1.6)>Math.floor((s.elapsed-dt)*1.6)&&s.haunt.some(a=>Math.hypot(a.x-s.x,a.z-s.z)<8))beep(43,.15,'sine',.055);}
  // Hysteresis: lower render resolution only after sustained slow frames.
- const frameMs=Math.min(150,rawDt*1000);s.frameAverage=(s.frameAverage??16.7)*.90+frameMs*.10;
- if(s.frameAverage>24){s.slowFrames=(s.slowFrames??0)+1;s.fastFrames=0;}else if(s.frameAverage<17.6){s.fastFrames=(s.fastFrames??0)+1;s.slowFrames=0;}else{s.slowFrames=0;s.fastFrames=0;}
- if((s.slowFrames??0)>=(s.frameAverage>45?4:10)&&now-(s.lastScaleChange??-2000)>(s.frameAverage>45?650:1200)){s.adaptiveScale=Math.max(coopStarting?.50:.65,(s.adaptiveScale??1)-(s.frameAverage>45?.15:.10));s.slowFrames=0;s.lastScaleChange=now;}
- if((s.fastFrames??0)>=240&&now-(s.lastScaleChange??-1000)>2500){s.adaptiveScale=Math.min(1,(s.adaptiveScale??1)+.05);s.fastFrames=0;s.lastScaleChange=now;}
+ const frameMs=adaptiveFrame(s,rawDt*1000,now,coopStarting);
  pose.lowCostShadow=(s.adaptiveScale??1)<.85;pose.adaptiveLite=(s.adaptiveScale??1)<=.70||s.frameAverage>45&&s.slowFrames>=3;
  const perfRenderStart=performance.now();renderer.render(eye,view,parcelPositions(s,pose.hidden,Boolean(renderer.gl)),pose,settings.scale*(s.adaptiveScale??1));
- const perfRender=performance.now()-perfRenderStart;s.frameDiagnostics={physicsMs:perfPhysics,renderCpuMs:perfRender,frameMs:rawDt*1000,overlap:!!s.collisionRecovery,netRecovery:!!s.netRecoveryNeeded};
+ const perfRender=performance.now()-perfRenderStart;s.frameDiagnostics={physicsMs:perfPhysics,renderCpuMs:perfRender,frameMs:rawDt*1000,worldDraws:renderer.worldDrawStats?.draws,worldInstances:renderer.worldDrawStats?.instances,adaptiveScale:s.adaptiveScale??1,overlap:!!s.collisionRecovery,netRecovery:!!s.netRecoveryNeeded};
  renderThreatHud(s);
  if(Object.keys(s.signals??{}).length){const cache=s.signalLosBlocks;if(!cache||cache.static!==worlds[0].blocks||cache.revision!==s.lockerRevision){s.signalLosBlocks={static:worlds[0].blocks,revision:s.lockerRevision,blocks:worlds[0].blocks.concat(doors)};}renderSignalFeedback(s,eye,s.signalLosBlocks.blocks,pt=>renderer.project(pt),$('#signal-markers'),$('#signal-status'),now);}else{clearSignalFeedback($('#signal-markers'),$('#signal-status'));s.signalSightCache={};}
  const rescueMe=coopStarting?coop?.snapshot?.players.find(a=>a.id===coop.snapshot.you):null;
