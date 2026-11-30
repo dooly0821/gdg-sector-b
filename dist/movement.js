@@ -19,7 +19,7 @@ function heightSpan(b,x,z){
 function railTop(b,x,z){const span=b[7]?heightSpan(b,x,z):0;return Math.max(blockHeight(b,z-span,1),blockHeight(b,z+span,1));}
 function railSupport(b,x,z){return b[6]==='rail'&&contact(x,z,b,.15);}
 function overlaps(y,b,z,x,height=P.height){
- if(b[6]==='stair-ramp')return y<stairTop(b,x,z)-.012&&y+height>.012;
+ if(b[6]==='stair-ramp')return y<stairTop(b,x,z)-.012&&y+height>(b[8].base??0)+.012;
  if(!b[7])return y<b[5]-.012&&y+height>b[4]+.012;
  const span=heightSpan(b,x,z);
  return y<Math.max(blockHeight(b,z-span,1),blockHeight(b,z+span,1))-.012&&
@@ -32,12 +32,12 @@ export function movementBlocks(blocks){
  if(stairCache.has(blocks))return stairCache.get(blocks);
  const groups=new Map(),out=[];
  for(const b of blocks){const meta=b[8];if(!meta?.id){out.push(b);continue;}
-  let r=groups.get(meta.id);if(!r){r=[b[0],b[1],b[2],b[3],0,meta.top,'stair-ramp',null,meta];groups.set(meta.id,r);out.push(r);}
+  let r=groups.get(meta.id);if(!r){r=[b[0],b[1],b[2],b[3],meta.base??0,meta.top,'stair-ramp',null,meta];groups.set(meta.id,r);out.push(r);}
   else {r[0]=Math.min(r[0],b[0]);r[1]=Math.min(r[1],b[1]);r[2]=Math.max(r[2],b[2]);r[3]=Math.max(r[3],b[3]);}
  }
  const result=groups.size?out:blocks;stairCache.set(blocks,result);return result;
 }
-export function stairTop(b,x,z){const m=b[8],a=m.axis===0?x:z;return m.top*clamp((a-m.low)/(m.high-m.low),0,1);}
+export function stairTop(b,x,z){const m=b[8],a=m.axis===0?x:z;return (m.base??0)+(m.top-(m.base??0))*clamp((a-m.low)/(m.high-m.low),0,1);}
 function supportTop(b,x,z){return b[6]==='stair-ramp'?stairTop(b,x,z):b[6]==='rail'?railTop(b,x,z):blockHeight(b,z,1);}
 function clip(s,nx,nz){let v=s.vx*nx+s.vz*nz;if(v<0){s.vx-=nx*v;s.vz-=nz*v;}}
 // Resolve pre-existing overlaps gradually, not by projecting a worker
@@ -191,6 +191,8 @@ function steerHop(s,x,z,dt,turn=P.hopTurn){
 function advanceVertical(s,blocks,dt,surface,wasGrounded,existing=null){
  const old=s.y;s.vy-=P.gravity*dt;let next=old+s.vy*dt;
  let floor=surface(s.x,s.z,old);
+ // Legacy ramp queries include an accessibility margin, not permission to snap upward on a fall.
+ if(floor>old+(s.vy<=0?.065:.025))floor=0;
  for(const b of blocks){if(!contact(s.x,s.z,b,P.radius-.035))continue;const top=supportTop(b,s.x,s.z);if((b[6]!=='rail'||railSupport(b,s.x,s.z))&&top<=old+(s.vy<=0?.065:.025)&&top>=floor&&!blocks.some(c=>c!==b&&!existing?.has(c)&&overlaps(top,c,s.z,s.x,s.bodyHeight)&&contact(s.x,s.z,c,P.radius-.002)))floor=top;
   const span=b[7]?heightSpan(b,s.x,s.z):0;
   const bottom=Math.min(blockHeight(b,s.z-span,0),blockHeight(b,s.z+span,0));

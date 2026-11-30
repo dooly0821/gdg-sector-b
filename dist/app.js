@@ -16,7 +16,7 @@ import {spectatorTarget,spectatorCamera,rescueLayers} from './spectator.js';
 import {remoteAt} from './net-smoothing.js';
 import {drawTraversalDebug} from './traversal-debug.js';
 import {equipmentClearance,nearbyBlocks} from './contact.js';
-import {posePoint,renderPosition,shiftPrevious,mouseLookDelta,blockGameplayShortcut,frameBudget} from './frame-pacing.js';
+import {adaptiveFrame,posePoint,renderPosition,shiftPrevious,mouseLookDelta,blockGameplayShortcut,frameBudget} from './frame-pacing.js';
 import {updateHaunt,hauntLayers,SPAWN_BALANCE} from './haunt.js';
 import {HIDING_POINTS,REFUGES} from './annex.js';
 import {DENSE_PROPS} from './density.js';
@@ -50,8 +50,8 @@ const rows=[['W A S D','이동'],['MOUSE','시점 회전'],['SHIFT','달리기']
 const links='<a class="doc" href="characters.html" target="_blank" rel="noopener">캐릭터 검수실 ↗</a><div class="panel-actions"><a class="doc" href="unity-migration.html" target="_blank" rel="noopener">Unity 이식 가이드 ↗</a></div>';
 function action(name,label,primary=false){return '<button class="'+(primary?'primary':'secondary')+'" data-action="'+name+'">'+label+'</button>';}
 const emptyMapBlocks=[],sceneCache=new Map();let renderLayout=null;
-function sceneFor(level){const k=expandedLayout(level)?'hard':'normal';if(!sceneCache.has(k))sceneCache.set(k,createScene(k));return sceneCache.get(k);}
-function plan(){const scene=sceneFor(session?.difficultyLevel??settings.difficulty);return mapMarkup(scene[0].blocks,session,coop?.snapshot?.players??[],coop?.snapshot?.you);}
+function sceneFor(level,revision=2){const difficulty=expandedLayout(level)?'hard':'normal',k=difficulty+':'+revision;if(!sceneCache.has(k))sceneCache.set(k,createScene(difficulty,revision));return sceneCache.get(k);}
+function plan(){const scene=sceneFor(session?.difficultyLevel??settings.difficulty,session?.layoutRevision??2);return mapMarkup(scene[0].blocks,session,coop?.snapshot?.players??[],coop?.snapshot?.you);}
 function mapMarkersNow(){return mapMarkers(session,coop?.snapshot?.players??[],coop?.snapshot?.you);}
 function coopInput(){const s=session??{};return {keys:mode==='game'&&!chatOpen&&!s.failed?[...keys]:[],yaw:s.yaw??0,pitch:s.pitch??0,warningAck:mode==='game'&&!document.hidden&&!s.failed?s.warningShown??[]:[]};}
 function stopServerList(){clearTimeout(coopListTimer);coopListGeneration++;coopListBusy=false;}
@@ -279,16 +279,16 @@ function reportProgress(value,label){
  $('#load-detail').textContent=label+'  ·  '+percent+'%';
 }
 async function load(){
- const layout=expandedLayout(session?.difficultyLevel??settings.difficulty)?'hard':'normal';
- if(renderer&&setupPromise&&renderLayout!==layout){await setupPromise;worlds=sceneFor(layout);reportProgress(.12,'난이도별 창고 배치');await painted();if(renderer.setWorld)renderer.setWorld(worlds[0]);else await renderer.prepare(rigs(worlds),(value,label)=>reportProgress(.12+.78*value,label));renderLayout=layout;return;}
+ const difficulty=expandedLayout(session?.difficultyLevel??settings.difficulty)?'hard':'normal',revision=session?.layoutRevision??2,layout=difficulty+':'+revision;
+ if(renderer&&setupPromise&&renderLayout!==layout){await setupPromise;worlds=sceneFor(difficulty,revision);reportProgress(.12,'난이도별 창고 배치');await painted();if(renderer.setWorld)renderer.setWorld(worlds[0]);else await renderer.prepare(rigs(worlds),(value,label)=>reportProgress(.12+.78*value,label));renderLayout=layout;return;}
  if(!setupPromise)setupPromise=(async()=>{
-  worlds=sceneFor(layout);reportProgress(.12,'창고 배치 완료');await painted();
+  worlds=sceneFor(difficulty,revision);reportProgress(.12,'창고 배치 완료');await painted();
   try{renderer=new Renderer(canvas);}
   catch(error){
    if(!error.message.startsWith('WebGL 2 is unavailable'))throw error;
    const {SoftwareRenderer}=await import('./software.js');renderer=new SoftwareRenderer(canvas);
   }
-  await renderer.prepare(rigs(worlds),(value,label)=>reportProgress(.12+.78*value,label),sceneFor('hard')[0]);
+  await renderer.prepare(rigs(worlds),(value,label)=>reportProgress(.12+.78*value,label),sceneFor('hard',2)[0]);
   renderer.setQuality(settings.quality);renderLayout=layout;
  })();
  await setupPromise;
@@ -427,13 +427,10 @@ function frame(now){if(mode!=='game')return;const rawDt=Math.max(0,(now-last)/10
  pose.actors=[...hauntLayers(s,name=>renderer?.skins?.has(name)),...lockerLayers(s,LOCKER_DOOR_GROUP),...(hiddenLocker?[]:workerLegLayers(s)),...peerLayers(coop,s,dt,TEAM_WORKER_GROUP)];pose.rescueActors=coopStarting?rescueLayers(coop?.snapshot?.players,coop?.snapshot?.you,TEAM_WORKER_GROUP):[];pose.clock=visualTime;const lighting=worldLighting(s);pose.gridPower=lighting.power;pose.ambientBoost=lighting.ambientBoost;pose.softwareLight=lighting.softwareLight;pose.zonePowers=zonePowers(s);pose.localPower=zonePower(s,s.x,s.z);const lure=activeSignal(s);if(s.flashlight&&lure){const reduced=reducedLureMotion.matches;pose.flashlight=(pose.flashlight??0)*(reduced?1.65:signalPower(lure,s.elapsed));pose.torchRainbow=signalRainbow(lure,s.elapsed,reduced);}
  if(hiddenLocker){pose.hands=[];if(Math.floor(s.elapsed*1.6)>Math.floor((s.elapsed-dt)*1.6)&&s.haunt.some(a=>Math.hypot(a.x-s.x,a.z-s.z)<8))beep(43,.15,'sine',.055);}
  // Hysteresis: lower render resolution only after sustained slow frames.
- const frameMs=Math.min(150,rawDt*1000);s.frameAverage=(s.frameAverage??16.7)*.90+frameMs*.10;
- if(s.frameAverage>24){s.slowFrames=(s.slowFrames??0)+1;s.fastFrames=0;}else if(s.frameAverage<17.6){s.fastFrames=(s.fastFrames??0)+1;s.slowFrames=0;}else{s.slowFrames=0;s.fastFrames=0;}
- if((s.slowFrames??0)>=(s.frameAverage>45?4:10)&&now-(s.lastScaleChange??-2000)>(s.frameAverage>45?650:1200)){s.adaptiveScale=Math.max(coopStarting?.50:.65,(s.adaptiveScale??1)-(s.frameAverage>45?.15:.10));s.slowFrames=0;s.lastScaleChange=now;}
- if((s.fastFrames??0)>=240&&now-(s.lastScaleChange??-1000)>2500){s.adaptiveScale=Math.min(1,(s.adaptiveScale??1)+.05);s.fastFrames=0;s.lastScaleChange=now;}
+ const frameMs=adaptiveFrame(s,rawDt*1000,now,coopStarting);
  pose.lowCostShadow=(s.adaptiveScale??1)<.85;pose.adaptiveLite=(s.adaptiveScale??1)<=.70||s.frameAverage>45&&s.slowFrames>=3;
  const perfRenderStart=performance.now();renderer.render(eye,view,parcelPositions(s,pose.hidden,Boolean(renderer.gl)),pose,settings.scale*(s.adaptiveScale??1));
- const perfRender=performance.now()-perfRenderStart;s.frameDiagnostics={physicsMs:perfPhysics,renderCpuMs:perfRender,frameMs:rawDt*1000,overlap:!!s.collisionRecovery,netRecovery:!!s.netRecoveryNeeded};
+ const perfRender=performance.now()-perfRenderStart;s.frameDiagnostics={physicsMs:perfPhysics,renderCpuMs:perfRender,frameMs:rawDt*1000,worldDraws:renderer.worldDrawStats?.draws,worldInstances:renderer.worldDrawStats?.instances,adaptiveScale:s.adaptiveScale??1,overlap:!!s.collisionRecovery,netRecovery:!!s.netRecoveryNeeded};
  renderThreatHud(s);
  if(Object.keys(s.signals??{}).length){const cache=s.signalLosBlocks;if(!cache||cache.static!==worlds[0].blocks||cache.revision!==s.lockerRevision){s.signalLosBlocks={static:worlds[0].blocks,revision:s.lockerRevision,blocks:worlds[0].blocks.concat(doors)};}renderSignalFeedback(s,eye,s.signalLosBlocks.blocks,pt=>renderer.project(pt),$('#signal-markers'),$('#signal-status'),now);}else{clearSignalFeedback($('#signal-markers'),$('#signal-status'));s.signalSightCache={};}
  const rescueMe=coopStarting?coop?.snapshot?.players.find(a=>a.id===coop.snapshot.you):null;

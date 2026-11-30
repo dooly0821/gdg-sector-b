@@ -1,6 +1,7 @@
 import {buildFacilityPanels} from './facility-actions.js';
 import {expandedLayout,EXTENSION_CARGO} from './map-layout.js';
 import {buildExpansion} from './expansion.js';
+import {buildUpperNetwork} from './upper-routes.js';
 import {cargoGlowCode} from './cargo-glow.js';
 import {COOP_POOLS,COOP_COUNTS} from './coop-cargo.js';
 import {normalizeDifficulty,DIFFICULTIES} from './difficulty.js';
@@ -56,7 +57,7 @@ export function randomCargo(rng=Math.random,total=MISSION_TOTAL,level='normal'){
 }
 export const shiftParcel=(s,i)=>s?.cargo?.[i]??PARCELS[i];
 const sceneBlocks=new WeakSet();
-export function createScene(level='normal'){
+export function createScene(level='normal',revision=2){
  const w=new World(),expanded=expandedLayout(level);buildArchitecture(w);buildStorage(w);buildMachinery(w);stageFreight(w);buildAnnex(w,expanded);if(expanded)buildExpansion(w);buildLockers(w,level);
  const emergency=w.mat('emergency-red-lens','#e52c29','plain',1.65),housing=w.mat('emergency-housing','#33363a','metal');
  for(const [x,z] of [[-7,1],[3,-11],[-20,13],[-32,4],[0,23],[-10,38],[8,47],[-30,23],[-38,40],[-19,37]]){
@@ -82,6 +83,7 @@ export function createScene(level='normal'){
  const parcel=new World(),empty=new World(),carry=new World();buildParcel(parcel,0,0,0,CONFIG.parcelWidth);buildHands(empty,false);buildHands(carry,true);
  const flashlight=new World();buildFlashlight(flashlight);
  buildDressing(w);buildDenseDressing(w);markRunLanes(w);buildFacilityPanels(w,level);
+ if(revision===2)buildUpperNetwork(w,level,[...cargoPools.flat(),...COOP_POOLS.flat(),...(expanded?EXTENSION_CARGO:[])].map(p=>p.pos));
  sceneBlocks.add(w.blocks);
  return [w,parcel,empty,carry,flashlight];
 }

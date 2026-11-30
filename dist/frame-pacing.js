@@ -29,3 +29,16 @@ export function frameBudget(raw,accumulator,tick){
  const steps=Math.min(8,Math.floor((total+1e-9)/tick));
  return {dt,steps,remainder:Math.max(0,total-steps*tick)};
 }
+
+// React quickly to repeated severe stalls using only the existing adaptive quality range.
+export function adaptiveFrame(s,rawMs,now,coop){
+ const ms=Math.min(150,Math.max(0,Number.isFinite(rawMs)?rawMs:16.7));s.frameAverage=(s.frameAverage??16.7)*.90+ms*.10;
+ if(s.frameAverage>24){s.slowFrames=(s.slowFrames??0)+1;s.fastFrames=0;}else if(s.frameAverage<17.6){s.fastFrames=(s.fastFrames??0)+1;s.slowFrames=0;}else{s.slowFrames=0;s.fastFrames=0;}
+ s.severeFrames=rawMs>=100?Math.min(3,(s.severeFrames??0)+1):0;
+ const severe=s.severeFrames>=2,slow=(s.slowFrames??0)>=(s.frameAverage>45?4:10);
+ if((severe||slow)&&now-(s.lastScaleChange??-2000)>(severe||s.frameAverage>45?650:1200)){
+  s.adaptiveScale=Math.max(coop?.50:.65,(s.adaptiveScale??1)-(severe||s.frameAverage>45?.15:.10));s.slowFrames=0;s.severeFrames=0;s.lastScaleChange=now;
+ }
+ if((s.fastFrames??0)>=240&&now-(s.lastScaleChange??-1000)>2500){s.adaptiveScale=Math.min(1,(s.adaptiveScale??1)+.05);s.fastFrames=0;s.lastScaleChange=now;}
+ return ms;
+}

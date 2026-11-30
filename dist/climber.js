@@ -1,3 +1,4 @@
+import {updateUpperChase} from './upper-chase.js';
 import {CLIMB_ROUTES,routeForPlayer} from './dressing.js';
 import {queryBlocks,freeAt,segmentFree,navigate,recover} from './haunt-navigation.js';
 import {traceBox} from './contact.js';
@@ -47,6 +48,7 @@ function moveStep(a,p,dt,nav){
 }
 function face(a,s,dt){const yaw=Math.atan2(s.x-a.x,s.z-a.z);a.yaw+=clamp(Math.atan2(Math.sin(yaw-a.yaw),Math.cos(yaw-a.yaw)),-dt*6,dt*6);}
 export function updateClimber(a,s,nav,blocks,dt,hidden=false){
+ const upper=updateUpperChase(a,s,nav,dt,hidden);if(upper)return upper;
  if(a.kind!==2)return null;
  const target=hidden?null:eligible(s,nav,a),distance=Math.hypot(a.x-s.x,a.z-s.z);
  if(!a.climb){
