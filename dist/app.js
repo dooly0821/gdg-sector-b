@@ -6,7 +6,7 @@ import {expandedLayout} from './map-layout.js';
 import {cargoGuide,anomalyGuide,resultMarkup,teamGoals,mapLegendArt} from './shift-ui.js';
 import {DIFFICULTIES,normalizeDifficulty,difficultyLabel,missionTotal,cargoQuota} from './difficulty.js';
 import {mapMarkup,mapMarkers} from './facility-map.js';
-import {tickShiftEvents,eventLighting,specialLabel} from './shift-events.js';
+import {tickShiftEvents,worldLighting,specialLabel} from './shift-events.js';
 import {sectorName,clock,telemetry,progressBar,decorateManual,updateHud} from './ui-art.js';
 import {normalizeNickname,escapeNickname} from './nickname.js';
 import {PUBLIC_SERVERS,serverName} from './public-servers.js';
@@ -263,8 +263,8 @@ function spectateFrame(now,dt){
  const observed={...visual,id:p.id,hidden:p.hidden};spectateCamera=spectatorCamera(observed,worlds[0].blocks,spectateCamera,dt,lockerDoorBlocks(s));
  const {eye,view}=spectateCamera;interpolateCoopHaunt({...s,x:observed.x,z:observed.z},dt,now);
  s.coopVisualClock=(s.coopVisualClock??s.elapsed)+dt;
- const lighting=eventLighting(s),actors=peerLayers(coop,observed,dt,TEAM_WORKER_GROUP,p.id);
- const pose={hands:[],actors:[...hauntLayers(s,name=>renderer?.skins?.has(name)),...lockerLayers(s,LOCKER_DOOR_GROUP),...actors],rescueActors:rescueLayers(snap.players,snap.you,TEAM_WORKER_GROUP),spectating:true,clock:s.coopVisualClock,gridPower:lighting.power,zonePowers:zonePowers(s),localPower:zonePower(s,observed.x,observed.z),flashlight:0,lowCostShadow:true,adaptiveLite:(s.adaptiveScale??1)<=.70};
+ const lighting=worldLighting(s),actors=peerLayers(coop,observed,dt,TEAM_WORKER_GROUP,p.id);
+ const pose={hands:[],actors:[...hauntLayers(s,name=>renderer?.skins?.has(name)),...lockerLayers(s,LOCKER_DOOR_GROUP),...actors],rescueActors:rescueLayers(snap.players,snap.you,TEAM_WORKER_GROUP),spectating:true,clock:s.coopVisualClock,gridPower:lighting.power,ambientBoost:lighting.ambientBoost,softwareLight:lighting.softwareLight,zonePowers:zonePowers(s),localPower:zonePower(s,observed.x,observed.z),flashlight:0,lowCostShadow:true,adaptiveLite:(s.adaptiveScale??1)<=.70};
  renderer.render(eye,view,parcelPositions(s,-1,Boolean(renderer.gl)),pose,settings.scale*Math.min(.85,s.adaptiveScale??1));
  updateRescueMarkers(s,eye);textIfChanged($('#spectator-name'),p.name+(p.hidden?' · 은신 중':''));textIfChanged($('#delivered'),deliveryCount(s)+' / '+missionTotal(s));textIfChanged($('#taskLine'),'팀원 구조 대기 · 3인칭 관전');textIfChanged($('#hud-sector'),sectorName(observed));
  if(now-(s.lastCoopHud??-1000)>=150){s.lastCoopHud=now;updateHud({...s,...observed,failed:false},false,deliveryCount(s),missionTotal(s),plan,now,settings.hints,mapMarkersNow,worlds[0].blocks);}
@@ -309,6 +309,7 @@ $('#start').onclick=async()=>{
   reportProgress(.96,'첫 화면 준비 중');$('#play').hidden=false;
   const eye=[session.x,session.y+CONFIG.eye,session.z],facing=forward(session);
   const pose=choreography(session,eye,false,false,false,session.elapsed);
+  const lighting=worldLighting(session);pose.gridPower=lighting.power;pose.ambientBoost=lighting.ambientBoost;pose.softwareLight=lighting.softwareLight;pose.zonePowers=zonePowers(session);
   // Prime each creature's GPU draw path under the loading screen, not on a jump scare.
   if(renderer.gl&&!renderer.hauntPrimed){
    for(let kind=0;kind<4;kind++){
@@ -423,7 +424,7 @@ function frame(now){if(mode!=='game')return;const rawDt=Math.max(0,(now-last)/10
  const view=facing;
  const visualTime=coopStarting?(s.coopVisualClock??s.elapsed):s.elapsed;
  const pose=choreography(s,eye,available,moving,keys.has('ShiftLeft')||keys.has('ShiftRight'),visualTime,view);
- pose.actors=[...hauntLayers(s,name=>renderer?.skins?.has(name)),...lockerLayers(s,LOCKER_DOOR_GROUP),...(hiddenLocker?[]:workerLegLayers(s)),...peerLayers(coop,s,dt,TEAM_WORKER_GROUP)];pose.rescueActors=coopStarting?rescueLayers(coop?.snapshot?.players,coop?.snapshot?.you,TEAM_WORKER_GROUP):[];pose.clock=visualTime;const lighting=eventLighting(s);pose.gridPower=lighting.power;pose.zonePowers=zonePowers(s);pose.localPower=zonePower(s,s.x,s.z);const lure=activeSignal(s);if(s.flashlight&&lure){const reduced=reducedLureMotion.matches;pose.flashlight=(pose.flashlight??0)*(reduced?1.65:signalPower(lure,s.elapsed));pose.torchRainbow=signalRainbow(lure,s.elapsed,reduced);}
+ pose.actors=[...hauntLayers(s,name=>renderer?.skins?.has(name)),...lockerLayers(s,LOCKER_DOOR_GROUP),...(hiddenLocker?[]:workerLegLayers(s)),...peerLayers(coop,s,dt,TEAM_WORKER_GROUP)];pose.rescueActors=coopStarting?rescueLayers(coop?.snapshot?.players,coop?.snapshot?.you,TEAM_WORKER_GROUP):[];pose.clock=visualTime;const lighting=worldLighting(s);pose.gridPower=lighting.power;pose.ambientBoost=lighting.ambientBoost;pose.softwareLight=lighting.softwareLight;pose.zonePowers=zonePowers(s);pose.localPower=zonePower(s,s.x,s.z);const lure=activeSignal(s);if(s.flashlight&&lure){const reduced=reducedLureMotion.matches;pose.flashlight=(pose.flashlight??0)*(reduced?1.65:signalPower(lure,s.elapsed));pose.torchRainbow=signalRainbow(lure,s.elapsed,reduced);}
  if(hiddenLocker){pose.hands=[];if(Math.floor(s.elapsed*1.6)>Math.floor((s.elapsed-dt)*1.6)&&s.haunt.some(a=>Math.hypot(a.x-s.x,a.z-s.z)<8))beep(43,.15,'sine',.055);}
  // Hysteresis: lower render resolution only after sustained slow frames.
  const frameMs=Math.min(150,rawDt*1000);s.frameAverage=(s.frameAverage??16.7)*.90+frameMs*.10;

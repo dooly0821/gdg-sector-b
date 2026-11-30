@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {markSpecialCargo,createShiftEvents,tickShiftEvents,eventLighting,beginSpecial,cargoSignal,specialLabel} from '../dist/shift-events.js';
+import {markSpecialCargo,createShiftEvents,tickShiftEvents,eventLighting,worldLighting,beginSpecial,cargoSignal,specialLabel} from '../dist/shift-events.js';
 const c=markSpecialCargo(Array.from({length:30},(_,i)=>({id:'B-'+i})),()=>.42);
 assert.equal(c.length,30);assert.equal(c.filter(p=>p.special).length,8);for(const k of ['noisy','heavy','urgent','cursed'])assert.equal(c.filter(p=>p.special===k).length,2);
 const s={cargo:c,cargoDeadlines:{},elapsed:100,states:Array(30).fill('AVAILABLE'),shiftEvents:createShiftEvents(()=>.42),x:0,y:0,z:0};
@@ -16,3 +16,14 @@ operateRoom(room,{op:'start',token:player.token},1020);operateRoom(room,{op:'rea
 room.shared.elapsed=71;room.shared.shiftEvents.nextAt=70;room.shared.hauntDirector.delay=1e6;tickRoom(room,1100);
 const a1=snapshot(room,player),a2=snapshot(room,second);assert.equal(a1.shiftEvents.active.kind,'blackout');assert.deepEqual(a1.shiftEvents,a2.shiftEvents);assert.deepEqual(a1.cargo,a2.cargo);assert.equal(a1.cargo.length,40);assert.equal(a1.cargo.filter(p=>p.special).length,12);assert.equal(room.events.filter(e=>e.type==='anomaly').length,1);
 console.log('PASS shared multiplayer anomaly and cargo');
+for(const level of ['easy','normal','hard','hell']){
+ const state={difficultyLevel:level,elapsed:1,shiftEvents:{active:null}};
+ const on=worldLighting(state);assert.equal(on.power,1);assert.equal(on.torch,1);
+ state.shiftEvents.active={kind:'blackout',start:0,until:10,seed:0};
+ const dark=worldLighting(state);
+ assert(Math.abs(eventLighting(state).power-.09)<1e-9);assert.equal(dark.torch,1);
+ if(level==='hard'||level==='hell'){assert.equal(on.ambientBoost,1);assert.equal(dark.ambientBoost,1);assert.equal(dark.power,eventLighting(state).power);assert.equal(dark.softwareLight,1);}
+ else{assert(on.ambientBoost>1);assert(dark.power>.3&&dark.power<.6);assert(dark.ambientBoost<on.ambientBoost);assert(dark.softwareLight<on.softwareLight);}
+ state.elapsed=10;assert.deepEqual(worldLighting(state),on);
+ console.log('PASS LIGHTING '+level+' '+JSON.stringify({on,dark}));
+}
