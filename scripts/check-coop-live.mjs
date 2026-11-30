@@ -54,6 +54,6 @@ for(let i=0;i<4;i++){
  await wait(1500);
 }
 if(!health?.ok||!data?.online||data.netRevision!==6)throw Error('production revision 6 not visible');
-requests++;const home=await fetch('https://gdg-sector-b.vercel.app/',{signal:AbortSignal.timeout(6000),cache:'no-store'});const html=await home.text();const patch=home.ok&&html.includes('app.js?v=20261130-lure-rescue');console.log('GDG_PATCH '+JSON.stringify({http:home.status,patch}));if(!patch)throw Error('latest production client not visible');
+requests++;const home=await fetch('https://gdg-sector-b.vercel.app/',{signal:AbortSignal.timeout(6000),cache:'no-store'});const html=await home.text();const patch=home.ok&&html.includes('app.js?v=20261201-lighting-sync');console.log('GDG_PATCH '+JSON.stringify({http:home.status,patch}));if(!patch)throw Error('latest production client not visible');
 const reports=[];for(const n of [2,4]){reports.push(await stage(n));await wait(400);}
 console.log('GDG_SUMMARY '+JSON.stringify({reports,requests}));
