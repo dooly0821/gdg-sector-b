@@ -15,15 +15,15 @@ function roomFor(){let now=100000;const {room,player}=createRoom('HAUNT3',now,'Q
  operateRoom(room,{op:'start',token:player.token,level},now);for(const p of players)operateRoom(room,{op:'ready',token:p.token},now);return {room,players,now};}
 function send(ctx,p,keys,commands=[]){return operateRoom(ctx.room,{op:'sync',token:p.token,inputSeq:(p.lastInputSeq??0)+1,input:{keys,yaw:p.state.yaw,pitch:p.state.pitch,warningAck:warningList(p.state).map(w=>w.id)},commands},ctx.now);}
 function advance(ctx,ms){ctx.now+=ms;for(const p of ctx.players)p.lastSeen=ctx.now;tickRoom(ctx.room,ctx.now);}
-if(level==='targeted'){
+if(process.env.QA_TARGETED==='1'){
  // Existing normal map layout, direct isolated test of a legitimate jump while chased.
  const r=routes.find(x=>x.parent),parent=routes.find(x=>x.id===r.parent),st=parent.stairs[0],goal={x:(r.deck[0]+r.deck[2])/2,y:r.top,z:(r.deck[1]+r.deck[3])/2,grounded:true};
- const a={kind:0,x:st.entry[0],z:st.entry[1],yaw:0,phase:0,pursuit:true,state:'alert'};
+ for(const kind of [0,1,2,3]){const a={kind,x:st.entry[0],z:st.entry[1],yaw:0,phase:0,pursuit:true,state:'alert'};
  for(let n=0;n<600;n++){updateUpperChase(a,goal,nav,dt);if(a.climb?.stage==='up'&&a.surfaceY>.5)break;}
  assert.equal(a.climb?.stage,'up');const before=a.surfaceY;
  const jumping={...goal,y:goal.y+.6,grounded:false};
  for(let i=0;i<12;i++)updateUpperChase(a,jumping,nav,dt);
- console.log('JUMP_CHASE '+JSON.stringify({before,after:a.surfaceY,stage:a.climb?.stage}));assert.equal(a.climb?.stage,'up','player jumping on upper floor must not reverse creature down stairs');
+ console.log('JUMP_CHASE '+JSON.stringify({level,kind,before,after:a.surfaceY,stage:a.climb?.stage}));assert.equal(a.climb?.stage,'up','player jumping on upper floor must not reverse creature down stairs');assert(a.surfaceY>before);const lower={...goal,y:0,grounded:true};updateUpperChase(a,lower,nav,dt);assert.equal(a.climb?.stage,'down','actual departure must release upper pursuit');}
  process.exit(0);
 }
 // Natural director, actual server movement and AI, no forced spawn or invulnerability.

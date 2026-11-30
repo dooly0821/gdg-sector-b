@@ -11,7 +11,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        level: [normal, hell, targeted]
+        level: [easy, normal, hard, hell]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -19,4 +19,16 @@ jobs:
           node-version: '22'
       - run: node scripts/check-haunt-endurance.mjs
         env:
+          QA_TARGETED: '1'
           QA_LEVEL: ${{ matrix.level }}
+      - run: node scripts/check-haunt-endurance.mjs
+        env:
+          QA_LEVEL: ${{ matrix.level }}
+      - run: node scripts/check-upper-network.mjs
+        if: matrix.level == 'normal'
+      - run: node scripts/check-lure-interrupt.mjs
+        if: matrix.level == 'normal'
+      - run: node scripts/check-haunt-escape.mjs
+        if: matrix.level == 'normal'
+      - run: node scripts/check-survival-response.mjs
+        if: matrix.level == 'normal'
