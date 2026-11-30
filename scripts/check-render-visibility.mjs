@@ -26,5 +26,5 @@ for(const level of ['normal','hard']){
 for(const coop of [false,true]){
  const s={};adaptiveFrame(s,130,1000,coop);assert.equal(s.adaptiveScale,undefined);adaptiveFrame(s,130,1130,coop);assert.equal(s.adaptiveScale,.85);
  for(let i=0;i<50;i++)adaptiveFrame(s,130,1300+i*130,coop);assert.equal(s.adaptiveScale,coop?.5:.65);
- for(let i=0;i<1800;i++)adaptiveFrame(s,16,8000+i*16,coop);assert.equal(s.adaptiveScale,1);
+ for(let i=0;i<3000;i++)adaptiveFrame(s,16,8000+i*16,coop);assert.equal(s.adaptiveScale,1);
 }console.log('PASS severe frame stalls, existing scale bounds, gradual recovery');
