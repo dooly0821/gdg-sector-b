@@ -64,3 +64,8 @@ for(const count of [2,3,4]){
  }
  console.log('PASS camera continuity on delayed locker enter/exit: '+count+' players');
 }
+
+// First packet delayed 500 ms: initial credit must reflect elapsed real time,
+// not leave every subsequent packet six input ticks behind forever.
+{const {room,players,tokens}=fixture(2);const p=players[0];let seq=0;for(let batch=1;batch<=20;batch++){const end=30+(batch-1)*15,start=batch===1?1:end-14;const frames=Array.from({length:end-start+1},(_,i)=>packMotion(start+i,new Set(['KeyW']),0,0,false,false));const now=100000+500+(batch-1)*250;const r=operateRoom(room,{op:'sync',token:tokens[0],inputSeq:++seq,input:{keys:['KeyW'],yaw:0,pitch:0},motion:{version:1,epoch:1,frames}},now);assert.equal(r.snapshot.motionAck,end,'delayed first batch must catch up');for(const other of players)other.lastSeen=now;}}
+console.log('PASS delayed initial motion batch catches up without removing immediate credit bound');

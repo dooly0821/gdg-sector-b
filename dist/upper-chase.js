@@ -20,7 +20,11 @@ function stairClear(nav,r,i,x,z,y){
  });
 }
 export function updateUpperChase(a,s,nav,dt,hidden=false){
- const routes=nav.upperRoutes??[],target=!hidden&&s.grounded&&!s.failed?upperAt(routes,s):null;
+ const routes=nav.upperRoutes??[];
+ // Retain a known upper-floor target during a jump within that floor's footprint.
+ // Do not mistake a player below the deck or falling outside it for an upper target.
+ const target=!hidden&&!s.failed?(s.grounded?upperAt(routes,s):
+  a.climb?.upper?routes.find(r=>(r.id===a.climb.id||r.parent===a.climb.id)&&s.y>=r.top-.05&&s.y<=r.top+1.8&&upperAt([r],{...s,y:r.top})):null):null;
  let c=a.climb;
  if(c&&!c.upper)return null;
  if(!c){
