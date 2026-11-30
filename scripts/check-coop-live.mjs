@@ -6,7 +6,7 @@ const pctl=(arr,p)=>arr.length?Math.round([...arr].sort((a,b)=>a-b)[Math.max(0,M
 const clients=[];let requests=0;const LIMIT=260;
 async function call(body){
  if(requests>=LIMIT)throw Error('request budget exhausted');const start=performance.now();requests++;
- try{const r=await fetch(URL,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body),signal:AbortSignal.timeout(4500)});
+ try{const r=await fetch(URL,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({layoutRevision:2,...body}),signal:AbortSignal.timeout(4500)});
  let json;try{json=await r.json()}catch{json={error:'non-JSON response'};}
  return {status:r.status,json,ms:performance.now()-start};
  }catch(e){return {status:0,json:{error:e.name},ms:performance.now()-start};}
@@ -19,6 +19,7 @@ async function stage(n){
   for(let i=1;i<n;i++){const j=await retry({op:'join',room,nickname:'GDGTEST0'+(i+1)});const c={token:j.token,seq:0,snap:j.snapshot};own.push(c);clients.push(c);}
   await retry({op:'start',room,token:own[0].token});
   for(const c of own){const r=await retry({op:'ready',room,token:c.token});c.snap=r.snapshot;}
+  if(own.at(-1).snap.layoutRevision!==2)throw Error('new warehouse layout not active');
   if(own.at(-1).snap.phase!=='playing')throw Error('not playing');
   const start=performance.now(),duration=10000,stats=[],gaps=[],drifts=[];let frames=0,valid=0,ended=false;
   const settled=await Promise.allSettled(own.map(async(c,i)=>{
@@ -29,7 +30,7 @@ async function stage(n){
     const keys=phase===0?['KeyW','ShiftLeft']:phase===1?['KeyW','ShiftLeft','KeyC','Space']:phase===2?['KeyD','KeyC','Space']:['KeyS'];
     const commands=tick%12===0?[{seq:++c.seq,type:'torch'}]:[];
     const r=await call({op:'sync',room,token:c.token,input:{keys,yaw:i*Math.PI/2+phase*.25,pitch:0},commands});stats.push({status:r.status,ms:r.ms});
-    if(r.status===200){const s=r.json.snapshot;if(!s||!s.self||s.players.length!==n||!['x','y','z','vx','vz'].every(k=>Number.isFinite(s.self[k])))throw Error('invalid snapshot');
+    if(r.status===200){const s=r.json.snapshot;if(!s||s.layoutRevision!==2||!s.self||s.players.length!==n||!['x','y','z','vx','vz'].every(k=>Number.isFinite(s.self[k])))throw Error('invalid snapshot');
      const now=performance.now();gaps.push(now-last);last=now;valid++;if(s.elapsed<priorElapsed)throw Error('server clock reversed');priorElapsed=s.elapsed;c.snap=s;
      if(s.phase!=='playing')ended=true;
      rtt=rtt*.8+r.ms*.2;cont=Math.max(0,cont-1);tick++;
@@ -54,6 +55,6 @@ for(let i=0;i<4;i++){
  await wait(1500);
 }
 if(!health?.ok||!data?.online||data.netRevision!==6)throw Error('production revision 6 not visible');
-requests++;const home=await fetch('https://gdg-sector-b.vercel.app/',{signal:AbortSignal.timeout(6000),cache:'no-store'});const html=await home.text();const patch=home.ok&&html.includes('app.js?v=20261201-lighting-sync');console.log('GDG_PATCH '+JSON.stringify({http:home.status,patch}));if(!patch)throw Error('latest production client not visible');
+requests++;const home=await fetch('https://gdg-sector-b.vercel.app/',{signal:AbortSignal.timeout(6000),cache:'no-store'});const html=await home.text();const patch=home.ok&&html.includes('app.js?v=20261201-upper-frame-sync');console.log('GDG_PATCH '+JSON.stringify({http:home.status,patch}));if(!patch)throw Error('latest production client not visible');
 const reports=[];for(const n of [2,4]){reports.push(await stage(n));await wait(400);}
 console.log('GDG_SUMMARY '+JSON.stringify({reports,requests}));
