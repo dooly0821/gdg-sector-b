@@ -50,8 +50,8 @@ const rows=[['W A S D','이동'],['MOUSE','시점 회전'],['SHIFT','달리기']
 const links='<a class="doc" href="characters.html" target="_blank" rel="noopener">캐릭터 검수실 ↗</a><div class="panel-actions"><a class="doc" href="unity-migration.html" target="_blank" rel="noopener">Unity 이식 가이드 ↗</a></div>';
 function action(name,label,primary=false){return '<button class="'+(primary?'primary':'secondary')+'" data-action="'+name+'">'+label+'</button>';}
 const emptyMapBlocks=[],sceneCache=new Map();let renderLayout=null;
-function sceneFor(level){const k=expandedLayout(level)?'hard':'normal';if(!sceneCache.has(k))sceneCache.set(k,createScene(k));return sceneCache.get(k);}
-function plan(){const scene=sceneFor(session?.difficultyLevel??settings.difficulty);return mapMarkup(scene[0].blocks,session,coop?.snapshot?.players??[],coop?.snapshot?.you);}
+function sceneFor(level,revision=2){const difficulty=expandedLayout(level)?'hard':'normal',k=difficulty+':'+revision;if(!sceneCache.has(k))sceneCache.set(k,createScene(difficulty,revision));return sceneCache.get(k);}
+function plan(){const scene=sceneFor(session?.difficultyLevel??settings.difficulty,session?.layoutRevision??2);return mapMarkup(scene[0].blocks,session,coop?.snapshot?.players??[],coop?.snapshot?.you);}
 function mapMarkersNow(){return mapMarkers(session,coop?.snapshot?.players??[],coop?.snapshot?.you);}
 function coopInput(){const s=session??{};return {keys:mode==='game'&&!chatOpen&&!s.failed?[...keys]:[],yaw:s.yaw??0,pitch:s.pitch??0,warningAck:mode==='game'&&!document.hidden&&!s.failed?s.warningShown??[]:[]};}
 function stopServerList(){clearTimeout(coopListTimer);coopListGeneration++;coopListBusy=false;}
@@ -279,16 +279,16 @@ function reportProgress(value,label){
  $('#load-detail').textContent=label+'  ·  '+percent+'%';
 }
 async function load(){
- const layout=expandedLayout(session?.difficultyLevel??settings.difficulty)?'hard':'normal';
- if(renderer&&setupPromise&&renderLayout!==layout){await setupPromise;worlds=sceneFor(layout);reportProgress(.12,'난이도별 창고 배치');await painted();if(renderer.setWorld)renderer.setWorld(worlds[0]);else await renderer.prepare(rigs(worlds),(value,label)=>reportProgress(.12+.78*value,label));renderLayout=layout;return;}
+ const difficulty=expandedLayout(session?.difficultyLevel??settings.difficulty)?'hard':'normal',revision=session?.layoutRevision??2,layout=difficulty+':'+revision;
+ if(renderer&&setupPromise&&renderLayout!==layout){await setupPromise;worlds=sceneFor(difficulty,revision);reportProgress(.12,'난이도별 창고 배치');await painted();if(renderer.setWorld)renderer.setWorld(worlds[0]);else await renderer.prepare(rigs(worlds),(value,label)=>reportProgress(.12+.78*value,label));renderLayout=layout;return;}
  if(!setupPromise)setupPromise=(async()=>{
-  worlds=sceneFor(layout);reportProgress(.12,'창고 배치 완료');await painted();
+  worlds=sceneFor(difficulty,revision);reportProgress(.12,'창고 배치 완료');await painted();
   try{renderer=new Renderer(canvas);}
   catch(error){
    if(!error.message.startsWith('WebGL 2 is unavailable'))throw error;
    const {SoftwareRenderer}=await import('./software.js');renderer=new SoftwareRenderer(canvas);
   }
-  await renderer.prepare(rigs(worlds),(value,label)=>reportProgress(.12+.78*value,label),sceneFor('hard')[0]);
+  await renderer.prepare(rigs(worlds),(value,label)=>reportProgress(.12+.78*value,label),sceneFor('hard',2)[0]);
   renderer.setQuality(settings.quality);renderLayout=layout;
  })();
  await setupPromise;

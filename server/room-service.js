@@ -33,7 +33,7 @@ async function durable(config,body){
  }
  if(body.op==='create'){
   for(let n=0;n<5;n++){
-   const code=roomCode();if(publicServer(code))continue;const {room,player}=createRoom(code,now,body.nickname);
+   const code=roomCode();if(publicServer(code))continue;const {room,player}=createRoom(code,now,body.nickname,body.layoutRevision);
    const raw=serializeRoom(room);if(await redis(config,['SET',key(code),raw,'NX','EX',ROOM_TTL])){syncEngine.remember(cacheKey(config,key(code)),raw);return {token:player.token,snapshot:snapshot(room,player)};}
   }throw new RoomError('방 생성에 실패했습니다.',503);
  }
@@ -51,8 +51,8 @@ async function durable(config,body){
   if(body.op==='enter'){
    const status=publicStatus(code,room,now);
    if(!status.joinable)throw new RoomError(status.count>=4?'서버가 가득 찼습니다.':'이미 근무가 진행 중입니다.',409);
-   if(status.phase==='empty'){const created=createRoom(code,now,body.nickname);room=created.room;result={token:created.player.token,snapshot:snapshot(room,created.player)};}
-   else result=operateRoom(room,{op:'join',nickname:body.nickname},now);
+   if(status.phase==='empty'){const created=createRoom(code,now,body.nickname,body.layoutRevision);room=created.room;result={token:created.player.token,snapshot:snapshot(room,created.player)};}
+   else result=operateRoom(room,{op:'join',nickname:body.nickname,layoutRevision:body.layoutRevision},now);
   }else{if(!room)throw new RoomError('방을 찾을 수 없습니다.',404);result=operateRoom(room,body,now);}
   room.shared.stateless=true;
   const raw=serializeRoom(room);if(!await redis(config,['EVAL',commit,2,lockKey,stateKey,token,raw,ROOM_TTL]))throw new RoomError('방 상태 동기화 중입니다.',423);
@@ -66,15 +66,15 @@ function memory(body){
  if(body.op==='create'){
   if(rooms.size>=MAX_ROOMS)throw new RoomError('현재 서버의 방 수가 가득 찼습니다.',503);
   let code;do{code=roomCode();}while(rooms.has(code)||publicServer(code));
-  const {room,player}=createRoom(code,now,body.nickname);rooms.set(code,room);return {token:player.token,snapshot:snapshot(room,player)};
+  const {room,player}=createRoom(code,now,body.nickname,body.layoutRevision);rooms.set(code,room);return {token:player.token,snapshot:snapshot(room,player)};
  }
  const code=String(body.room||'').toUpperCase();
  if(body.op==='enter'){
   if(!publicServer(code))throw new RoomError('공개 서버를 찾을 수 없습니다.',404);
   const room=rooms.get(code),status=publicStatus(code,room,now);
   if(!status.joinable)throw new RoomError(status.count>=4?'서버가 가득 찼습니다.':'이미 근무가 진행 중입니다.',409);
-  if(status.phase==='empty'){const {room,player}=createRoom(code,now,body.nickname);rooms.set(code,room);return {token:player.token,snapshot:snapshot(room,player)};}
-  return operateRoom(room,{op:'join',nickname:body.nickname},now);
+  if(status.phase==='empty'){const {room,player}=createRoom(code,now,body.nickname,body.layoutRevision);rooms.set(code,room);return {token:player.token,snapshot:snapshot(room,player)};}
+  return operateRoom(room,{op:'join',nickname:body.nickname,layoutRevision:body.layoutRevision},now);
  }
  return operateRoom(rooms.get(code),body,now);
 }
