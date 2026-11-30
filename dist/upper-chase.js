@@ -14,7 +14,7 @@ function move(a,p,speed,dt,nav,y=0){
 function stairClear(nav,r,i,x,z,y){
  const id='upper:'+r.id+':'+i;
  return !queryBlocks(nav,x-body.r,z-body.r,x+body.r,z+body.r).some(b=>{
-  if(b[8]?.id===id||b[6]==='upper-deck'&&b[9]?.id===r.id&&y>=r.top-.1)return false;
+  if(b[8]?.id===id||b[6]==='upper-deck'&&b[9]?.id===r.id)return false;
   if(y+.025>=b[5]||y+body.h<=b[4]+.025)return false;
   return Math.hypot(x-clamp(x,b[0],b[2]),z-clamp(z,b[1],b[3]))<body.r;
  });
