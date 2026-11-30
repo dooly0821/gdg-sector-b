@@ -35,3 +35,12 @@ assert.ok(teamDifficulty(1,'easy').speed<teamDifficulty(1,'normal').speed);asser
 assert.equal(teamDifficulty(4,'easy').level,'easy');assert.equal(teamDifficulty(1,'hell',4).level,'hell');
 for(const total of [40,50,70])for(let i=0;i<12;i++){const c=randomCargo(Math.random,total,'hell');assert.equal(c.length,total);assert.equal(new Set(c.map(p=>p.pos.join(','))).size,total);}
 console.log('PASS: 30/40/50/70 cargo, floor positions, authority, fixed quota, difficulty locks, dispatch capacity, completion');
+
+// Hell remains above hard for individual pursuit pressure, but bounds concurrent
+// creature workload to three and keeps all other difficulty profiles unchanged.
+for(const n of [1,2,3,4]){
+ const h=teamDifficulty(n,'hell'),d=teamDifficulty(n,'hard');
+ assert.equal(h.maxActive,Math.min(3,n+1));assert.equal(d.maxActive,Math.min(4,n+1));
+ assert(h.speed>d.speed&&h.range>d.range&&h.hearing>d.hearing&&h.memory>d.memory);
+ assert(h.interval<=d.interval);console.log('HELL_BALANCE '+JSON.stringify({players:n,hell:h,hard:d}));
+}
