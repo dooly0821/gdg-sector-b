@@ -191,6 +191,8 @@ function steerHop(s,x,z,dt,turn=P.hopTurn){
 function advanceVertical(s,blocks,dt,surface,wasGrounded,existing=null){
  const old=s.y;s.vy-=P.gravity*dt;let next=old+s.vy*dt;
  let floor=surface(s.x,s.z,old);
+ // Legacy ramp queries include an accessibility margin, not permission to snap upward on a fall.
+ if(floor>old+(s.vy<=0?.065:.025))floor=0;
  for(const b of blocks){if(!contact(s.x,s.z,b,P.radius-.035))continue;const top=supportTop(b,s.x,s.z);if((b[6]!=='rail'||railSupport(b,s.x,s.z))&&top<=old+(s.vy<=0?.065:.025)&&top>=floor&&!blocks.some(c=>c!==b&&!existing?.has(c)&&overlaps(top,c,s.z,s.x,s.bodyHeight)&&contact(s.x,s.z,c,P.radius-.002)))floor=top;
   const span=b[7]?heightSpan(b,s.x,s.z):0;
   const bottom=Math.min(blockHeight(b,s.z-span,0),blockHeight(b,s.z+span,0));

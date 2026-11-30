@@ -163,7 +163,7 @@ export function applyCoopSnapshot(s,snap,first=false){
   s.netHistory=[];s.netAppliedX=s.netAppliedZ=0;s.netCorrection=[0,0];s.netMismatchAt=null;s.netDivergenceSince=null;s.netBlockedSince=null;s.netFloorSince=null;s.netHardCorrections=(s.netHardCorrections??0)+(first||revived||v.failed||hidden!==oldHidden?0:1);
  }else if(!s.vault&&!v.vault&&!!s.grounded===!!v.grounded&&!hidden&&(snap.motionMode?!!history:(history||sampleAge<260))&&sampleAge<350&&finite(snap.netRtt)<650&&finite(snap.simLagMs)<150){
   const dead=.07+Math.min(.24,finite(snap.netRtt)*.00035+finite(snap.simLagMs)*.0005),amount=Math.max(0,err-dead),weight=err>0?Math.min(s.grounded?3.2:1.1,amount)/err:0;
-  s.netCorrection=[dx*weight,dz*weight];
+  s.netCorrection=[dx*weight,dz*weight];s.netCorrectionAt=now;
  }else s.netCorrection=[0,0];
  s.netGrounded=!!v.grounded&&!v.vault;s.netOnRail=!!v.onRail;
  if(first||revived){s.yaw=v.yaw;s.pitch=v.pitch;s.coopVisualClock=snap.elapsed??0;}
@@ -187,6 +187,8 @@ export function applyCoopSnapshot(s,snap,first=false){
  });
 }
 export function advanceCoopPrediction(s,blocks,dynamic,dt,now){
+ // A stale target must not pull a moving or stopped worker during a network stall.
+ if(Number.isFinite(s.netCorrectionAt)&&now-s.netCorrectionAt>450){s.netCorrection=[0,0];s.netBlockedSince=null;s.netCorrectionAt=null;}
  if(!s.coopHidden&&!!s.grounded===!!s.netGrounded&&!s.vault&&s.netCorrection){
   const [dx,dz]=s.netCorrection,len=Math.hypot(dx,dz),speed=Math.hypot(finite(s.vx),finite(s.vz));
   const turning=(s.hopTurnGrace??0)>0&&speed>5.46,maxRate=turning?.30:s.grounded?(speed<.5?2.8:1.45):.70,limit=Math.min(1-Math.exp(-dt*6),len>0?maxRate*dt/len:0),x=s.x,z=s.z;

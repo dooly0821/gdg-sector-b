@@ -49,7 +49,7 @@ export function buildUpperNetwork(w,level,cargo){
   for(const u of [u0+.35,(u0+u1)/2,u1-.35])for(const v of [v0+.1,v1-.1]){const p=xy(u,v);w.box(p[0],(H+10.4)/2,p[1],.06,10.4-H,.06,steel);}
  }
  function thirdFor(r,area,local){
-  if(!wide||r.len<12||!['D-02','D-03','E-01','E-02'].includes(r.zone))return null;
+  if(r.len<12||!['D-02','D-03','E-01','E-02'].includes(r.zone))return null;
   const {axis,deck}=r,k=axis,j=1-k,xy=(u,v)=>axis===0?[u,v]:[v,u],u0=deck[k],u1=deck[k+2],top=2*H;
   const clear=b=>!local.some(o=>intersect(b,o));
   for(const dir of [-1,1]){

@@ -63,3 +63,6 @@ const blocked={...drift,x:8,vx:0,netHistory:[],netAppliedX:0,netAppliedZ:0,netDi
 console.log('PASS stationary recovery: no pre-armed snap, gradual collision-safe convergence, blocked no-warp fallback');
 
 const {readFileSync}=await import('node:fs');assert.match(readFileSync(new URL('../dist/style.css',import.meta.url),'utf8'),/#reticle\{[^}]*pointer-events:none/);console.log('PASS reticle does not intercept mouse capture');
+
+// Reproduce a missing-snapshot stall after a previously valid correction.
+{const s={x:0,y:0,z:0,vx:0,vz:0,grounded:true,netGrounded:true,netCorrection:[3,0],netCorrectionAt:1000,bodyHeight:1.7};advanceCoopPrediction(s,[],[],1/60,1100);const x=s.x;assert(x>0);advanceCoopPrediction(s,[],[],1/60,1600);assert.equal(s.x,x);assert.deepEqual(s.netCorrection,[0,0]);console.log('PASS stale correction expires during missing snapshots');}
