@@ -125,8 +125,8 @@ function simulateWorker(room,p,blocks,dt,keys,jump,active){
  }
  syncShared(room,p);
 }
-function applyMotionBatch(room,p,motion,commands,now){
- if(!p.motionMode){p.motionMode=true;p.motionAck=0;p.motionCredit=24;p.motionCreditAt=now;p.jump=false;p.state.slideRequested=false;}
+function applyMotionBatch(room,p,motion,commands,now,initialGap=0){
+ if(!p.motionMode){p.motionMode=true;p.motionAck=0;p.motionCredit=Math.min(MAX_MOTION_BATCH,Math.max(24,Math.floor(Math.max(0,initialGap)*MOTION_HZ/1000)+2));p.motionCreditAt=now;p.jump=false;p.state.slideRequested=false;}
  p.motionCredit=Math.min(72,(p.motionCredit??0)+Math.max(0,now-(p.motionCreditAt??now))*MOTION_HZ/1000);p.motionCreditAt=now;
  const frames=Array.isArray(motion.frames)?motion.frames.slice(0,MAX_MOTION_BATCH):[],list=Array.isArray(commands)?commands.slice(0,16):[];
  let ci=0;const blocks=world(room).blocks,active=live(room);
@@ -212,7 +212,7 @@ export function operateRoom(room,body,now=Date.now()){
    const input=body.input??{};const gap=now-(p.lastInputAt??now);p.lastInputAt=now;if(gap>500)p.state.hitProtectedUntil=Math.max(p.state.hitProtectedUntil??0,room.shared.elapsed+Math.min(1.2,.55+gap/4000));p.input={keys:Array.isArray(input.keys)?[...new Set(input.keys.filter(k=>keysAllowed.has(k)))].slice(0,9):[],yaw:clamp(finite(input.yaw,p.input.yaw),-1e4,1e4),pitch:clamp(finite(input.pitch,p.input.pitch),-1.3,1.3)};
    acknowledgeWarnings(p.state,input.warningAck,room.shared.elapsed);
    p.reviveHeld=p.input.keys.includes('KeyE');p.state.yaw=p.input.yaw;p.state.pitch=p.input.pitch;
-   if(motion)applyMotionBatch(room,p,motion,body.commands,now);
+   if(motion)applyMotionBatch(room,p,motion,body.commands,now,gap);
    else if(!p.motionMode)for(const cmd of (Array.isArray(body.commands)?body.commands.slice(0,16):[]))command(room,p,cmd);
   }
  }else if(op!=='start'&&op!=='ready')throw new RoomError('잘못된 명령입니다.');

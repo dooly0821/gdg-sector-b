@@ -66,7 +66,7 @@ if(test==='motion'){
    const s=locals[i],c=clients[i],phase=Math.floor((frame+i*43)/90)%8,keys=new Set([['KeyW','ShiftLeft'],['KeyD'],['KeyS'],['KeyA'],['KeyW','ShiftLeft'],['KeyC','KeyW'],[],['KeyW']][phase]);
    const yaw=(i*.7+Math.floor(frame/180)*.83)%(Math.PI*2),pitch=0,jump=frame%120===45,slide=frame%240===100;
    s.yaw=yaw;s.pitch=pitch;const x=s.x,y=s.y,z=s.z;if(slide)s.slideRequested=true;step(s,keys,blocks,1/60,jump);maxWarp=Math.max(maxWarp,Math.hypot(s.x-x,s.z-z));vertical=Math.max(vertical,s.y-y);
-   c.recordMotion(s,keys,jump,slide,now+frame/60*1000);maxPending=Math.max(maxPending,c.motionFrames.length);
+   c.recordMotion(s,keys,jump,slide,100000+frame/60*1000);maxPending=Math.max(maxPending,c.motionFrames.length);
   }
   const interval=frame%60===0||frame%15===0&&frame%120!==15;if(!interval)continue;
   now=100000+frame/60*1000;
@@ -74,7 +74,7 @@ if(test==='motion'){
    const p=players[i],c=clients[i],s=locals[i];const body={op:'sync',token:p.token,inputSeq:(p.lastInputSeq??0)+1,input:{keys:[],yaw:s.yaw,pitch:s.pitch},motion:{version:MOTION_VERSION,epoch:c.motionEpoch,frames:c.motionFrames.slice(0,48).map(a=>a.frame)},commands:[]};
    const t=performance.now(),r=operateRoom(room,body,now);calls++;maxTick=Math.max(maxTick,performance.now()-t);
    r.snapshot.netReceived=now+125;r.snapshot.netSample=now;r.snapshot.netRtt=250;c.accept(r);
-   if(r.snapshot.motionAck!==frame)missed++;const err=Math.hypot(r.snapshot.self.x-s.x,r.snapshot.self.z-s.z,r.snapshot.self.y-s.y);maxError=Math.max(maxError,err);applyCoopSnapshot(s,r.snapshot);hard+=s.netHardCorrections??0;
+   if(r.snapshot.motionAck!==frame){missed++;if(missed<=3)console.log('ACK_LAG '+JSON.stringify({frame,ack:r.snapshot.motionAck,credit:p.motionCredit}));}const err=Math.hypot(r.snapshot.self.x-s.x,r.snapshot.self.z-s.z,r.snapshot.self.y-s.y);maxError=Math.max(maxError,err);applyCoopSnapshot(s,r.snapshot);hard+=s.netHardCorrections??0;
    if(frame%600===0){const before=p.state.steps;const d=operateRoom(room,body,now);calls++;assert.equal(d.snapshot.motionAck,r.snapshot.motionAck);assert.equal(p.state.steps,before);dup++;}
   }
   if(frame%600===0){health();console.log('MOTION_PROGRESS '+JSON.stringify({seconds:frame/60,maxError,maxWarp,vertical,maxPending,missed,hard,maxBytes}));}
