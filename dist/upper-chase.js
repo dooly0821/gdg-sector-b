@@ -79,6 +79,7 @@ export function updateUpperChase(a,s,nav,dt,hidden=false){
  }
  if(c.stage==='exit'){
   stair=r.stairs[c.side];a.state='climbTop';
+  if(!c.exitAligned){if(move(a,center(r,stair),2.4,dt,nav,r.top))c.exitAligned=true;return {handled:true};}
   if(move(a,stair.top,2.4,dt,nav,r.top)){c.progress=1;c.stage='down';}return {handled:true};
  }
  return {handled:true};
