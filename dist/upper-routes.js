@@ -34,16 +34,16 @@ export function buildUpperNetwork(w,level,cargo){
     const minU=area[axis===0?1:2],maxU=area[axis===0?3:4],minV=area[axis===0?2:1],maxV=area[axis===0?4:3];
     for(let u=Math.ceil(minU+1);u+len<=maxU-1&&!best;u+=.5){
      for(let v=Math.ceil(minV+W/2+.4);v<=maxV-W/2-.4&&!best;v+=.5){
-      const deck=rect(xy(u,v),xy(u+len,v),W,H-.20,H+1.85);
+      const deck=rect(xy(u,v),xy(u+len,v),W,H-.20,H+2.05);
       if(!inside(pad(deck,.18),area)||!clear(pad(deck,.12)))continue;
       for(const dirs of [[1,1],[-1,-1],[1,-1],[-1,1]]){
        const stairs=dirs.map((dir,i)=>{const a=u+(i?len-1.25:1.25),edge=v+dir*W/2,top=xy(a,edge),bottom=xy(a,edge+dir*RUN),entry=xy(a,edge+dir*(RUN+.85));return {top,bottom,entry,dir,axis:axis===0?2:0};});
        const valid=stairs.every(s=>{
-        const footprint=pad(rect(s.top,s.entry,SW+.15,0,H+1.8),.05);
+        const footprint=pad(rect(s.top,s.entry,SW+.15,0,H+2.05),.05);
         if(!inside(footprint,area))return false;
-        const entry=pad(rect(s.bottom,s.entry,SW,0,1.8),.12);if(!clear(entry))return false;
+        const entry=pad(rect(s.bottom,s.entry,SW,0,2.05),.12);if(!clear(entry))return false;
         for(let j=0;j<N;j++){const t=j/N,u=(j+1)/N,a=s.bottom.map((v,k)=>v+(s.top[k]-v)*t),b=s.bottom.map((v,k)=>v+(s.top[k]-v)*u);
-         const section=pad(rect(a,b,SW+.16,0,H*u+1.8),.05);
+         const section=pad(rect(a,b,SW+.16,0,H*u+2.05),.05);
          if(!clear(section))return false;
         }
         // Preserve surveyed sprint lanes; a single perpendicular crossing is
