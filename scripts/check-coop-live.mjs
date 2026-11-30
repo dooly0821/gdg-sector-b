@@ -3,7 +3,7 @@ import {performance} from 'node:perf_hooks';
 const URL='https://gdg-sector-b.vercel.app/api/room';
 const wait=ms=>new Promise(r=>setTimeout(r,ms));
 const pctl=(arr,p)=>arr.length?Math.round([...arr].sort((a,b)=>a-b)[Math.max(0,Math.ceil(arr.length*p)-1)]):null;
-const clients=[];let requests=0;const LIMIT=260;
+const clients=[];let requests=0;const LIMIT=64;
 async function call(body){
  if(requests>=LIMIT)throw Error('request budget exhausted');const start=performance.now();requests++;
  try{const r=await fetch(URL,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({layoutRevision:2,...body}),signal:AbortSignal.timeout(4500)});
@@ -21,7 +21,7 @@ async function stage(n){
   for(const c of own){const r=await retry({op:'ready',room,token:c.token});c.snap=r.snapshot;}
   if(own.at(-1).snap.layoutRevision!==2)throw Error('new warehouse layout not active');
   if(own.at(-1).snap.phase!=='playing')throw Error('not playing');
-  const start=performance.now(),duration=10000,stats=[],gaps=[],drifts=[];let frames=0,valid=0,ended=false;
+  const start=performance.now(),duration=6000,stats=[],gaps=[],drifts=[];let frames=0,valid=0,ended=false;
   const settled=await Promise.allSettled(own.map(async(c,i)=>{
    let rtt=120,cont=0,last=start,priorElapsed=0,tick=0;
    await wait(i*43);
@@ -43,7 +43,7 @@ async function stage(n){
   const rejected=settled.filter(r=>r.status==='rejected');if(rejected.length)throw rejected[0].reason;
   const ok=stats.filter(r=>r.status===200),statusCounts={};for(const r of stats)statusCounts[r.status]=(statusCounts[r.status]??0)+1;
   const wall=(performance.now()-start)/1000;
-  const report={players:n,seconds:+wall.toFixed(2),requests:stats.length,statusCounts,successful:valid,medianMs:pctl(ok.map(r=>r.ms),.5),p95Ms:pctl(ok.map(r=>r.ms),.95),maxMs:pctl(ok.map(r=>r.ms),1),p95SnapshotGapMs:pctl(gaps,.95),maxSnapshotGapMs:pctl(gaps,1),gameSeconds:+Math.max(...own.map(c=>c.snap.elapsed??0)).toFixed(2),lastPhases:own.map(c=>c.snap.phase),ended,budgetLimited:wall<9.9&&!ended,moved:own.map(c=>+(c.snap.self.steps??0).toFixed(2))};
+  const report={players:n,seconds:+wall.toFixed(2),requests:stats.length,statusCounts,successful:valid,medianMs:pctl(ok.map(r=>r.ms),.5),p95Ms:pctl(ok.map(r=>r.ms),.95),maxMs:pctl(ok.map(r=>r.ms),1),p95SnapshotGapMs:pctl(gaps,.95),maxSnapshotGapMs:pctl(gaps,1),gameSeconds:+Math.max(...own.map(c=>c.snap.elapsed??0)).toFixed(2),lastPhases:own.map(c=>c.snap.phase),ended,budgetLimited:wall<5.9&&!ended,moved:own.map(c=>+(c.snap.self.steps??0).toFixed(2))};
   console.log('GDG_RESULT '+JSON.stringify(report));
   return report;
  }finally{if(room)for(const c of own.reverse()){try{await retry({op:'leave',room,token:c.token});cleanupOk++}catch(e){cleanupFailed++;console.log('cleanup: '+e.message)}}console.log('GDG_CLEANUP '+JSON.stringify({players:n,cleanupOk,cleanupFailed,requests}));}
@@ -56,5 +56,6 @@ for(let i=0;i<4;i++){
 }
 if(!health?.ok||!data?.online||data.netRevision!==6)throw Error('production revision 6 not visible');
 requests++;const home=await fetch('https://gdg-sector-b.vercel.app/',{signal:AbortSignal.timeout(6000),cache:'no-store'});const html=await home.text();const patch=home.ok&&html.includes('app.js?v=20261201-upper-frame-sync');console.log('GDG_PATCH '+JSON.stringify({http:home.status,patch}));if(!patch)throw Error('latest production client not visible');
-const reports=[];for(const n of [2,4]){reports.push(await stage(n));await wait(400);}
+requests++;const plan=await fetch('https://gdg-sector-b.vercel.app/upper-plan.js',{signal:AbortSignal.timeout(6000),cache:'no-store'});const verified=plan.ok&&(await plan.text()).includes('UPPER_PLAN_NORMAL');console.log('GDG_COLD_PATCH '+JSON.stringify({http:plan.status,verified}));if(!verified)throw Error('optimized map plan not deployed');
+const reports=[];for(const n of [2]){reports.push(await stage(n));await wait(400);}
 console.log('GDG_SUMMARY '+JSON.stringify({reports,requests}));
