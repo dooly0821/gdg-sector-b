@@ -1,0 +1,22 @@
+name: GDG isolated endurance checks
+on:
+  push:
+    branches: [qa-endurance-20261201]
+permissions:
+  contents: read
+jobs:
+  endurance:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    strategy:
+      fail-fast: false
+      matrix:
+        case: [cargo, motion, clock]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node scripts/check-endurance-3p.mjs
+        env:
+          QA_CASE: ${{ matrix.case }}
