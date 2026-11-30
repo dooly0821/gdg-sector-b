@@ -1,6 +1,7 @@
 import {buildFacilityPanels} from './facility-actions.js';
 import {expandedLayout,EXTENSION_CARGO} from './map-layout.js';
 import {buildExpansion} from './expansion.js';
+import {buildUpperNetwork} from './upper-routes.js';
 import {cargoGlowCode} from './cargo-glow.js';
 import {COOP_POOLS,COOP_COUNTS} from './coop-cargo.js';
 import {normalizeDifficulty,DIFFICULTIES} from './difficulty.js';
@@ -82,6 +83,7 @@ export function createScene(level='normal'){
  const parcel=new World(),empty=new World(),carry=new World();buildParcel(parcel,0,0,0,CONFIG.parcelWidth);buildHands(empty,false);buildHands(carry,true);
  const flashlight=new World();buildFlashlight(flashlight);
  buildDressing(w);buildDenseDressing(w);markRunLanes(w);buildFacilityPanels(w,level);
+ buildUpperNetwork(w,level,[...cargoPools.flat(),...COOP_POOLS.flat(),...(expanded?EXTENSION_CARGO:[])].map(p=>p.pos));
  sceneBlocks.add(w.blocks);
  return [w,parcel,empty,carry,flashlight];
 }
