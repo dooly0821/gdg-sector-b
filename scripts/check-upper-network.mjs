@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import {createScene,newShift,step} from '../dist/mission.js';
 import {upperRoutes} from '../dist/upper-routes.js';
 import {updateUpperChase} from '../dist/upper-chase.js';
-import {indexBlocks} from '../dist/haunt-navigation.js';
+import {indexBlocks,queryBlocks} from '../dist/haunt-navigation.js';
 import {worldBounds} from '../dist/movement.js';
 for(const level of ['normal','hard']){
  const t=performance.now(),[w]=createScene(level),routes=upperRoutes(w.blocks),nav=indexBlocks(w.blocks.concat(worldBounds));
@@ -23,6 +23,7 @@ for(const level of ['normal','hard']){
    const a={kind,x:p[0],z:p[1],yaw:0,phase:0,pursuit:true,state:'alert'},s={x:goal[0],z:goal[1],y:r.top,grounded:true};
    let hit=false,peak=0;
    for(let n=0;n<1800&&!hit;n++){const q=updateUpperChase(a,s,nav,1/60);peak=Math.max(peak,a.surfaceY??0);hit=!!q?.hit;}
+   if(!hit){const x=a.x,z=a.z,y=a.surfaceY??0;console.log('UPPER_BLOCKERS '+JSON.stringify({id:r.id,actor:a,blocks:queryBlocks(nav,x-1.2,z-1.2,x+1.2,z+1.2).filter(b=>b[4]<y+2.1&&b[5]>y).map(b=>b.slice(0,9))}));}
    assert(hit&&peak>=r.top-.01,'AI climb '+r.id+'/'+kind+' '+JSON.stringify(a));
    s.y=0;s.x=p[0];s.z=p[1];for(let n=0;n<1800&&a.climb;n++)updateUpperChase(a,s,nav,1/60);
    assert(!a.climb&&Math.abs(a.surfaceY??0)<.001,'AI descend '+r.id+'/'+kind);
