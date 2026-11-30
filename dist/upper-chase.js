@@ -48,10 +48,11 @@ export function updateUpperChase(a,s,nav,dt,hidden=false){
   return {handled:true};
  }
  if(c.stage==='approachUpper'||c.stage==='returnBase'){
-  const entering=c.stage==='approachUpper',p=entering?stair.bottom:stair.entry,from=[a.x,a.z],d=dist(from,p),q=d<dt*2.2?p:from.map((v,k)=>v+(p[k]-v)*dt*2.2/d);
+  const entering=c.stage==='approachUpper',p=entering&&c.aligned?stair.bottom:stair.entry,from=[a.x,a.z],d=dist(from,p),q=d<dt*2.2?p:from.map((v,k)=>v+(p[k]-v)*dt*2.2/d);
   a.state='climbTop';
   if(stairClear(nav,r,c.side,...q,base)){[a.x,a.z]=q;a.surfaceY=base;c.blocked=0;}else c.blocked+=dt;
-  if(d<dt*2.2+.001){
+  if(dist([a.x,a.z],p)<.002){
+   if(entering&&!c.aligned){c.aligned=true;return {handled:true};}
    if(entering){c.stage='up';c.progress=0;}
    else{const parent=routes.find(x=>x.id===r.parent);if(!parent){a.climb=null;return null;}const side=dist([a.x,a.z],parent.stairs[0].top)<=dist([a.x,a.z],parent.stairs[1].top)?0:1;a.climb={upper:true,id:parent.id,side,stage:'top',progress:1,clock:0,blocked:0};}
   }
