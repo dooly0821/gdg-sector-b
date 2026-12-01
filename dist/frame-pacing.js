@@ -20,6 +20,12 @@ export function mouseLookDelta(x,y,sensitivity,now,stamp){
  if(Number.isFinite(age)&&age>120&&Math.max(Math.abs(x),Math.abs(y))*gain>.60)return [0,0];
  return [mouseDelta(x,sensitivity),mouseDelta(y,sensitivity)];
 }
+// Buffered pointer events older than a render stall are not new user intent.
+// Preserve fresh small movements and normal fast flicks; never replay a burst
+// of stale deltas when the browser main thread resumes.
+export function discardStaleLook(now,stamp,lastFrame){
+ return Number.isFinite(stamp)&&stamp>0&&Number.isFinite(lastFrame)&&now-lastFrame>120&&now-stamp>90;
+}
 export function blockGameplayShortcut(e){
  return !!(e.ctrlKey||e.metaKey||e.altKey||['ControlLeft','ControlRight','AltLeft','AltRight','MetaLeft','MetaRight','Tab','F1','F5','F7','F10','F11','F12','ContextMenu'].includes(e.code));
 }

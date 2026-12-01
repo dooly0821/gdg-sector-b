@@ -1,5 +1,5 @@
 // Versioned, bounded input stream. No client-supplied position is authoritative.
-export const MOTION_VERSION=1,MOTION_HZ=60,MAX_MOTION_BATCH=48,MAX_PENDING_MOTION=96;
+export const MOTION_VERSION=1,MOTION_HZ=60,MAX_MOTION_BATCH=96,MAX_PENDING_MOTION=192;
 const keys=['KeyW','KeyA','KeyS','KeyD','KeyC','ShiftLeft','ShiftRight','Space','KeyE'];
 export function packMotion(seq,input,yaw,pitch,jump,slide){
  let mask=0;for(let i=0;i<keys.length;i++)if(input.has(keys[i]))mask|=1<<i;
