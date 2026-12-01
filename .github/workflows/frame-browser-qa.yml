@@ -21,6 +21,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
+      - run: node --check scripts/check-frame-browser-endurance.mjs
       - run: npm install --no-save --no-package-lock playwright
       - run: npx playwright install chromium
       - run: node scripts/check-frame-browser-endurance.mjs
