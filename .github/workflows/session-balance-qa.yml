@@ -15,6 +15,7 @@ jobs:
           node-version: '22'
       - run: node scripts/survey-extra-lockers.mjs
       - run: node scripts/check-session-balance.mjs
+      - run: node scripts/check-network-capture.mjs
       - run: node scripts/check-layout4-shelters.mjs
       - run: node scripts/check-haunt-release.mjs
       - run: node scripts/check-connected-upper.mjs

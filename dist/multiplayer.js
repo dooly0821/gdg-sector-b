@@ -45,7 +45,7 @@ export class CoopClient{
    this.motionDrain=drained>=MAX_MOTION_BATCH-1&&this.motionFrames.length>0;
    if(next.self?.failed){this.motionFrames=[];this.motionSeq=ack;this.motionAckPose=null;}
    if(next.motionMode&&this.motionAckPose)next.netMotionPose=this.motionAckPose;
-   next.netMotionAdvanced=prev?.motionEpoch!==next.motionEpoch||ack>(prev?.motionAck??-1);
+   next.netMotionAdvanced=prev?.motionEpoch!==next.motionEpoch||ack>(prev?.motionAck??-1);next.netMotionBacklog=this.motionFrames.length;
   }
   this.snapshot=next;this.room=next.room;
   if(prev?.room===next.room&&Number.isFinite(next.netReceived)&&Number.isFinite(prev.netReceived))this.snapshotGap=Math.max(0,next.netReceived-prev.netReceived);
@@ -86,7 +86,7 @@ export class CoopClient{
     const pending=this.pendingAction;this.pendingAction=null;
     try{
      const input=this.input?.()??{keys:[],yaw:0,pitch:0};this.dirty=false;
-     const data=await this.request(pending?.op||'sync',pending?pending.extra:{input,inputSeq:++this.inputSeq,commands:this.queue.slice(0,16),...(this.usesMotion()?{motion:{version:MOTION_VERSION,epoch:this.motionEpoch,frames:this.motionFrames.slice(0,MAX_MOTION_BATCH).map(a=>a.frame)}}:{})});
+     const data=await this.request(pending?.op||'sync',pending?pending.extra:{input,inputSeq:++this.inputSeq,commands:this.queue.slice(0,16),...(this.usesMotion()?{motion:{version:MOTION_VERSION,epoch:this.motionEpoch,latest:this.motionSeq,frames:this.motionFrames.slice(0,MAX_MOTION_BATCH).map(a=>a.frame)}}:{})});
      if(this.running){this.accept(data);this.failures=0;this.authFailures=0;this.connectionState='connected';this.retryNotBefore=0;this.contention=Math.max(0,(this.contention??0)-1);}
     }catch(e){
      if(this.running&&e.status!==423){this.dirty=true;this.failures=(this.failures??0)+1;this.connectionState='recovering';if(pending&&retryableAction(e))this.pendingAction=pending;this.authFailures=(e.status===401||e.status===404)?(this.authFailures??0)+1:0;if(this.authFailures>=3){this.connectionState='expired';this.running=false;this.onError?.(new Error('방 연결이 만료되었습니다. 메인 메뉴에서 다시 참가하세요.'));return;}if(this.failures===3)this.onError?.(new Error('서버 연결 복구 중 · 잠시 안전한 위치에서 대기하세요.'));}
@@ -169,6 +169,8 @@ export function applyCoopSnapshot(s,snap,first=false){
  if(hard){
   for(const k of ['x','y','z','vx','vy','vz','grounded','bodyHeight','steps','vault','onRail'])s[k]=v[k]??(k==='vault'?null:s[k]);
   s.netHistory=[];s.netAppliedX=s.netAppliedZ=0;s.netCorrection=[0,0];s.netMismatchAt=null;s.netDivergenceSince=null;s.netBlockedSince=null;s.netFloorSince=null;s.netHardCorrections=(s.netHardCorrections??0)+(first||revived||v.failed||hidden!==oldHidden?0:1);
+ }else if(snap.motionMode&&(snap.netMotionBacklog??0)>30){
+  s.netCorrection=[0,0];s.netCorrectionAt=null;
  }else if(snap.motionMode&&snap.netMotionAdvanced===false){
   // Repeated ACKs carry no new movement evidence. Do not restart an old correction.
   if(!reliable){s.netCorrection=[0,0];s.netCorrectionAt=null;}

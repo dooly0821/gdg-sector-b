@@ -8,6 +8,7 @@ import {DRESSING_HIDE} from './dressing.js';
 import {parcelBlocks} from './mission.js';
 import {docksFor} from './dispatch-bays.js';
 import {shelfRefuge} from './low-shelters.js';
+import {confirmNetworkContact} from './network-capture.js';
 import {closedLocker,lockerDoorBlocks,lockerEntry} from './lockers.js';
 import {HIDING_POINTS,REFUGES} from './annex.js';
 import {worldBounds} from './movement.js';
@@ -231,7 +232,7 @@ export function updateHaunt(root,blocks,rootForward,dt,rng=Math.random){
   if(team)actor.targetDelay=Math.max(0,(actor.targetDelay??0)-dt);
   const s=team?chooseTeamTarget(root,actor,nav,assigned,difficulty):root;if(!s)return;
   const forward=team?s.teamView??rootForward:rootForward;
-  if(team){s.hauntSounds=root.hauntSounds??=[];s.hauntCooldown=root.hauntCooldown;if(actor.targetId!==s.id){actor.warningHold=null;actor.targetId=s.id;clearObservation(actor);actor.lastHeardTime=null;actor.sightDelay=0;actor.seenCache=false;actor.beam=0;if(!actor.climb&&!(actor.signalPoint&&root.elapsed<actor.signalUntil)){actor.pursuit=false;actor.lastKnown=null;actor.state='patrol';actor.navPath=null;actor.navJob=null;actor.navDelay=0;}}assigned.set(s.id,(assigned.get(s.id)??0)+1);}
+  if(team){s.hauntSounds=root.hauntSounds??=[];s.hauntCooldown=root.hauntCooldown;if(actor.targetId!==s.id){actor.warningHold=null;actor.netStrike=null;actor.targetId=s.id;clearObservation(actor);actor.lastHeardTime=null;actor.sightDelay=0;actor.seenCache=false;actor.beam=0;if(!actor.climb&&!(actor.signalPoint&&root.elapsed<actor.signalUntil)){actor.pursuit=false;actor.lastKnown=null;actor.state='patrol';actor.navPath=null;actor.navJob=null;actor.navDelay=0;}}assigned.set(s.id,(assigned.get(s.id)??0)+1);}
   if((actor.spawnGrace??0)>0){
    const old=actor.spawnGrace;actor.spawnGrace=Math.max(0,old-dt);
    actor.speed=0;actor.phase+=dt*.65;
@@ -260,6 +261,7 @@ export function updateHaunt(root,blocks,rootForward,dt,rng=Math.random){
   const shelfSafe=(difficulty.level==='easy'||difficulty.level==='normal')&&i!==2&&shelfRefuge(s,local);
   const safe=shelfSafe||s.grounded&&REFUGES.some(([x,y,z,r])=>Math.abs(s.y-y)<.09&&Math.hypot(s.x-x,s.z-z)<r);
   const protectedHit=()=>s.netHitProtected||(s.hitProtectedUntil??0)>root.elapsed||s.hauntCooldown>0;
+  const confirm=contact=>confirmNetworkContact(s,actor,root.elapsed,contact,protectedHit()||!warnedForCapture(s,actor,root.elapsed));
   // A valid decoy interrupts ground pursuit, even a close windup/charge.
   // Do not teleport a climbing or already captured creature.
   if(actor.signalPoint&&root.elapsed>=actor.signalUntil){actor.signalPoint=null;actor.state='patrol';actor.navDelay=0;actor.sightDelay=0;actor.seenCache=false;}
@@ -275,13 +277,13 @@ export function updateHaunt(root,blocks,rootForward,dt,rng=Math.random){
    if(i===3&&s.horrorEvent?.type==='drop'&&s.elapsed-s.horrorEvent.time<.55&&dist<4){actor.warningHold=null;actor.state='disappear';return;}
    if(!s.failed&&!hiding&&!safe&&!torchRepels&&strikeContact(actor,s,local,i)){
     actor.speed=0;
-    if(warnedForCapture(s,actor,root.elapsed)&&!protectedHit()){captured=type.name;captureWorker(s,actor);}
+    if(confirm(true)){captured=type.name;captureWorker(s,actor);}
     return;
    }
-   actor.warningHold=null;actor.state='recovery';actor.timer=.12;actor.strikePoints=null;
+   confirm(false);actor.warningHold=null;actor.state='recovery';actor.timer=.12;actor.strikePoints=null;
   }
   const climb=investigating||shelfSafe&&!actor.climb?null:updateClimber(actor,s,nav,local,dt,!!hiding);
-  if(climb?.handled){if(actor.state==='disappear')return;if(climb.hit&&!hiding&&!safe&&!s.failed&&!protectedHit()&&warnedForCapture(s,actor,root.elapsed)){captured=type.name;captureWorker(s,actor);}return;}
+  if(climb?.handled){if(actor.state==='disappear'){confirm(false);return;}if(confirm(!!climb.hit&&!hiding&&!safe&&!s.failed)){captured=type.name;captureWorker(s,actor);}return;}
   const pursuit=actor.pursuit??false,torchOn=(s.flashAmount??0)>.25;
   const detectRange=type.range*difficulty.range*1.04*(zonePower(root,s.x,s.z)<.5&&!torchOn?.76:1)*(s.bodyHeight<1.2&&!torchOn?.67:1);
   const near=dist<5.5,range=pursuit?24+(difficulty.count-1)*2:Math.max(5.5,detectRange);
@@ -463,9 +465,9 @@ export function updateHaunt(root,blocks,rootForward,dt,rng=Math.random){
   }
   if(actor.state!=='charge')actor.strikePoints=null;
   if(!investigating&&!s.failed&&!hiding&&!safe&&(!captured||team)&&strikeContact(actor,s,local,i)){
-   if(!warnedForCapture(s,actor,root.elapsed)){actor.warningHold=true;actor.speed=0;}
-   else if(!protectedHit()){captured=type.name;captureWorker(s,actor);}
-  }
+   if(confirm(true)){captured=type.name;captureWorker(s,actor);}
+   else {actor.warningHold=true;actor.speed=0;}
+  }else confirm(false);
  });
  return captured;
 }
