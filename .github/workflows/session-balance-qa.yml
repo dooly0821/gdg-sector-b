@@ -1,0 +1,19 @@
+name: Long session balance and bay survey
+on:
+  push:
+    branches: [qa-session-balance-20261201]
+permissions:
+  contents: read
+jobs:
+  qa:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node scripts/survey-new-bays.mjs
+      - run: node scripts/check-session-balance.mjs
+      - run: QA_CASE=motion node scripts/check-endurance-12min.mjs
+      - run: node scripts/check-haunt-release.mjs

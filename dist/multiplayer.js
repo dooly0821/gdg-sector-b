@@ -43,6 +43,7 @@ export class CoopClient{
    this.motionFrames=this.motionFrames.filter(a=>a.frame[0]>ack);
    if(next.self?.failed){this.motionFrames=[];this.motionSeq=ack;this.motionAckPose=null;}
    if(next.motionMode&&this.motionAckPose)next.netMotionPose=this.motionAckPose;
+   next.netMotionAdvanced=prev?.motionEpoch!==next.motionEpoch||ack>(prev?.motionAck??-1);
   }
   this.snapshot=next;this.room=next.room;
   if(prev?.room===next.room&&Number.isFinite(next.netReceived)&&Number.isFinite(prev.netReceived))this.snapshotGap=Math.max(0,next.netReceived-prev.netReceived);
@@ -166,6 +167,9 @@ export function applyCoopSnapshot(s,snap,first=false){
  if(hard){
   for(const k of ['x','y','z','vx','vy','vz','grounded','bodyHeight','steps','vault','onRail'])s[k]=v[k]??(k==='vault'?null:s[k]);
   s.netHistory=[];s.netAppliedX=s.netAppliedZ=0;s.netCorrection=[0,0];s.netMismatchAt=null;s.netDivergenceSince=null;s.netBlockedSince=null;s.netFloorSince=null;s.netHardCorrections=(s.netHardCorrections??0)+(first||revived||v.failed||hidden!==oldHidden?0:1);
+ }else if(snap.motionMode&&snap.netMotionAdvanced===false){
+  // Repeated ACKs carry no new movement evidence. Do not restart an old correction.
+  if(!reliable){s.netCorrection=[0,0];s.netCorrectionAt=null;}
  }else if(!s.vault&&!v.vault&&!!s.grounded===!!v.grounded&&!hidden&&(snap.motionMode?!!history:(history||sampleAge<260))&&sampleAge<350&&finite(snap.netRtt)<650&&finite(snap.simLagMs)<150){
   const dead=.07+Math.min(.24,finite(snap.netRtt)*.00035+finite(snap.simLagMs)*.0005),amount=Math.max(0,err-dead),weight=err>0?Math.min(s.grounded?3.2:1.1,amount)/err:0;
   s.netCorrection=[dx*weight,dz*weight];s.netCorrectionAt=now;

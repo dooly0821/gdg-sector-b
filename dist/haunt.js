@@ -6,6 +6,7 @@ import {updateClimber} from './climber.js';
 import {HUNT_PROFILE,clearObservation,observePlayer,pursueVisible,lostTrail,searchBearing,searchExpired,alreadyChecked,sweepVisited,rememberSweep,hidingScore} from './haunt-tactics.js';
 import {DRESSING_HIDE} from './dressing.js';
 import {parcelBlocks} from './mission.js';
+import {docksFor} from './dispatch-bays.js';
 import {closedLocker,lockerDoorBlocks,lockerEntry} from './lockers.js';
 import {HIDING_POINTS,REFUGES} from './annex.js';
 import {worldBounds} from './movement.js';
@@ -107,6 +108,7 @@ function spawnCue(s,a,initial=false){
 }
 export function teamDifficulty(count=1,selected='normal',startCount=count){
  const n=clamp(Math.trunc(count)||1,1,4),extra=n-1,level=effectiveDifficulty(selected,startCount),p=DIFFICULTIES[level];
+ if(level==='easy')return {level,count:n,maxActive:n===1?1:2,interval:25,range:.73, speed:.80+.01*extra,hearing:.66,memory:1.8,memoryBonus:-2,escape:21,budget:24+8*extra};
  return {level,count:n,maxActive:Math.min(level==='hell'?3:4,n+1),interval:Math.max(5,Math.max(8,12-2*extra)*p.interval),range:(1+.075*extra)*p.range,speed:(1+.035*extra)*p.speed,hearing:(1+.10*extra)*p.hearing,memory:Math.max(1.5,3.2+.7*extra+p.memory*.35),memoryBonus:p.memory,escape:23+2*extra+p.memory,budget:24+8*extra};
 }
 function chooseTeamTarget(root,actor,nav,assigned,difficulty){
@@ -128,6 +130,7 @@ function chooseTeamTarget(root,actor,nav,assigned,difficulty){
 }
 function updateSpawns(s,blocks,forward,dt,rng){
  const team=s.teamPlayers?.filter(p=>!p.failed),players=team??[s],difficulty=teamDifficulty(players.length,s.difficultyLevel,s.startCount??1);
+ const easy=difficulty.level==='easy';
  const director=s.hauntDirector??={delay:Math.max(5,(SPAWN_BALANCE.firstMin+rng()*4)*DIFFICULTIES[difficulty.level].interval),bag:[]};
  if(!players.length)return;
  for(const actor of s.haunt)actor.age+=dt;
@@ -137,7 +140,7 @@ function updateSpawns(s,blocks,forward,dt,rng){
  }
  s.haunt=s.haunt.filter(actor=>(actor.fade??1)>0);
  const event=s.horrorEvent;
- if(event&&(event.time!==director.lastEvent?.time||event.type!==director.lastEvent?.type)){director.lastEvent=event;if(director.lastSpawn!=null&&rng()<(event.type==='delivery'?.85:event.type==='pickup'?.72:.42))director.delay=Math.min(director.delay,3+rng()*2);}
+ if(event&&(event.time!==director.lastEvent?.time||event.type!==director.lastEvent?.type)){director.lastEvent=event;if(!easy&&director.lastSpawn!=null&&rng()<(event.type==='delivery'?.85:event.type==='pickup'?.72:.42))director.delay=Math.min(director.delay,3+rng()*2);}
  director.delay-=dt;
  if(director.delay>0||s.haunt.length>=difficulty.maxActive)return;
  if(director.lastSpawn!=null&&(s.elapsed??0)-director.lastSpawn<difficulty.interval)return;
@@ -151,8 +154,9 @@ function updateSpawns(s,blocks,forward,dt,rng){
  const zone=(x,z)=>z>=78?(x<-15?6:7):z>=54?(x<-15?4:5):z>=22?(x<-15?3:2):x<-15?1:0;
  const currentZone=zone(anchor.x,anchor.z);
  const routes=routesFor(s),candidates=routes.flatMap((path,route)=>path.map(([x,z],index)=>({path,route,index,x,z})));
- const spawn=randomOrder(candidates,rng).sort((a,b)=>Number(zone(b.x,b.z)===currentZone)-Number(zone(a.x,a.z)===currentZone)).find(candidate=>{
+ const spawn=randomOrder(easy?candidates.filter(c=>c.index===0||c.index===c.path.length-1):candidates,rng).sort((a,b)=>Number(zone(b.x,b.z)===currentZone)-Number(zone(a.x,a.z)===currentZone)).find(candidate=>{
   const {x,z,route}=candidate,dist=Math.hypot(x-anchor.x,z-anchor.z);
+  if(easy&&docksFor(s).some(([dx,,dz])=>Math.hypot(x-dx,z-dz)<8))return false;
   if(!inMap(x,z,s)||dist<SPAWN_BALANCE.minDistance||dist>SPAWN_BALANCE.maxDistance||!clear(blocks,x,z,.63,type.float,bodyHeights[kind]))return false;
   if(s.haunt.some(a=>a.route===route||Math.hypot(a.x-x,a.z-z)<5))return false;
   return players.every(p=>{const d=Math.hypot(x-p.x,z-p.z);if(d<SPAWN_BALANCE.minDistance)return false;if(d>35)return true;const local=queryBlocks(s.navIndex,Math.min(x,p.x)-1,Math.min(z,p.z)-1,Math.max(x,p.x)+1,Math.max(z,p.z)+1);return hiddenSpawn(p,x,z,kind,local);});
@@ -162,10 +166,10 @@ function updateSpawns(s,blocks,forward,dt,rng){
  const {path,route,index,x,z}=spawn,direction=rng()<.5?-1:1,pathIndex=(index+direction+path.length)%path.length;
  const yaw=Math.atan2(path[pathIndex][0]-x,path[pathIndex][1]-z);
  s.haunt.push({kind,route,path,direction,pathIndex,x,z,yaw,phase:rng()*Math.PI*2,
-  state:'patrol',timer:0,speed:0,age:0,life:40+rng()*18,aggression:0,spawnGrace:SPAWN_BALANCE.grace});
+  state:'patrol',timer:0,speed:0,age:0,life:40+rng()*18,aggression:0,spawnGrace:easy?4:SPAWN_BALANCE.grace});
  director.lastSpawn=s.elapsed??0;
  // A confined ceiling route in the deep lab. No arbitrary wall penetration.
- if(!team&&kind===3&&x>=13&&z>=56&&z<=75&&rng()<.72){
+ if(!easy&&!team&&kind===3&&x>=13&&z>=56&&z<=75&&rng()<.72){
   const a=s.haunt.at(-1);
   if(Math.hypot(s.x-13.85,s.z-z)>=SPAWN_BALANCE.minDistance&&Math.hypot(s.x-13.85,s.z-z)<=SPAWN_BALANCE.maxDistance&&clear(blocks,13.85,z,.75,0,10.7)&&hiddenSpawn(s,13.85,z,kind,queryBlocks(s.navIndex,Math.min(13.85,s.x)-1,Math.min(z,s.z)-1,Math.max(13.85,s.x)+1,Math.max(z,s.z)+1),10.55)){
    a.x=13.85;a.state='ceilingStalk';a.surfaceY=10.55;a.surfaceRoll=Math.PI;a.surfaceDir=direction;a.timer=6.5;

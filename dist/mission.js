@@ -199,12 +199,12 @@ function pickupContact(s,target,blocks,locked=false,cargoOccluders=null){
  if(!target||s.failed||s.carried>=0||s.states[target.index]!=='AVAILABLE')return null;
  const eye=useEye(s),f=forward(s),[x,y,z]=target.pos,[w,h,d]=parcelHalf;
  const moving=Math.hypot(s.vx??0,s.vz??0)>3||!s.grounded||!!s.vault;
- const box=cargoBox(target.pos),limit=locked?2.65:moving?2.42:2.05;
+ const box=cargoBox(target.pos),limit=locked?2.95:moving?2.70:2.35;
  const nearest=[Math.max(x-w,Math.min(x+w,eye[0])),Math.max(y,Math.min(y+h,eye[1])),Math.max(z-d,Math.min(z+d,eye[2]))];
  if(Math.hypot(...vsub(nearest,eye))>limit)return null;
- const nearby=blocks.filter(b=>b[2]>=eye[0]-2.8&&b[0]<=eye[0]+2.8&&b[3]>=eye[2]-2.8&&b[1]<=eye[2]+2.8);
+ const nearby=blocks.filter(b=>b[2]>=eye[0]-3.2&&b[0]<=eye[0]+3.2&&b[3]>=eye[2]-3.2&&b[1]<=eye[2]+3.2);
  const own=cargoBox(target.pos);
- const others=(cargoOccluders??parcelPositions(s,target.index).map(cargoBox)).filter(b=>(!cargoOccluders||!b.every((v,i)=>v===own[i]))&&b[2]>=eye[0]-2.8&&b[0]<=eye[0]+2.8&&b[3]>=eye[2]-2.8&&b[1]<=eye[2]+2.8);
+ const others=(cargoOccluders??parcelPositions(s,target.index).map(cargoBox)).filter(b=>(!cargoOccluders||!b.every((v,i)=>v===own[i]))&&b[2]>=eye[0]-3.2&&b[0]<=eye[0]+3.2&&b[3]>=eye[2]-3.2&&b[1]<=eye[2]+3.2);
  const end=eye.map((v,i)=>v+f[i]*limit),t=traceBox(eye,end,box);
  const direct=t<=1?eye.map((v,i)=>v+(end[i]-v)*t):null;
  // Real visible surfaces: center, front/back, edges and upper/lower faces.
@@ -213,7 +213,7 @@ function pickupContact(s,target,blocks,locked=false,cargoOccluders=null){
  let best=null;
  for(const p of points){
   const v=vsub(p,eye),dist=Math.hypot(...v),alignment=dot(unit(v),f);
-  if(dist>limit||(!locked&&alignment<(moving?.48:.64)))continue;
+  if(dist>limit||(!locked&&alignment<(moving?.40:.54)))continue;
   if(!lineClear(s,target,eye,p,nearby,others))continue;
   const score=dist*.13+(1-alignment)*5-(p===direct?2:0);
   if(!best||score<best.score)best={point:p,score};
