@@ -1,3 +1,4 @@
+import {connectRoutes,routeDecks,onDeck,deckPieces,deckEdges} from './connected-upper.js';
 import {expandedLayout,EXTENSION_STAIRS} from './map-layout.js';
 import {UPPER_PLAN_NORMAL,UPPER_PLAN_HARD} from './upper-plan.js';
 import {RUN_LANES} from './layout.js';
@@ -13,8 +14,8 @@ const pad=(b,p)=>[b[0]-p,b[1]-p,b[2]+p,b[3]+p,b[4],b[5]];
 const inside=(b,a)=>b[0]>=a[1]&&b[1]>=a[2]&&b[2]<=a[3]&&b[3]<=a[4];
 const near=(a,b)=>Math.hypot(a[0]-b[0],a[1]-b[1]);
 export function upperRoutes(blocks){return blocks.filter(b=>b[6]==='upper-deck'&&b[9]).map(b=>b[9]);}
-export function upperAt(routes,s){return routes.find(r=>s.y>=r.top-.35&&s.y<=r.top+.35&&s.x>=r.deck[0]+.12&&s.x<=r.deck[2]-.12&&s.z>=r.deck[1]+.12&&s.z<=r.deck[3]-.12)??null;}
-export function buildUpperNetwork(w,level,cargo,survey=false){
+export function upperAt(routes,s){return routes.find(r=>s.y>=r.top-.35&&s.y<=r.top+.35&&onDeck(r,s.x,s.z,r.decks?0:.12))??null;}
+export function buildUpperNetwork(w,level,cargo,survey=false,connected=false){
  const original=w.blocks.slice(),wide=expandedLayout(level);
  const protectedSpace=[...(wide?EXTENSION_STAIRS.map(([x,z])=>[x-1.65,z-3.9,x+1.65,z+3.1,0,3.45]):[]),...cargo.map(([x,y,z])=>[x-.67,z-.67,x+.67,z+.67,Math.max(0,y-.1),y+1.55]),...lockersFor(level).map(({x,z})=>[x-.95,z-2.0,x+.95,z+.6,0,2.2]),...docksFor(level).map(([x,y,z])=>[x-2,z-2,x+2,z+2,0,2.5]),[-1,12,4,17,0,2.3],[11,-20,14.9,15.2,0,4.8],[-19,62.8,-11,69.2,0,2.1],[-13,68.5,-9,73,0,2.1]];
  const lanes=RUN_LANES.map(({a,b})=>[...range(a,b,.75),0,2.1]);
@@ -23,9 +24,10 @@ export function buildUpperNetwork(w,level,cargo,survey=false){
  function rail(p,q,y){const b=rect(p,q,.08,y,y+1.02);w.block(...b,'rail');for(const h of [.52,1.02])w.beam([p[0],y+h,p[1]],[q[0],y+h,q[1]],.055,.055,trim);const n=Math.max(1,Math.ceil(near(p,q)/2));for(let i=0;i<=n;i++){const t=i/n;w.box(p[0]+(q[0]-p[0])*t,y+.51,p[1]+(q[1]-p[1])*t,.065,1.02,.065,steel);}}
  function buildRoute(r,extraOpenings=[]){
   const {deck,stairs,axis,top:H}=r,base=r.base??0;box([...deck,H-.20,H],deckMat,'upper-deck',null,r);
+  if(r.decks)for(const b of deckPieces(r.decks,deck))box([...b,H-.20,H],deckMat,'upper-link');
   const xy=(u,v)=>axis===0?[u,v]:[v,u],u0=deck[axis===0?0:1],u1=deck[axis===0?2:3],v0=deck[axis===0?1:0],v1=deck[axis===0?3:2];
   // Open exactly the rail section where a stair touches the platform.
-  for(const [p,q] of [[[deck[0],deck[1]],[deck[2],deck[1]]],[[deck[0],deck[3]],[deck[2],deck[3]]],[[deck[0],deck[1]],[deck[0],deck[3]]],[[deck[2],deck[1]],[deck[2],deck[3]]]]){
+  for(const [p,q] of (r.decks?deckEdges(r.decks):[[[deck[0],deck[1]],[deck[2],deck[1]]],[[deck[0],deck[3]],[deck[2],deck[3]]],[[deck[0],deck[1]],[deck[0],deck[3]]],[[deck[2],deck[1]],[deck[2],deck[3]]]])){
    const k=p[0]===q[0]?1:0,j=1-k,point=v=>p.map((a,i)=>i===k?v:a);let start=p[k];
    const holes=[...stairs.map(s=>s.top),...extraOpenings].filter(s=>Math.abs(s[j]-p[j])<.01&&s[k]>=p[k]&&s[k]<=q[k]).map(s=>s[k]).sort((a,b)=>a-b);
    for(const h of holes){if(h-SW/2>start+.02)rail(point(start),point(h-SW/2),H);start=Math.max(start,h+SW/2);}
@@ -67,7 +69,7 @@ export function buildUpperNetwork(w,level,cargo,survey=false){
  // Layout revision 2 is immutable for rooms already in progress. Use the exact
  // collision-surveyed plans on both client and server; do not repeat the
  // expensive placement search in a cold serverless request.
- if(!survey){const routes=structuredClone(wide?UPPER_PLAN_HARD:UPPER_PLAN_NORMAL);for(const r of routes){const child=routes.find(t=>t.parent===r.id);buildRoute(r,child?.stairs.map(s=>s.bottom)??[]);}return;}
+ if(!survey){const routes=structuredClone(wide?UPPER_PLAN_HARD:UPPER_PLAN_NORMAL);if(connected)connectRoutes(routes);for(const r of routes){const child=routes.find(t=>t.parent===r.id);buildRoute(r,child?.stairs.map(s=>s.bottom)??[]);}return;}
  for(const area of areas.slice(0,wide?8:6)){
   const local=[...original,...protectedSpace,...w.blocks.filter(b=>b[6]==='upper-deck'||b[8]?.id?.startsWith('upper:'))].filter(b=>b[0]<area[3]+1&&b[2]>area[1]-1&&b[1]<area[4]+1&&b[3]>area[2]-1);
   const clear=b=>!local.some(o=>intersect(b,o));
