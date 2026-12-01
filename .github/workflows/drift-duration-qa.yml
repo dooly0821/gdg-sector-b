@@ -1,0 +1,36 @@
+name: Long-session drift duration and reverse correction
+on:
+  push:
+    branches: [qa-drift-duration-20261201]
+permissions:
+  contents: read
+jobs:
+  drift:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {players: 2, level: easy, seed: 721}
+          - {players: 2, level: normal, seed: 413}
+          - {players: 2, level: hard, seed: 413}
+          - {players: 2, level: hell, seed: 413}
+          - {players: 3, level: easy, seed: 413}
+          - {players: 3, level: normal, seed: 413}
+          - {players: 3, level: hard, seed: 413}
+          - {players: 3, level: hell, seed: 413}
+          - {players: 4, level: easy, seed: 413}
+          - {players: 4, level: normal, seed: 413}
+          - {players: 4, level: hard, seed: 413}
+          - {players: 4, level: hell, seed: 413}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node scripts/check-drift-duration.mjs
+        env:
+          QA_PLAYERS: ${{ matrix.players }}
+          QA_LEVEL: ${{ matrix.level }}
+          QA_SEED: ${{ matrix.seed }}
