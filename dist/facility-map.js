@@ -28,7 +28,7 @@ export function mapBase(blocks){
  }
  let d='';for(let z=0;z<H;z++){for(let x=0;x<W;){if(!grid[z*W+x]){x++;continue;}const a=x;while(x<W&&grid[z*W+x])x++;d+='M'+n(8+a*2.5)+' '+n(8+z*2.5)+'h'+n((x-a)*2.5)+'v2.5h-'+n((x-a)*2.5)+'z';}}
  out+='<path d="'+d+'" fill="#746a59"/>';
- for(const r of upperRoutes(blocks)){const [x,z,x2,z2]=r.deck;out+='<g><rect x="'+X(x)+'" y="'+Y(z)+'" width="'+((x2-x)*5)+'" height="'+((z2-z)*5)+'" fill="#5c8eac" fill-opacity=".34" stroke="#a1cfdf" stroke-dasharray="2 2"/><title>2층 '+r.zone+'</title></g>';for(const s of r.stairs)out+='<path d="M'+X(s.bottom[0])+' '+Y(s.bottom[1])+'L'+X(s.top[0])+' '+Y(s.top[1])+'" stroke="#a1cfdf" stroke-width="2" stroke-dasharray="2 1"/>';}
+ for(const r of upperRoutes(blocks)){for(const [x,z,x2,z2] of r.decks??[r.deck])out+='<g><rect x="'+X(x)+'" y="'+Y(z)+'" width="'+((x2-x)*5)+'" height="'+((z2-z)*5)+'" fill="#5c8eac" fill-opacity=".34" stroke="#a1cfdf" stroke-dasharray="2 2"/><title>2층 '+r.zone+'</title></g>';for(const s of r.stairs)out+='<path d="M'+X(s.bottom[0])+' '+Y(s.bottom[1])+'L'+X(s.top[0])+' '+Y(s.top[1])+'" stroke="#a1cfdf" stroke-width="2" stroke-dasharray="2 1"/>';}
  for(const {a,b} of RUN_LANES)out+='<path d="M'+X(a[0])+' '+Y(a[1])+'L'+X(b[0])+' '+Y(b[1])+'" stroke="#d6ae54" stroke-width="1" stroke-dasharray="3 4" opacity=".52" fill="none"/>';
  for(const [x,z] of [...HIDING_POINTS,...DRESSING_HIDE,...(expanded?EXTENSION_HIDE:[])])out+='<rect x="'+n(X(x)-1.8)+'" y="'+n(Y(z)-1.8)+'" width="3.6" height="3.6" rx=".6" fill="#9bb3c4"/>';
  for(const [x,y,z] of REFUGES)out+='<path d="M'+X(x)+' '+(Y(z)-3)+'l3 6h-6z" fill="#94b7af"/>';
