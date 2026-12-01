@@ -144,7 +144,10 @@ function applyMotionBatch(room,p,motion,commands,now,initialGap=0){
   if(frame.seq<=(p.motionAck??0))continue;
   if(frame.seq!==(p.motionAck??0)+1||p.motionCredit<1-1e-6)break;
   const s=attach(room,p);s.yaw=frame.yaw;s.pitch=frame.pitch;if(frame.slide)s.slideRequested=true;
-  simulateWorker(room,p,blocks,1/MOTION_HZ,frame.keys,frame.jump,active);detach(p);
+  const qa=typeof room.qaMotionTrace==='function',before=qa?copyMotionState({},s):null,worldBefore=qa?{states:s.states.slice(),parked:JSON.stringify(s.parked),deliveryOrder:s.deliveryOrder.slice(),deliveryBays:JSON.stringify(s.deliveryBays),lockerRevision:s.lockerRevision,carried:s.carried}:null;
+  simulateWorker(room,p,blocks,1/MOTION_HZ,frame.keys,frame.jump,active);
+  if(qa)room.qaMotionTrace(p,frame,before,copyMotionState({},s),worldBefore);
+  detach(p);
   p.motionAck=frame.seq;p.motionCredit=Math.max(0,p.motionCredit-1);flush();
  }
  p.motionOutstanding=Math.max(0,latest-(p.motionAck??0));if(p.motionAck>oldAck)p.lastMotionAt=now;
