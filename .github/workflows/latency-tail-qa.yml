@@ -1,0 +1,21 @@
+name: Latency tail isolated regression
+on:
+  push:
+    branches: [qa-latency-tail-20261201]
+permissions:
+  contents: read
+jobs:
+  regression:
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: git show 473ed1df390560185227414a359893e48fb1d05c:server/room-sync.js > server/room-sync-baseline.mjs
+      - run: node scripts/check-latency-tail.mjs
+      - run: node scripts/check-haunt-release.mjs
+      - run: node scripts/check-connected-upper.mjs

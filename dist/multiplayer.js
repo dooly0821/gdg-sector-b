@@ -63,6 +63,10 @@ export class CoopClient{
   this.busy=true;try{const data=await this.request(op,extra);if(this.running)this.accept(data);}catch(e){if(retryableAction(e))this.pendingAction={op,extra};else this.onError?.(e);}finally{this.busy=false;}
  }
  inputChanged(){if(!this.running||this.snapshot?.phase!=='playing')return;this.dirty=true;if(!this.busy&&this.runPoll){clearTimeout(this.timer);this.timer=setTimeout(this.runPoll,Math.max(0,30-(performance.now()-(this.lastRequestAt??0)),this.retryNotBefore-performance.now()));}}
+ // Look-only changes are already captured by motion frames at the physics rate.
+ // Do not restart the network timer for every mouse movement; commands and
+ // movement-key edges retain the immediate inputChanged path.
+ lookChanged(){if(!this.usesMotion())this.inputChanged();}
  usesMotion(){return this.enableMotion&&this.snapshot?.motionProtocol===MOTION_VERSION;}
  canRecordMotion(){return !this.usesMotion()||this.motionFrames.length<MAX_PENDING_MOTION;}
  recordMotion(s,keys,jump,slide,now){if(!this.usesMotion()||!this.canRecordMotion())return;this.motionFrames.push({frame:packMotion(++this.motionSeq,keys,s.yaw,s.pitch,jump,slide),pose:motionPose(s,now)});}
