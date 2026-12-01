@@ -96,13 +96,18 @@ export function surface(x,z,y){
  return 0;
 }
 const parcelBlockCache=new WeakMap();
+const EMPTY_CARGO_ORDER=Object.freeze([]),EMPTY_CARGO_MAP=Object.freeze({});
+const sameList=(a,b)=>a.length===b.length&&a.every((v,i)=>v===b[i]);
+function sameCargoMap(snapshot,map,coordinates=false){
+ let n=0;for(const k in map){if(!Object.hasOwn(map,k))continue;n++;const v=snapshot[k],p=map[k];if(coordinates?(!v||!sameList(v,p)):v!==p)return false;}
+ return n===Object.keys(snapshot).length;
+}
 export function parcelBlocks(s){
- const [w,h,d]=parcelHalf,states=s.states;
- const signature=states.join(',')+'|'+(s.deliveryOrder??[]).join(',')+'|'+Object.entries(s.parked??{}).map(([i,p])=>i+':'+p.join(',')).join(';');
+ const [w,h,d]=parcelHalf,states=s.states,order=s.deliveryOrder??EMPTY_CARGO_ORDER,parked=s.parked??EMPTY_CARGO_MAP,bays=s.deliveryBays??EMPTY_CARGO_MAP,wide=expandedLayout(s);
  const old=parcelBlockCache.get(states);
- if(old?.signature===signature&&old.cargo===s.cargo)return old.blocks;
+ if(old&&old.cargo===s.cargo&&old.wide===wide&&sameList(old.states,states)&&sameList(old.order,order)&&sameCargoMap(old.parked,parked,true)&&sameCargoMap(old.bays,bays))return old.blocks;
  const blocks=parcelPositions(s).map(([x,y,z])=>[x-w,z-d,x+w,z+d,y,y+h,'climb']);
- parcelBlockCache.set(states,{signature,cargo:s.cargo,blocks});return blocks;
+ parcelBlockCache.set(states,{cargo:s.cargo,wide,states:states.slice(),order:order.slice(),parked:Object.fromEntries(Object.entries(parked).map(([i,p])=>[i,p.slice()])),bays:{...bays},blocks});return blocks;
 }
 export function step(s,keys,blocks,dt,jump=false){
  const dynamic=sceneBlocks.has(blocks)?parcelBlocks(s).filter(b=>b[0]<s.x+3&&b[2]>s.x-3&&b[1]<s.z+3&&b[3]>s.z-3):[];
