@@ -12,7 +12,7 @@ let seed=Number(process.env.QA_SEED??413);Math.random=()=>((seed=Math.imul(seed,
 const count=+process.env.QA_PLAYERS,level=process.env.QA_LEVEL,dt=1/60,[w]=createScene(level,4),nav=indexBlocks(w.blocks.concat(worldBounds)),distance=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z);
 let now=1e5,rounds=0,steps=0,maxShift=0,maxCorrection=0,correctionSum=0,cameraChanges=0,freezeFrames=0,requests=0,captures=0,revives=0,pickups=0,deliveries=0,signals=0,anomalies=0,spawns=0,pursuit=0,maxPending=0,maxBytes=0,staleCaptures=0,maxAckResidual=0,maxAckVertical=0,recoveryFrames=0;
 const divergenceTrace=[],firstDivergence=new Set(),kinds=new Set(),drift=Array.from({length:count},()=>({burst:0,peakBurst:0,burstDistance:0,peakBurstDistance:0,ring:new Float64Array(60),sum:0,peak1s:0,peakReverse1s:0,reverseRing:new Float64Array(60),reverseSum:0,early:0,late:0,total:0}));
-function setup(){const {room,player}=createRoom('MIX'+count,now,'QA0',4),players=[player];for(let i=1;i<count;i++){const j=operateRoom(room,{op:'join',nickname:'QA'+i,layoutRevision:4},now);players.push(Object.values(room.players).find(p=>p.token===j.token));}operateRoom(room,{op:'start',token:player.token,level},now);for(const p of players)operateRoom(room,{op:'ready',token:p.token},now);const bots=players.map(p=>{const s={...p.state},c=new CoopClient();c.enableMotion=true;const snap=snapshot(room,p);c.accept({snapshot:snap});applyCoopSnapshot(s,snap,true);return {p,s,c,keys:new Set(),pending:null,next:now,lastEvent:0,hold:0};});return {room,bots,lastEvent:0,seen:new Set()};}
+function setup(){const {room,player}=createRoom('MIX'+count,now,'QA0',4),players=[player];for(let i=1;i<count;i++){const j=operateRoom(room,{op:'join',nickname:'QA'+i,layoutRevision:4},now);players.push(Object.values(room.players).find(p=>p.token===j.token));}operateRoom(room,{op:'start',token:player.token,level},now);for(const p of players)operateRoom(room,{op:'ready',token:p.token},now);const bots=players.map(p=>{const s={...p.state},c=new CoopClient();c.enableMotion=true;const snap=JSON.parse(JSON.stringify(snapshot(room,p)));c.accept({snapshot:snap});applyCoopSnapshot(s,snap,true);return {p,s,c,keys:new Set(),pending:null,next:now,lastEvent:0,hold:0};});return {room,bots,lastEvent:0,seen:new Set()};}
 let ctx=setup();rounds++;
 const started=performance.now();
 for(let f=1;f<=43200;f++){
@@ -20,7 +20,7 @@ for(let f=1;f<=43200;f++){
  if(room.phase!=='playing'){for(const d of drift){d.burst=0;d.burstDistance=0;d.ring.fill(0);d.reverseRing.fill(0);d.sum=0;d.reverseSum=0;}ctx=setup();rounds++;continue;}
  for(const [i,b] of bots.entries()){
   const {s,c,p}=b;
-  if(b.pending&&!b.pending.reply&&now>=b.pending.at){b.pending.reply=operateRoom(room,b.pending.body,now);requests++;}
+  if(b.pending&&!b.pending.reply&&now>=b.pending.at){b.pending.reply=JSON.parse(JSON.stringify(operateRoom(room,JSON.parse(JSON.stringify(b.pending.body)),now)));requests++;}
   if(b.pending?.reply&&now>=b.pending.returnAt){
    const reply=b.pending.reply,snap=reply.snapshot,prevFail=!!s.failed,prevHidden=!!s.coopHidden,look=[s.yaw,s.pitch],pos=[s.x,s.y,s.z];snap.netReceived=now;snap.netSample=now-b.pending.rtt/2;snap.netRtt=b.pending.rtt;
    const ackFrame=c.motionFrames.find(v=>v.frame[0]===snap.motionAck),previousAck=c.snapshot?.motionAck??0;
