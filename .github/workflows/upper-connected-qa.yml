@@ -1,15 +1,20 @@
-name: Survey connected upper floors
+name: Connected upper floor regression
 on:
   push:
     branches: [qa-connected-upper-20261201]
 permissions:
   contents: read
 jobs:
-  survey:
+  verify:
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - run: node scripts/survey-connected-upper.mjs
+      - run: node --check dist/upper-chase.js && node --check dist/upper-routes.js && node --check dist/facility-map.js && node --check dist/app.js
+      - run: node scripts/check-connected-upper.mjs
+      - run: node scripts/check-upper-network.mjs
+      - run: node scripts/check-layout-revision.mjs
+      - run: node scripts/check-haunt-release.mjs
