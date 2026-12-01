@@ -1,0 +1,61 @@
+import assert from 'node:assert/strict';
+import {chromium} from 'playwright';
+import {spawn} from 'node:child_process';
+const level=process.env.QA_LEVEL??'normal',count=Number(process.env.QA_PLAYERS||1),base='http://127.0.0.1:8099';
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+const server=spawn(process.execPath,['server/index.mjs'],{env:{...process.env,PORT:'8099',UPSTASH_REDIS_REST_URL:'',UPSTASH_REDIS_REST_TOKEN:'',KV_REST_API_URL:'',KV_REST_API_TOKEN:''},stdio:'inherit'});
+let browser;const pages=[],errors=[],statuses={},latencies=[];
+try{
+ for(let i=0;i<80;i++){try{if((await fetch(base)).ok)break;}catch{}await sleep(100);}
+ browser=await chromium.launch({headless:true,args:['--no-sandbox','--enable-webgl','--use-angle=swiftshader','--enable-unsafe-swiftshader','--disable-background-timer-throttling','--disable-renderer-backgrounding','--disable-backgrounding-occluded-windows']});
+ for(let i=0;i<count;i++){
+  const context=await browser.newContext({viewport:{width:640,height:480}});
+  const page=await context.newPage();pages.push(page);page.on('pageerror',e=>errors.push(e.message));
+  await page.addInitScript(level=>localStorage.setItem('gdg.settings',JSON.stringify({quality:'PERFORMANCE',scale:.55,audio:false,difficulty:level})),level);
+  await page.route('**/app.js*',async route=>{const res=await route.fetch();await route.fulfill({response:res,body:(await res.text()).replace('const perfRender=performance.now()-perfRenderStart;', 'const perfRender=performance.now()-perfRenderStart;window.__frames?.push([rawDt*1000,perfPhysics,perfRender,s.adaptiveScale??1,renderer.worldDrawStats?.instances??0,performance.memory?.usedJSHeapSize??0]);')+'\n;window.__frames=[];window.qa={state:()=>({layout:session?.layoutRevision??2,worldUpper:worlds?.[0]?.blocks?.some(b=>b[6]==="upper-deck"&&b[9]?.parent),mode,phase:coop?.snapshot?.phase,players:coop?.snapshot?.players?.length,x:session?.x,y:session?.y,z:session?.z,yaw:session?.yaw,pitch:session?.pitch,failed:session?.failed,flashlight:session?.flashlight,steps:session?.steps,hard:session?.netHardCorrections??0,frame:session?.frameDiagnostics,grounded:session?.grounded,slide:session?.slideTime,carried:session?.carried,recovery:!!session?.netRecoveryNeeded,pending:coop?.motionFrames?.length,connection:coop?.connectionState,gl:!!renderer?.gl,gap:coop?.snapshotGap,rtt:coop?.rtt}),measure:()=>({frames:window.__frames.splice(0),heap:performance.memory?.usedJSHeapSize??null,glError:renderer?.gl?.getError(),lost:renderer?.gl?.isContextLost(),difficulty:session?.difficultyLevel,ghosts:session?.haunt?.length??0}),controls:(i)=>{if(mode!=='game'||session?.failed)return;keys.clear();keys.add('KeyW');keys.add('ShiftLeft');session.yaw=Math.atan2(Math.sin(session.yaw+.65),Math.cos(session.yaw+.65));if(i%4===0)jump=true;if(i%7===0)session.slideRequested=true;coop?.inputChanged();},leave:()=>coop?.leave()};'});});
+  // Inject one retryable collision per client after play begins and realistic bounded jitter.
+  let active=false,seq=0;
+  await page.route('**/api/room',async route=>{
+   const req=route.request(),body=req.postDataJSON();const start=performance.now();
+   if(body.op==='sync'&&active){seq++;if(seq===6){statuses[423]=(statuses[423]??0)+1;await route.fulfill({status:423,contentType:'application/json',body:JSON.stringify({error:'QA contention'})});return;}if(seq===10)await sleep(650);else await sleep([25,50,85,125][seq%4]);}
+   const res=await route.fetch();const status=res.status();statuses[status]=(statuses[status]??0)+1;
+   if(body.op==='sync'&&status===200){const data=await res.json();active=data.snapshot?.phase==='playing';if(active)latencies.push(performance.now()-start);}
+   await route.fulfill({response:res});
+  });
+  await page.goto(base);await page.waitForFunction(()=>!!window.qa);
+ }
+ if(count===1){await pages[0].click('#start');await pages[0].locator('[data-action="solo-confirm"]').click();}
+ else{
+  // Local public-slot UI only; isolated process and no production credentials.
+  for(const [i,page] of pages.entries()){
+   await page.locator('[data-pane="coop"]').first().click();await page.locator('#coop-nickname').fill('QAWorker'+i);
+   await page.locator('#server-join').click();await page.waitForFunction(()=>window.qa.state().players>=1);
+  }
+  await pages[0].waitForFunction(n=>window.qa.state().players===n,count);
+  await pages[0].locator('[data-action="coop-difficulty-'+level+'"]').click();await sleep(600);await pages[0].locator('[data-action="coop-start"]').click();
+ }
+ await Promise.all(pages.map(p=>p.waitForFunction(()=>window.qa.state().mode==='game'&&(!window.qa.state().phase||window.qa.state().phase==='playing')&&!!window.qa.state().frame,{},{timeout:150000})));
+ const before=await Promise.all(pages.map(p=>p.evaluate(()=>qa.state())));
+ await Promise.all(pages.map(p=>p.evaluate(()=>qa.measure())));
+ const started=performance.now(),frames=pages.map(()=>[]),heaps=pages.map(()=>[]),glErrors=[],lost=[],observations=[];
+ let iteration=0;
+ while(performance.now()-started<45000){
+  await Promise.all(pages.map(p=>p.evaluate(i=>qa.controls(i),iteration++)));
+  await sleep(700);
+  const result=await Promise.all(pages.map(p=>p.evaluate(()=>({m:qa.measure(),s:qa.state()}))));
+  for(const [i,{m,s}] of result.entries()){frames[i].push(...m.frames);heaps[i].push(m.heap);if(m.glError)glErrors.push(m.glError);if(m.lost)lost.push(i);observations.push({i,mode:s.mode,phase:s.phase,failed:s.failed,ghosts:m.ghosts,difficulty:m.difficulty});}
+  if(result.every(x=>x.s.mode!=='game'))break;
+ }
+ const pct=(a,p)=>{a=[...a].sort((a,b)=>a-b);return a[Math.max(0,Math.ceil(p*a.length)-1)]??null;};
+ const out=frames.map((f,i)=>{const d=f.map(x=>x[0]).filter(x=>x>0),last=d.slice(-Math.max(1,Math.floor(d.length/3))),first=d.slice(0,Math.max(1,Math.floor(d.length/3)));return {frames:d.length,fps:d.length*1000/d.reduce((a,b)=>a+b,0),p50:pct(d,.5),p95:pct(d,.95),p99:pct(d,.99),max:Math.max(0,...d),over100:d.filter(x=>x>=100).length,physicsP95:pct(f.map(x=>x[1]),.95),renderCpuP95:pct(f.map(x=>x[2]),.95),scaleMin:Math.min(1,...f.map(x=>x[3])),instancesP95:pct(f.map(x=>x[4]),.95),firstP95:pct(first,.95),lastP95:pct(last,.95),heapStart:heaps[i][0],heapEnd:heaps[i].at(-1),heapMax:Math.max(0,...heaps[i]),ghostsMax:Math.max(0,...observations.filter(x=>x.i===i).map(x=>x.ghosts)),final:observations.filter(x=>x.i===i).at(-1)};});
+ console.log('FRAME_BROWSER '+JSON.stringify({level,count,wallSeconds:(performance.now()-started)/1000,clients:out,errors,glErrors,lost,statuses}));
+ assert(out.every(x=>x.frames>0&&x.final?.difficulty===level),'frame and difficulty evidence required');assert.equal(errors.length,0);assert.equal(glErrors.length,0);assert.equal(lost.length,0);
+}finally{
+ const leaves=await Promise.allSettled(pages.map(p=>p.evaluate(()=>qa.leave())));
+ // Drain pending intercepted network requests before destroying browser contexts.
+ const drains=await Promise.allSettled(pages.map(p=>p.unrouteAll({behavior:'wait'})));
+ console.log('PLAY_CLEANUP '+JSON.stringify({count,leaves:leaves.map(x=>x.status==='fulfilled'?x.value??null:false),drains:drains.map(x=>x.status)}));
+ try{await browser?.close();}finally{server.kill();}
+ if(count>1)assert(leaves.every(x=>x.status==='fulfilled'&&x.value===true),'all isolated clients must leave');
+ assert(drains.every(x=>x.status==='fulfilled'),'intercepted requests must drain');
+}
