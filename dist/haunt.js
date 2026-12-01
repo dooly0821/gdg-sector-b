@@ -283,7 +283,7 @@ export function updateHaunt(root,blocks,rootForward,dt,rng=Math.random){
    confirm(false);actor.warningHold=null;actor.state='recovery';actor.timer=.12;actor.strikePoints=null;
   }
   const climb=investigating||shelfSafe&&!actor.climb?null:updateClimber(actor,s,nav,local,dt,!!hiding);
-  if(climb?.handled){if(actor.state==='disappear'){confirm(false);return;}if(confirm(!!climb.hit&&!hiding&&!safe&&!s.failed)){captured=type.name;captureWorker(s,actor);}return;}
+  if(climb?.handled){if(actor.state==='disappear'){confirm(false);return;}if(confirm(!!climb.hit&&!hiding&&!s.failed)){captured=type.name;captureWorker(s,actor);}return;}
   const pursuit=actor.pursuit??false,torchOn=(s.flashAmount??0)>.25;
   const detectRange=type.range*difficulty.range*1.04*(zonePower(root,s.x,s.z)<.5&&!torchOn?.76:1)*(s.bodyHeight<1.2&&!torchOn?.67:1);
   const near=dist<5.5,range=pursuit?24+(difficulty.count-1)*2:Math.max(5.5,detectRange);
