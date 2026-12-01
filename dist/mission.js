@@ -9,6 +9,7 @@ import {buildDenseDressing} from './density.js';
 import {markRunLanes} from './layout.js';
 import {markSpecialCargo,createShiftEvents,beginSpecial,cargoSignal} from './shift-events.js';
 import {buildDressing} from './dressing.js';
+import {buildLowShelters} from './low-shelters.js';
 import {traceBox} from './contact.js';
 import {buildLockers,lockerDoorBlocks,advanceLockers,closedLocker} from './lockers.js';
 import {PHYSICS,move,worldBounds} from './movement.js';
@@ -58,7 +59,7 @@ export function randomCargo(rng=Math.random,total=MISSION_TOTAL,level='normal'){
 export const shiftParcel=(s,i)=>s?.cargo?.[i]??PARCELS[i];
 const sceneBlocks=new WeakSet();
 export function createScene(level='normal',revision=2,surveyUpper=false){
- const w=new World(),expanded=expandedLayout(level);buildArchitecture(w);buildStorage(w);buildMachinery(w);stageFreight(w);buildAnnex(w,expanded);if(expanded)buildExpansion(w);buildLockers(w,level);
+ const w=new World(),expanded=expandedLayout(level);buildArchitecture(w);buildStorage(w);buildMachinery(w);stageFreight(w);buildAnnex(w,expanded);if(expanded)buildExpansion(w);buildLockers(w,{difficultyLevel:level,layoutRevision:revision});
  const emergency=w.mat('emergency-red-lens','#e52c29','plain',1.65),housing=w.mat('emergency-housing','#33363a','metal');
  for(const [x,z] of [[-7,1],[3,-11],[-20,13],[-32,4],[0,23],[-10,38],[8,47],[-30,23],[-38,40],[-19,37]]){
   w.box(x,4.1,z,.36,.18,.32,housing);w.cyl(x,3.91,z,.14,.22,.14,emergency);w.lights.push([x,3.8,z,1]);
@@ -71,10 +72,10 @@ export function createScene(level='normal',revision=2,surveyUpper=false){
   w.box(x,y-.048,z,1.03,.096,.79,plank);w.box(x,y-.13,z+.33,1.0,.12,.045,edge);
   w.block(x-1.03/2,z-.79/2,x+1.03/2,z+.79/2,base,y,"climb");
  }
- for(const [dockIndex,[x,y,z]] of docksFor(level).entries()){
+ for(const [dockIndex,[x,y,z]] of docksFor({difficultyLevel:level,layoutRevision:revision}).entries()){
  for(let dx of [-1,0,1])w.box(x+dx,.092,z,.13,.184,1.6,plank);
  for(let i=0;i<9;i++)w.box(x+(i-4)*.283,.208,z,.266,.064,1.6,plank);
- w.block(x-1.27,z-.8,x+1.27,z+.8,0,.27);
+ if(revision===4&&dockIndex>=(expanded?5:3))w.block(x-1.27,z-.8,x+1.27,z+.8,0,.27,'dispatch-extra');else w.block(x-1.27,z-.8,x+1.27,z+.8,0,.27);
  for(const dx of [-1.52,1.52])w.box(x+dx,.009,z,.09,.015,1.95,amber);
  for(const dz of [-.98,.98])w.box(x,.009,z+dz,3.12,.015,.09,amber);
  for(const dx of [-1.65,1.65]){w.box(x+dx,.82,z-1,.07,1.64,.07,steel);w.box(x+dx,.08,z-1,.21,.16,.21,black);}
@@ -83,7 +84,8 @@ export function createScene(level='normal',revision=2,surveyUpper=false){
  const parcel=new World(),empty=new World(),carry=new World();buildParcel(parcel,0,0,0,CONFIG.parcelWidth);buildHands(empty,false);buildHands(carry,true);
  const flashlight=new World();buildFlashlight(flashlight);
  buildDressing(w);buildDenseDressing(w);markRunLanes(w);buildFacilityPanels(w,level);
- if(revision===2||revision===3)buildUpperNetwork(w,level,[...cargoPools.flat(),...COOP_POOLS.flat(),...(expanded?EXTENSION_CARGO:[])].map(p=>p.pos),surveyUpper,revision===3);
+ if(revision===4&&!expanded)buildLowShelters(w);
+ if(revision===2||revision===3||revision===4)buildUpperNetwork(w,level,[...cargoPools.flat(),...COOP_POOLS.flat(),...(expanded?EXTENSION_CARGO:[])].map(p=>p.pos),surveyUpper,revision>=3);
  sceneBlocks.add(w.blocks);
  return [w,parcel,empty,carry,flashlight];
 }
@@ -103,19 +105,22 @@ function sameCargoMap(snapshot,map,coordinates=false){
  return n===Object.keys(snapshot).length;
 }
 export function parcelBlocks(s){
- const [w,h,d]=parcelHalf,states=s.states,order=s.deliveryOrder??EMPTY_CARGO_ORDER,parked=s.parked??EMPTY_CARGO_MAP,bays=s.deliveryBays??EMPTY_CARGO_MAP,wide=expandedLayout(s);
+ const [w,h,d]=parcelHalf,states=s.states,order=s.deliveryOrder??EMPTY_CARGO_ORDER,parked=s.parked??EMPTY_CARGO_MAP,bays=s.deliveryBays??EMPTY_CARGO_MAP,wide=expandedLayout(s),revision=s.layoutRevision??1;
  const old=parcelBlockCache.get(states);
- if(old&&old.cargo===s.cargo&&old.wide===wide&&sameList(old.states,states)&&sameList(old.order,order)&&sameCargoMap(old.parked,parked,true)&&sameCargoMap(old.bays,bays))return old.blocks;
+ if(old&&old.cargo===s.cargo&&old.wide===wide&&old.revision===revision&&sameList(old.states,states)&&sameList(old.order,order)&&sameCargoMap(old.parked,parked,true)&&sameCargoMap(old.bays,bays))return old.blocks;
  const blocks=parcelPositions(s).map(([x,y,z])=>[x-w,z-d,x+w,z+d,y,y+h,'climb']);
- parcelBlockCache.set(states,{cargo:s.cargo,wide,states:states.slice(),order:order.slice(),parked:Object.fromEntries(Object.entries(parked).map(([i,p])=>[i,p.slice()])),bays:{...bays},blocks});return blocks;
+ parcelBlockCache.set(states,{cargo:s.cargo,wide,revision,states:states.slice(),order:order.slice(),parked:Object.fromEntries(Object.entries(parked).map(([i,p])=>[i,p.slice()])),bays:{...bays},blocks});return blocks;
 }
-export function step(s,keys,blocks,dt,jump=false){
- const dynamic=sceneBlocks.has(blocks)?parcelBlocks(s).filter(b=>b[0]<s.x+3&&b[2]>s.x-3&&b[1]<s.z+3&&b[3]>s.z-3):[];
+// Dynamic collision context is optional and server-issued for delayed co-op inputs.
+// Static geometry and gameplay interaction authority remain current.
+export function step(s,keys,blocks,dt,jump=false,cargoWorld=null){
+ const collision=cargoWorld??s;if(cargoWorld){collision.x=s.x;collision.y=s.y;collision.z=s.z;}
+ const dynamic=sceneBlocks.has(blocks)?parcelBlocks(collision).filter(b=>b[0]<s.x+3&&b[2]>s.x-3&&b[1]<s.z+3&&b[3]>s.z-3):[];
  if(!s.skipLockerAdvance)advanceLockers(s,dt);
- if(sceneBlocks.has(blocks))dynamic.push(...lockerDoorBlocks(s).filter(b=>b[0]<s.x+3&&b[2]>s.x-3&&b[1]<s.z+3&&b[3]>s.z-3));
- if(closedLocker(s)){s.vx=s.vz=s.vy=0;s.jumpBuffer=0;s.slideTime=0;s.slideExit=0;s.slideRequested=false;s.slideCooldown=Math.max(0,(s.slideCooldown??0)-dt);s.elapsed+=dt;return;}
+ if(sceneBlocks.has(blocks))dynamic.push(...lockerDoorBlocks(collision).filter(b=>b[0]<s.x+3&&b[2]>s.x-3&&b[1]<s.z+3&&b[3]>s.z-3));
+ if(closedLocker(collision)){s.vx=s.vz=s.vy=0;s.jumpBuffer=0;s.slideTime=0;s.slideExit=0;s.slideRequested=false;s.slideCooldown=Math.max(0,(s.slideCooldown??0)-dt);s.elapsed+=dt;return;}
  const grounded=s.grounded,vy=s.vy,previousStep=Math.floor(s.steps/.90);
- move(s,keys,blocks,dt,jump,surface,dynamic);
+ move(s,keys,blocks,dt,jump,surface,dynamic,cargoWorld?cargoWorld.carried:s.carried);
  const speed=Math.hypot(s.vx,s.vz);
  let radius=0;
  if(!grounded&&s.grounded)radius=2+Math.min(7,Math.abs(vy));
@@ -128,8 +133,8 @@ export function step(s,keys,blocks,dt,jump=false){
 }
 const parcelPos=(s,i)=>s.parked?.[i]??shiftParcel(s,i).pos;
 export function pickupTargetByIndex(s,i){if(!Number.isSafeInteger(i)||i<0||i>=s.states.length||s.states[i]!=='AVAILABLE'||s.carried>=0)return null;return {...shiftParcel(s,i),index:i,pos:parcelPos(s,i)};}
-const dockTarget=(i=0)=>({pos:EXPANDED_DOCKS[i],id:'BAY '+String(i+2).padStart(2,'0'),area:'Outbound dispatch',dock:true,bay:i});
-const dockTargets=s=>docksFor(s).map((_,i)=>dockTarget(i)).sort((a,b)=>Math.hypot(s.x-a.pos[0],s.z-a.pos[2])-Math.hypot(s.x-b.pos[0],s.z-b.pos[2]));
+const dockTarget=(s,i=0)=>({pos:docksFor(s)[i],id:'BAY '+String(i+2).padStart(2,'0'),area:'Outbound dispatch',dock:true,bay:i});
+const dockTargets=s=>docksFor(s).map((_,i)=>dockTarget(s,i)).sort((a,b)=>Math.hypot(s.x-a.pos[0],s.z-a.pos[2])-Math.hypot(s.x-b.pos[0],s.z-b.pos[2]));
 const parcelHalf=[CONFIG.parcelWidth/2,CONFIG.parcelWidth*.88,CONFIG.parcelWidth*.41];
 export function cargoWorkerClear(s,pos){
  const [x,y,z]=pos,[w,h,d]=parcelHalf,r=PHYSICS.radius+.035;
@@ -199,12 +204,12 @@ function pickupContact(s,target,blocks,locked=false,cargoOccluders=null){
  if(!target||s.failed||s.carried>=0||s.states[target.index]!=='AVAILABLE')return null;
  const eye=useEye(s),f=forward(s),[x,y,z]=target.pos,[w,h,d]=parcelHalf;
  const moving=Math.hypot(s.vx??0,s.vz??0)>3||!s.grounded||!!s.vault;
- const box=cargoBox(target.pos),limit=locked?2.65:moving?2.42:2.05;
+ const box=cargoBox(target.pos),limit=locked?2.95:moving?2.70:2.35;
  const nearest=[Math.max(x-w,Math.min(x+w,eye[0])),Math.max(y,Math.min(y+h,eye[1])),Math.max(z-d,Math.min(z+d,eye[2]))];
  if(Math.hypot(...vsub(nearest,eye))>limit)return null;
- const nearby=blocks.filter(b=>b[2]>=eye[0]-2.8&&b[0]<=eye[0]+2.8&&b[3]>=eye[2]-2.8&&b[1]<=eye[2]+2.8);
+ const nearby=blocks.filter(b=>b[2]>=eye[0]-3.2&&b[0]<=eye[0]+3.2&&b[3]>=eye[2]-3.2&&b[1]<=eye[2]+3.2);
  const own=cargoBox(target.pos);
- const others=(cargoOccluders??parcelPositions(s,target.index).map(cargoBox)).filter(b=>(!cargoOccluders||!b.every((v,i)=>v===own[i]))&&b[2]>=eye[0]-2.8&&b[0]<=eye[0]+2.8&&b[3]>=eye[2]-2.8&&b[1]<=eye[2]+2.8);
+ const others=(cargoOccluders??parcelPositions(s,target.index).map(cargoBox)).filter(b=>(!cargoOccluders||!b.every((v,i)=>v===own[i]))&&b[2]>=eye[0]-3.2&&b[0]<=eye[0]+3.2&&b[3]>=eye[2]-3.2&&b[1]<=eye[2]+3.2);
  const end=eye.map((v,i)=>v+f[i]*limit),t=traceBox(eye,end,box);
  const direct=t<=1?eye.map((v,i)=>v+(end[i]-v)*t):null;
  // Real visible surfaces: center, front/back, edges and upper/lower faces.
@@ -213,7 +218,7 @@ function pickupContact(s,target,blocks,locked=false,cargoOccluders=null){
  let best=null;
  for(const p of points){
   const v=vsub(p,eye),dist=Math.hypot(...v),alignment=dot(unit(v),f);
-  if(dist>limit||(!locked&&alignment<(moving?.48:.64)))continue;
+  if(dist>limit||(!locked&&alignment<(moving?.40:.54)))continue;
   if(!lineClear(s,target,eye,p,nearby,others))continue;
   const score=dist*.13+(1-alignment)*5-(p===direct?2:0);
   if(!best||score<best.score)best={point:p,score};
@@ -253,8 +258,8 @@ export function interact(s,target,blocks,locked=false){
  if(!target.dock&&s.carried===-1&&s.states[target.index]==='AVAILABLE'){s.carried=target.index;s.states[target.index]='CARRIED';beginSpecial(s,target.index);s.horrorEvent={type:'pickup',time:s.elapsed};s.noise={x:s.x,y:s.y+.5,z:s.z,radius:5,time:s.elapsed};return 'picked';}
  return null;
 }
-export function baySlot(n,bay=0){const dock=EXPANDED_DOCKS[bay]??DOCK;return [dock[0]+((n%3)-1)*.65,dock[1]+Math.floor(n/6)*.484,dock[2]+(Math.floor((n%6)/3)-.5)*.60];}
-export function nextBaySlot(s,bay=0){const n=(s.deliveryOrder??s.states.flatMap((v,i)=>v==='DELIVERED'?[i]:[])).filter(i=>(s.deliveryBays?.[i]??0)===bay).length;return baySlot(s.states.length>30?n%24:n,bay);}
+export function baySlot(n,bay=0,s=null){const dock=(s?docksFor(s):EXPANDED_DOCKS)[bay]??DOCK;return [dock[0]+((n%3)-1)*.65,dock[1]+Math.floor(n/6)*.484,dock[2]+(Math.floor((n%6)/3)-.5)*.60];}
+export function nextBaySlot(s,bay=0){const n=(s.deliveryOrder??s.states.flatMap((v,i)=>v==='DELIVERED'?[i]:[])).filter(i=>(s.deliveryBays?.[i]??0)===bay).length;return baySlot(s.states.length>30?n%24:n,bay,s);}
 export function parcelPositions(s,hidden=-1,visual=false){
  const order=s.deliveryOrder??s.states.flatMap((v,i)=>v==='DELIVERED'?[i]:[]);
  const slots=new Map(),byBay=Array.from({length:docksFor(s).length},()=>[]);for(const i of order)byBay[s.deliveryBays?.[i]??0]?.push(i);for(let bay=0;bay<byBay.length;bay++){const list=byBay[bay];const offset=s.states.length>30?Math.max(0,Math.floor((list.length-1)/24)*24):0;list.slice(offset).forEach((i,n)=>slots.set(i,[n,bay]));}
@@ -264,6 +269,6 @@ export function parcelPositions(s,hidden=-1,visual=false){
    const pos=parcelPos(s,i),code=visual?cargoGlowCode(s.cargo?.[i]?.special):0;
    return [code?[pos[0],pos[1],pos[2],code]:pos];
   }
-  return p==='DELIVERED'&&slots.has(i)?[baySlot(...slots.get(i))]:[];
+  return p==='DELIVERED'&&slots.has(i)?[baySlot(...slots.get(i),s)]:[];
  });
 }

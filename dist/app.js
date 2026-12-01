@@ -10,7 +10,7 @@ import {tickShiftEvents,worldLighting,specialLabel} from './shift-events.js';
 import {sectorName,clock,telemetry,progressBar,decorateManual,updateHud} from './ui-art.js';
 import {normalizeNickname,escapeNickname} from './nickname.js';
 import {PUBLIC_SERVERS,serverName} from './public-servers.js';
-import {CoopClient,peerLayers,applyCoopSnapshot,interpolateCoopHaunt,advanceCoopPrediction} from './multiplayer.js';
+import {CoopClient,peerLayers,applyCoopSnapshot,interpolateCoopHaunt,advanceCoopPrediction,coopRenderPosition} from './multiplayer.js';
 import {REVIVE_SECONDS,findReviveTarget,reviveGauge} from './revive.js';
 import {spectatorTarget,spectatorCamera,rescueLayers} from './spectator.js';
 import {remoteAt} from './net-smoothing.js';
@@ -50,8 +50,8 @@ const rows=[['W A S D','이동'],['MOUSE','시점 회전'],['SHIFT','달리기']
 const links='<a class="doc" href="characters.html" target="_blank" rel="noopener">캐릭터 검수실 ↗</a><div class="panel-actions"><a class="doc" href="unity-migration.html" target="_blank" rel="noopener">Unity 이식 가이드 ↗</a></div>';
 function action(name,label,primary=false){return '<button class="'+(primary?'primary':'secondary')+'" data-action="'+name+'">'+label+'</button>';}
 const emptyMapBlocks=[],sceneCache=new Map();let renderLayout=null;
-function sceneFor(level,revision=3){const difficulty=expandedLayout(level)?'hard':'normal',k=difficulty+':'+revision;if(!sceneCache.has(k))sceneCache.set(k,createScene(difficulty,revision));return sceneCache.get(k);}
-function plan(){const scene=sceneFor(session?.difficultyLevel??settings.difficulty,session?.layoutRevision??3);return mapMarkup(scene[0].blocks,session,coop?.snapshot?.players??[],coop?.snapshot?.you);}
+function sceneFor(level,revision=4){const difficulty=expandedLayout(level)?'hard':'normal',k=difficulty+':'+revision;if(!sceneCache.has(k))sceneCache.set(k,createScene(difficulty,revision));return sceneCache.get(k);}
+function plan(){const scene=sceneFor(session?.difficultyLevel??settings.difficulty,session?.layoutRevision??4);return mapMarkup(scene[0].blocks,session,coop?.snapshot?.players??[],coop?.snapshot?.you);}
 function mapMarkersNow(){return mapMarkers(session,coop?.snapshot?.players??[],coop?.snapshot?.you);}
 function coopInput(){const s=session??{};return {keys:mode==='game'&&!chatOpen&&!s.failed?[...keys]:[],yaw:s.yaw??0,pitch:s.pitch??0,warningAck:mode==='game'&&!document.hidden&&!s.failed?s.warningShown??[]:[]};}
 function stopServerList(){clearTimeout(coopListTimer);coopListGeneration++;coopListBusy=false;}
@@ -136,7 +136,7 @@ function onCoopState(snap){
  if(snap.phase==='lobby'){if(coopStarting){if(mode!=='loading')returnCoopLobby();return;}if(mode==='menu'&&pane==='coop'){const key=JSON.stringify([snap.host,snap.you,snap.players.map(p=>[p.id,p.name,p.ready,p.failed]),snap.quota,snap.difficulty?.level,coop?.chosenDifficulty]);if(coop.lobbyKey!==key){coop.lobbyKey=key;coopLobby();}}return;}
  if(!coopStarting&&mode==='menu'&&['loading','playing'].includes(snap.phase)){
   coopStarting=true;coopEnding=false;coopEventSeq=0;soloSession=session;session=newShift();applyCoopSnapshot(session,snap,true);$('#modal').hidden=true;$('#start').click();
- }else if(coopStarting&&session){const old=posePoint(session),wasHidden=session.coopHidden;applyCoopSnapshot(session,snap);if(wasDown!==!!session.failed||wasHidden!==session.coopHidden||Math.hypot(...posePoint(session).map((v,i)=>v-old[i]))>.45)session.renderPrevious=null;if(pane==='map'&&$('#live-map')){const markers=$('#live-map .gdg-map-markers');if(markers)markers.innerHTML=mapMarkersNow();else $('#live-map').innerHTML=plan();textIfChanged($('#facility-progress'),'배송 '+deliveryCount(session)+' / '+missionTotal(session)+' · '+sectorName(session));}}
+ }else if(coopStarting&&session){const old=posePoint(session),wasHidden=session.coopHidden;applyCoopSnapshot(session,snap,false,worlds?.[0]?.blocks,coop);if(wasDown!==!!session.failed||wasHidden!==session.coopHidden||Math.hypot(...posePoint(session).map((v,i)=>v-old[i]))>.45)session.renderPrevious=null;else session.renderPrevious=shiftPrevious(session.renderPrevious,old,posePoint(session));if(pane==='map'&&$('#live-map')){const markers=$('#live-map .gdg-map-markers');if(markers)markers.innerHTML=mapMarkersNow();else $('#live-map').innerHTML=plan();textIfChanged($('#facility-progress'),'배송 '+deliveryCount(session)+' / '+missionTotal(session)+' · '+sectorName(session));}}
  if(!coopStarting||!session)return;
  if(snap.phase==='playing'&&snap.chatAvailable&&coop?.token)teamChat.start(snap.room,coop.token,snap.you);
  const me=snap.players.find(p=>p.id===snap.you),team=$('#coop-team');
@@ -281,7 +281,7 @@ function reportProgress(value,label){
  $('#load-detail').textContent=label+'  ·  '+percent+'%';
 }
 async function load(){
- const difficulty=expandedLayout(session?.difficultyLevel??settings.difficulty)?'hard':'normal',revision=session?.layoutRevision??3,layout=difficulty+':'+revision;
+ const difficulty=expandedLayout(session?.difficultyLevel??settings.difficulty)?'hard':'normal',revision=session?.layoutRevision??4,layout=difficulty+':'+revision;
  if(renderer&&setupPromise&&renderLayout!==layout){await setupPromise;worlds=sceneFor(difficulty,revision);reportProgress(.12,'난이도별 창고 배치');await painted();if(renderer.setWorld)renderer.setWorld(worlds[0]);else await renderer.prepare(rigs(worlds),(value,label)=>reportProgress(.12+.78*value,label));renderLayout=layout;return;}
  if(!setupPromise)setupPromise=(async()=>{
   worlds=sceneFor(difficulty,revision);reportProgress(.12,'창고 배치 완료');await painted();
@@ -290,7 +290,7 @@ async function load(){
    if(!error.message.startsWith('WebGL 2 is unavailable'))throw error;
    const {SoftwareRenderer}=await import('./software.js');renderer=new SoftwareRenderer(canvas);
   }
-  await renderer.prepare(rigs(worlds),(value,label)=>reportProgress(.12+.78*value,label),sceneFor('hard',3)[0]);
+  await renderer.prepare(rigs(worlds),(value,label)=>reportProgress(.12+.78*value,label),sceneFor('hard',4)[0]);
   renderer.setQuality(settings.quality);renderLayout=layout;
  })();
  await setupPromise;
@@ -304,7 +304,7 @@ $('#start').onclick=async()=>{
  $('#loading-quota').textContent='목표: 배송 상자 '+(coopStarting?(coop?.snapshot?.quota??coop?.snapshot?.states?.length??30):30)+'개 완료';
  try{
   audioOn();reportProgress(0,'구역 준비 중');await painted();
-  if(!coopStarting&&(!session||session.failed||deliveryCount(session)===missionTotal(session))){session=newShift(Math.random,settings.difficulty);finishAt=null;receiptUntil=0;}
+  if(!coopStarting&&(!session||session.failed||deliveryCount(session)===missionTotal(session))){session=newShift(Math.random,settings.difficulty);session.layoutRevision=4;finishAt=null;receiptUntil=0;}
   if(coopStarting&&coop?.snapshot){applyCoopSnapshot(session,coop.snapshot,true);finishAt=null;receiptUntil=0;}
   await load();
   if(coopStarting&&coop?.snapshot?.phase==='lobby'){returnCoopLobby();return;}
@@ -421,7 +421,7 @@ function frame(now){if(mode!=='game')return;const rawDt=Math.max(0,(now-last)/10
  const {useTarget,available,target}=s.hudTargetCache;
  const eyeHeight=(s.bodyHeight??1.70)-.12;
  s.viewHeight=eyeHeight<(s.viewHeight??eyeHeight)?eyeHeight:(s.viewHeight??eyeHeight)+(eyeHeight-(s.viewHeight??eyeHeight))*(1-Math.exp(-dt*19));
- const renderAt=renderPosition(s,s.renderPrevious,accumulator/tick);
+ const baseRender=renderPosition(s,s.renderPrevious,accumulator/tick),renderAt=coopStarting?coopRenderPosition(s,baseRender,worlds[0].blocks,dynamic):baseRender;
  const eye=[renderAt[0],renderAt[1]+s.viewHeight+bob-(settings.motion?(s.landKick??0)*.4:0),renderAt[2]];
  const view=facing;
  const visualTime=coopStarting?(s.coopVisualClock??s.elapsed):s.elapsed;

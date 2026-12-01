@@ -1,0 +1,34 @@
+name: Long session balance and bay survey
+on:
+  push:
+    branches: [qa-session-balance-20261201]
+permissions:
+  contents: read
+jobs:
+  qa:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node scripts/survey-extra-lockers.mjs
+      - run: node scripts/check-session-balance.mjs
+      - run: node scripts/check-network-capture.mjs
+      - run: node scripts/check-layout4-shelters.mjs
+      - run: node scripts/check-haunt-release.mjs
+      - run: node scripts/check-connected-upper.mjs
+  endurance:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    strategy:
+      fail-fast: false
+      matrix:
+        players: [2,3,4]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: QA_CASE=motion QA_LAYOUT=4 QA_PLAYERS=${{ matrix.players }} node scripts/check-endurance-12min.mjs

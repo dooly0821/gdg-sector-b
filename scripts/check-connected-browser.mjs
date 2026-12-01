@@ -36,7 +36,8 @@ try{
  }
  await Promise.all(pages.map(p=>p.waitForFunction(()=>window.qa.state().mode==='game'&&(!window.qa.state().phase||window.qa.state().phase==='playing')&&!!window.qa.state().frame,{},{timeout:150000})));
  const before=await Promise.all(pages.map(p=>p.evaluate(()=>qa.state())));
- assert(before.every(x=>x.layout===3&&x.worldUpper&&x.gl),'new connected geometry and WebGL required');
+ console.log('BROWSER_LAYOUT '+JSON.stringify(before.map(x=>({layout:x.layout,worldUpper:x.worldUpper,gl:x.gl}))));
+ assert(before.every(x=>x.layout===4&&x.worldUpper&&x.gl),'layout revision 4, connected geometry and WebGL required');
  await Promise.all(pages.map(p=>p.evaluate(()=>qa.measure())));
  const started=performance.now(),frames=pages.map(()=>[]),heaps=pages.map(()=>[]),glErrors=[],lost=[],observations=[];
  let iteration=0;
