@@ -1,0 +1,24 @@
+name: Mixed-session long-run simulation
+on:
+  push:
+    branches: [qa-mixed-session-20261201]
+permissions:
+  contents: read
+jobs:
+  mixed:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    strategy:
+      fail-fast: false
+      matrix:
+        players: [2,3,4]
+        level: [easy,normal,hard,hell]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node scripts/check-mixed-session.mjs
+        env:
+          QA_PLAYERS: ${{ matrix.players }}
+          QA_LEVEL: ${{ matrix.level }}
