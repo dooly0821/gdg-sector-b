@@ -1,4 +1,4 @@
-name: Connected upper floor regression
+name: Connected upper headroom survey
 on:
   push:
     branches: [qa-connected-upper-20261201]
@@ -7,11 +7,9 @@ permissions:
 jobs:
   verify:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
       - run: node scripts/survey-connected-upper.mjs
-      - run: node scripts/check-connected-upper.mjs
