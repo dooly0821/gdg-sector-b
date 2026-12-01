@@ -70,7 +70,7 @@ if(test==='motion'){
   }
   const within=frame%3600;const interval=frame%15===0&&!(within>=1500&&within<1590);if(!interval)continue;
   now=100000+frame/60*1000;
-  for(let i=0;i<3;i++){
+  for(let i=0;i<count;i++){
    const p=players[i],c=clients[i],s=locals[i];const body={op:'sync',token:p.token,inputSeq:(p.lastInputSeq??0)+1,input:{keys:[],yaw:s.yaw,pitch:s.pitch},motion:{version:MOTION_VERSION,epoch:c.motionEpoch,frames:c.motionFrames.slice(0,96).map(a=>a.frame)},commands:[]};
    const t=performance.now(),r=operateRoom(room,body,now);calls++;maxTick=Math.max(maxTick,performance.now()-t);
    r.snapshot.netReceived=now+125;r.snapshot.netSample=now;r.snapshot.netRtt=250;c.accept(r);
