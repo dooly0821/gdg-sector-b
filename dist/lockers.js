@@ -68,7 +68,7 @@ export function lockerTarget(s,blocks=[]){
  }).sort((a,b)=>Math.hypot(s.x-a.x,s.z-a.z)-Math.hypot(s.x-b.x,s.z-b.z))[0]??null;
 }
 const overlap=(s,b)=>s.y+.04<b[5]&&s.y+(s.bodyHeight??1.7)>b[4]&&Math.hypot(s.x-clamp(s.x,b[0],b[2]),s.z-clamp(s.z,b[1],b[3]))<.262;
-export function useLocker(s,l){
+export function useLocker(s,l,preserveMotion=false){
  if(!l)return null;if(s.carried>=0)return 'hands-full';
  const st=state(s,l);if(Math.abs(st.open-st.target)>.03)return 'moving';
  const closing=st.target===1;
@@ -77,7 +77,9 @@ export function useLocker(s,l){
   // Reject a door swing blocked by the player; prompt them to step back.
   for(let k=1;k<=16;k++)if(door(l,k/16).some(b=>overlap(s,b)))return 'step-back';
  }
- s.vx=s.vz=0;s.jumpBuffer=0;
+ // In input-replayed co-op, do not inject an unpredicted movement reset.
+ // Door collision and closed-locker physics still stop movement normally.
+ if(!preserveMotion){s.vx=s.vz=0;s.jumpBuffer=0;}
  st.target=closing?0:1;s.lockerRevision=(s.lockerRevision??0)+1;
  s.noise={x:l.x,y:.8,z:l.z,radius:2.1,time:s.elapsed};
  return closing?'closing':'opening';
