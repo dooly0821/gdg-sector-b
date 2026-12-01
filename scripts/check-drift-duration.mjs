@@ -10,7 +10,7 @@ import {warningList} from '../dist/threat-warning.js';
 import {findReviveTarget} from '../dist/revive.js';
 let seed=Number(process.env.QA_SEED??413);Math.random=()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296);
 const count=+process.env.QA_PLAYERS,level=process.env.QA_LEVEL,dt=1/60,[w]=createScene(level,4),nav=indexBlocks(w.blocks.concat(worldBounds)),distance=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z);
-let now=1e5,rounds=0,steps=0,maxShift=0,maxCorrection=0,correctionSum=0,cameraChanges=0,freezeFrames=0,requests=0,captures=0,revives=0,pickups=0,deliveries=0,signals=0,anomalies=0,spawns=0,pursuit=0,maxPending=0,maxBytes=0,staleCaptures=0;
+let now=1e5,rounds=0,steps=0,maxShift=0,maxCorrection=0,correctionSum=0,cameraChanges=0,freezeFrames=0,requests=0,captures=0,revives=0,pickups=0,deliveries=0,signals=0,anomalies=0,spawns=0,pursuit=0,maxPending=0,maxBytes=0,staleCaptures=0,maxAckResidual=0,maxAckVertical=0,recoveryFrames=0;
 const kinds=new Set(),drift=Array.from({length:count},()=>({burst:0,peakBurst:0,burstDistance:0,peakBurstDistance:0,ring:new Float64Array(60),sum:0,peak1s:0,peakReverse1s:0,reverseRing:new Float64Array(60),reverseSum:0,early:0,late:0,total:0}));
 function setup(){const {room,player}=createRoom('MIX'+count,now,'QA0',4),players=[player];for(let i=1;i<count;i++){const j=operateRoom(room,{op:'join',nickname:'QA'+i,layoutRevision:4},now);players.push(Object.values(room.players).find(p=>p.token===j.token));}operateRoom(room,{op:'start',token:player.token,level},now);for(const p of players)operateRoom(room,{op:'ready',token:p.token},now);const bots=players.map(p=>{const s={...p.state},c=new CoopClient();c.enableMotion=true;const snap=snapshot(room,p);c.accept({snapshot:snap});applyCoopSnapshot(s,snap,true);return {p,s,c,keys:new Set(),pending:null,next:now,lastEvent:0,hold:0};});return {room,bots,lastEvent:0,seen:new Set()};}
 let ctx=setup();rounds++;
@@ -23,6 +23,7 @@ for(let f=1;f<=43200;f++){
   if(b.pending&&!b.pending.reply&&now>=b.pending.at){b.pending.reply=operateRoom(room,b.pending.body,now);requests++;}
   if(b.pending?.reply&&now>=b.pending.returnAt){
    const reply=b.pending.reply,snap=reply.snapshot,prevFail=!!s.failed,prevHidden=!!s.coopHidden,look=[s.yaw,s.pitch],pos=[s.x,s.y,s.z];snap.netReceived=now;snap.netSample=now-b.pending.rtt/2;snap.netRtt=b.pending.rtt;c.accept(reply);applyCoopSnapshot(s,c.snapshot);
+   if(!s.failed){maxAckResidual=Math.max(maxAckResidual,s.netAckResidual??0);maxAckVertical=Math.max(maxAckVertical,s.netAckVertical??0);}
    if(!prevFail&&!s.failed&&prevHidden===!!s.coopHidden){if(s.yaw!==look[0]||s.pitch!==look[1])cameraChanges++;assert.deepEqual([s.x,s.y,s.z],pos,'network snap during active movement');}
    b.pending=null;b.next=now+30+i*3;
   }
@@ -48,7 +49,7 @@ for(let f=1;f<=43200;f++){
     const pos=[s.x,s.z],jump=f%137===i*7,slide=f%241===i*11;if(slide)s.slideRequested=true;step(s,b.keys,w.blocks,dt,jump);c.recordMotion(s,b.keys,jump,slide,now);
     const before=[s.x,s.z];advanceCoopPrediction(s,w.blocks,parcelBlocks(s).concat(lockerDoorBlocks(s)),dt,now);const nudged=Math.hypot(s.x-before[0],s.z-before[1]);const d=drift[i],k=f%60,speed=Math.hypot(s.vx??0,s.vz??0),reverse=speed>.5?Math.max(0,-((s.x-before[0])*(s.vx??0)+(s.z-before[1])*(s.vz??0))/speed):0;d.sum+=nudged-d.ring[k];d.ring[k]=nudged;d.peak1s=Math.max(d.peak1s,d.sum);d.reverseSum+=reverse-d.reverseRing[k];d.reverseRing[k]=reverse;d.peakReverse1s=Math.max(d.peakReverse1s,d.reverseSum);if(nudged>.001){d.burst++;d.burstDistance+=nudged;}else{d.burst=0;d.burstDistance=0;}d.peakBurst=Math.max(d.peakBurst,d.burst);d.peakBurstDistance=Math.max(d.peakBurstDistance,d.burstDistance);d.total+=nudged;if(f<=18000)d.early+=nudged;else if(f>25200)d.late+=nudged;maxCorrection=Math.max(maxCorrection,nudged);correctionSum+=nudged;maxShift=Math.max(maxShift,Math.hypot(s.x-pos[0],s.z-pos[1]));
    }else {freezeFrames++;drift[i].burst=0;drift[i].burstDistance=0;}
-   maxPending=Math.max(maxPending,c.motionFrames.length);
+   maxPending=Math.max(maxPending,c.motionFrames.length);if(s.netRecoveryNeeded)recoveryFrames++;
   }
   if(s.failed){const d=drift[i];d.burst=0;d.burstDistance=0;d.ring.fill(0);d.reverseRing.fill(0);d.sum=0;d.reverseSum=0;}
   if(!b.pending&&now>=b.next){
@@ -65,5 +66,9 @@ for(let f=1;f<=43200;f++){
  steps++;
 }
 console.log('DRIFT_RESULT '+JSON.stringify({count,level,seed:process.env.QA_SEED??413,players:drift.map(d=>({maxBurstSec:d.peakBurst/60,maxBurstDistance:d.peakBurstDistance,max1s:d.peak1s,maxReverse1s:d.peakReverse1s,early5min:d.early,late5min:d.late,total:d.total}))}));
-console.log('MIXED_RESULT '+JSON.stringify({count,level,seconds:720,steps,rounds,requests,captures,staleCaptures,revives,pickups,deliveries,signals,anomalies,spawns,pursuit,kinds:[...kinds],maxShift,maxCorrection,correctionSum,cameraChanges,freezeFrames,maxPending,maxBytes,realSeconds:(performance.now()-started)/1000}));
-assert.equal(cameraChanges,0);assert.equal(staleCaptures,0);assert(maxShift<.5);assert.equal(freezeFrames,0,'long-session input starvation');assert(spawns>0&&pursuit>0,'natural threat missing');
+console.log('MIXED_RESULT '+JSON.stringify({count,level,seconds:720,steps,rounds,requests,captures,staleCaptures,revives,pickups,deliveries,signals,anomalies,spawns,pursuit,kinds:[...kinds],maxShift,maxCorrection,correctionSum,cameraChanges,freezeFrames,maxPending,maxBytes,maxAckResidual,maxAckVertical,recoveryFrames,realSeconds:(performance.now()-started)/1000}));
+assert.equal(cameraChanges,0);assert.equal(staleCaptures,0);assert(maxShift<.5);assert.equal(freezeFrames,0,'long-session input starvation');
+// Provisional release gates: do not pass merely because single-frame displacement is small.
+const failures=[];for(const [i,d] of drift.entries()){if(d.peak1s>.67)failures.push(`worker ${i}: >0.67m correction in 1s (${d.peak1s})`);if(d.peakReverse1s>.18)failures.push(`worker ${i}: >0.18m reverse correction in 1s (${d.peakReverse1s})`);if(d.peakBurstDistance>1.2)failures.push(`worker ${i}: >1.2m continuous correction (${d.peakBurstDistance})`);}
+if(!(spawns>0&&pursuit>0))failures.push('natural threat missing');
+assert.equal(failures.length,0,failures.join('; '));

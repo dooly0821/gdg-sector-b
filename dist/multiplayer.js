@@ -145,6 +145,8 @@ export function applyCoopSnapshot(s,snap,first=false){
  const dx=history?v.x-history.x-((s.netAppliedX??0)-history.cx):v.x+finite(v.vx)*age-s.x;
  const dz=history?v.z-history.z-((s.netAppliedZ??0)-history.cz):v.z+finite(v.vz)*age-s.z;
  const err=Math.hypot(dx,dz),vertical=Math.abs((history?.y??s.y)-v.y);
+ // Track the uncorrected authoritative residual independently of visible drag.
+ if(history&&snap.netMotionAdvanced!==false){s.netAckResidual=err;s.netAckVertical=vertical;}
  const sampleAge=Math.max(0,now-sampleAt),sameLocalFloor=Math.abs((history?.y??s.y)-s.y)<.24;
  const reliable=sampleAge<230&&finite(snap.netRtt)<360&&finite(snap.simLagMs)<100;
  const speed=Math.hypot(finite(s.vx),finite(s.vz));
@@ -168,7 +170,7 @@ export function applyCoopSnapshot(s,snap,first=false){
  s.netRecoveryNeeded=!hard&&((reliable&&stationary&&err>4.25&&blocked&&now-(s.netDivergenceSince??now)>2500)||(verticalConflict&&stationary&&now-s.netFloorSince>1800)||(reliable&&stationary&&mismatch&&sameLocalFloor&&now-(s.netMismatchAt??now)>2500&&vertical>.85));
  if(hard){
   for(const k of ['x','y','z','vx','vy','vz','grounded','bodyHeight','steps','vault','onRail'])s[k]=v[k]??(k==='vault'?null:s[k]);
-  s.netHistory=[];s.netAppliedX=s.netAppliedZ=0;s.netCorrection=[0,0];s.netMismatchAt=null;s.netDivergenceSince=null;s.netBlockedSince=null;s.netFloorSince=null;s.netHardCorrections=(s.netHardCorrections??0)+(first||revived||v.failed||hidden!==oldHidden?0:1);
+  s.netHistory=[];s.netAppliedX=s.netAppliedZ=0;s.netCorrection=[0,0];s.netCorrectionAt=null;s.netAckResidual=0;s.netAckVertical=0;s.netMismatchAt=null;s.netDivergenceSince=null;s.netBlockedSince=null;s.netFloorSince=null;s.netHardCorrections=(s.netHardCorrections??0)+(first||revived||v.failed||hidden!==oldHidden?0:1);
  }else if(snap.motionMode&&(snap.netMotionBacklog??0)>30){
   s.netCorrection=[0,0];s.netCorrectionAt=null;
  }else if(snap.motionMode&&snap.netMotionAdvanced===false){
@@ -205,10 +207,12 @@ export function advanceCoopPrediction(s,blocks,dynamic,dt,now){
  if(Number.isFinite(s.netCorrectionAt)&&now-s.netCorrectionAt>450){s.netCorrection=[0,0];s.netBlockedSince=null;s.netCorrectionAt=null;}
  if(!s.coopHidden&&!!s.grounded===!!s.netGrounded&&!s.vault&&s.netCorrection){
   const [dx,dz]=s.netCorrection,len=Math.hypot(dx,dz),speed=Math.hypot(finite(s.vx),finite(s.vz));
-  const turning=(s.hopTurnGrace??0)>0&&speed>5.46,maxRate=turning?.30:s.grounded?(speed<.5?2.8:1.45):.70,limit=Math.min(1-Math.exp(-dt*6),len>0?maxRate*dt/len:0),x=s.x,z=s.z;
+  // Keep network reconciliation separate from movement velocity. A stationary
+  // worker must not slide several metres per second, nor be dragged backwards.
+  const turning=(s.hopTurnGrace??0)>0&&speed>5.46,maxRate=turning?.25:s.grounded?(speed<.5?.65:.55):.35,limit=Math.min(1-Math.exp(-dt*6),len>0?maxRate*dt/len:0),x=s.x,z=s.z;
   let cx=dx*limit,cz=dz*limit;
   // While sprinting, bound the backwards component so a normal correction cannot reverse motion.
-  if(speed>.5){const ux=s.vx/speed,uz=s.vz/speed,back=cx*ux+cz*uz,floor=-Math.min(maxRate,speed*(s.slideTime>0||turning?.025:.08))*dt;if(back<floor){cx+=(floor-back)*ux;cz+=(floor-back)*uz;}}
+  if(speed>.5){const ux=s.vx/speed,uz=s.vz/speed,back=cx*ux+cz*uz,floor=-Math.min(.12,maxRate,speed*.025)*dt;if(back<floor){cx+=(floor-back)*ux;cz+=(floor-back)*uz;}}
   nudgeCoopPosition(s,blocks,cx,cz,dynamic);
   const mx=s.x-x,mz=s.z-z;s.netAppliedX=(s.netAppliedX??0)+mx;s.netAppliedZ=(s.netAppliedZ??0)+mz;
   s.netCorrection=[dx-mx,dz-mz];
