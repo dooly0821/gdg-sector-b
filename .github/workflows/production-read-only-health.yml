@@ -1,0 +1,38 @@
+name: Production read-only health check
+on:
+  push:
+    branches: [qa-live-health-20261202]
+permissions:
+  contents: read
+jobs:
+  health:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node scripts/check-live-health.mjs
+      - run: |
+          node --input-type=module <<'EOF'
+          import assert from 'node:assert/strict';
+          const origin='https://gdg-sector-b.vercel.app';
+          const page=await fetch(origin+'/',{cache:'no-store',signal:AbortSignal.timeout(12000)});
+          const html=await page.text();
+          const camera=html.includes('app.js?v=20261202-camera-input-guard');
+          console.log('LIVE_CAMERA_VERSION',JSON.stringify({status:page.status,camera}));
+          assert(page.ok&&camera,'expected camera patch is not yet visible on production domain');
+          const results=[];
+          for(let i=0;i<5;i++){
+            const start=performance.now();
+            try{
+              const res=await fetch(origin+'/api/room',{cache:'no-store',signal:AbortSignal.timeout(12000)});
+              const body=await res.json();
+              results.push({status:res.status,ms:Math.round(performance.now()-start),online:body.online===true});
+            }catch(e){results.push({error:e.name,ms:Math.round(performance.now()-start)});}
+            await new Promise(r=>setTimeout(r,400));
+          }
+          console.log('LIVE_PROBES',JSON.stringify(results));
+          assert(results.every(r=>r.status===200&&r.online),'one or more health probes failed');
+          EOF
