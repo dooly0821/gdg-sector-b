@@ -10,7 +10,7 @@ import {warningList} from '../dist/threat-warning.js';
 import {findReviveTarget} from '../dist/revive.js';
 let seed=Number(process.env.QA_SEED??413);Math.random=()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296);
 const count=+process.env.QA_PLAYERS,level=process.env.QA_LEVEL,dt=1/60,[w]=createScene(level,4),nav=indexBlocks(w.blocks.concat(worldBounds)),distance=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z);
-let now=1e5,rounds=0,steps=0,maxShift=0,maxCorrection=0,correctionSum=0,cameraChanges=0,freezeFrames=0,requests=0,captures=0,revives=0,pickups=0,deliveries=0,signals=0,anomalies=0,spawns=0,pursuit=0,maxPending=0,maxBytes=0,staleCaptures=0,maxAckResidual=0,maxAckVertical=0,recoveryFrames=0;
+let now=1e5,rounds=0,steps=0,maxShift=0,maxCorrection=0,correctionSum=0,cameraChanges=0,freezeFrames=0,requests=0,captures=0,revives=0,pickups=0,deliveries=0,signals=0,anomalies=0,spawns=0,pursuit=0,maxPending=0,maxBytes=0,staleCaptures=0,maxAckResidual=0,maxAckVertical=0,recoveryFrames=0,maxRebase=0,maxViewJump=0,rebases=0;
 const divergenceTrace=[],firstDivergence=new Set(),kinds=new Set(),drift=Array.from({length:count},()=>({burst:0,peakBurst:0,burstDistance:0,peakBurstDistance:0,ring:new Float64Array(60),sum:0,peak1s:0,peakReverse1s:0,reverseRing:new Float64Array(60),reverseSum:0,early:0,late:0,total:0}));
 function setup(){const {room,player}=createRoom('MIX'+count,now,'QA0',4),players=[player];for(let i=1;i<count;i++){const j=operateRoom(room,{op:'join',nickname:'QA'+i,layoutRevision:4},now);players.push(Object.values(room.players).find(p=>p.token===j.token));}operateRoom(room,{op:'start',token:player.token,level},now);for(const p of players)operateRoom(room,{op:'ready',token:p.token},now);const bots=players.map(p=>{const s={...p.state},c=new CoopClient();c.enableMotion=true;const snap=JSON.parse(JSON.stringify(snapshot(room,p)));c.accept({snapshot:snap});applyCoopSnapshot(s,snap,true);return {p,s,c,keys:new Set(),pending:null,next:now,lastEvent:0,hold:0};});return {room,bots,lastEvent:0,seen:new Set()};}
 let ctx=setup();rounds++;
@@ -24,13 +24,13 @@ for(let f=1;f<=43200;f++){
   if(b.pending?.reply&&now>=b.pending.returnAt){
    const reply=b.pending.reply,snap=reply.snapshot,prevFail=!!s.failed,prevHidden=!!s.coopHidden,look=[s.yaw,s.pitch],pos=[s.x,s.y,s.z];snap.netReceived=now;snap.netSample=now-b.pending.rtt/2;snap.netRtt=b.pending.rtt;
    const ackFrame=c.motionFrames.find(v=>v.frame[0]===snap.motionAck),previousAck=c.snapshot?.motionAck??0;
-   c.accept(reply);applyCoopSnapshot(s,c.snapshot);
+   c.accept(reply);applyCoopSnapshot(s,c.snapshot,false,w.blocks,c);
    if(!prevFail&&!s.failed&&prevHidden===!!s.coopHidden&&ackFrame?.qa&&snap.motionAck>previousAck&&(s.netAckResidual??0)>1){
     const band=Math.floor(s.netAckResidual),key=`${rounds}/${i}/${band}`;
     if(!firstDivergence.has(key)&&divergenceTrace.length<48){firstDivergence.add(key);divergenceTrace.push({seconds:f/60,round:rounds,worker:i,ack:snap.motionAck,backlog:c.motionFrames.length,rtt:b.pending.rtt,residual:s.netAckResidual,localAtAck:ackFrame.qa,serverAtAck:Object.fromEntries(['x','y','z','vx','vy','vz','grounded','carried','bodyHeight','onRail','slideTime'].map(k=>[k,snap.self[k]])),serverHand:!!snap.self.handAction,clientNow:[s.x,s.y,s.z],correction:s.netCorrection});}
    }
    if(!s.failed){maxAckResidual=Math.max(maxAckResidual,s.netAckResidual??0);maxAckVertical=Math.max(maxAckVertical,s.netAckVertical??0);}
-   if(!prevFail&&!s.failed&&prevHidden===!!s.coopHidden){if(s.yaw!==look[0]||s.pitch!==look[1])cameraChanges++;assert.deepEqual([s.x,s.y,s.z],pos,'network snap during active movement');}
+   if(!prevFail&&!s.failed&&prevHidden===!!s.coopHidden){if(s.yaw!==look[0]||s.pitch!==look[1])cameraChanges++;maxRebase=Math.max(maxRebase,s.netRebaseDistance??0);maxViewJump=Math.max(maxViewJump,s.netViewJump??0);if(s.netRebaseDistance>1e-5)rebases++;const displacement=Math.hypot(s.x-pos[0],s.y-pos[1],s.z-pos[2]);assert(Math.abs(displacement-(s.netRebaseDistance??0))<1e-7,'untracked snapshot displacement');}
    b.pending=null;b.next=now+30+i*3;
   }
   if(!s.failed){
@@ -74,11 +74,13 @@ for(let f=1;f<=43200;f++){
 }
 console.log('DRIFT_RESULT '+JSON.stringify({count,level,seed:process.env.QA_SEED??413,players:drift.map(d=>({maxBurstSec:d.peakBurst/60,maxBurstDistance:d.peakBurstDistance,max1s:d.peak1s,maxReverse1s:d.peakReverse1s,early5min:d.early,late5min:d.late,total:d.total}))}));
 console.log('DIVERGENCE_TRACE '+JSON.stringify(divergenceTrace));
-console.log('MIXED_RESULT '+JSON.stringify({count,level,seconds:720,steps,rounds,requests,captures,staleCaptures,revives,pickups,deliveries,signals,anomalies,spawns,pursuit,kinds:[...kinds],maxShift,maxCorrection,correctionSum,cameraChanges,freezeFrames,maxPending,maxBytes,maxAckResidual,maxAckVertical,recoveryFrames,realSeconds:(performance.now()-started)/1000}));
+console.log('MIXED_RESULT '+JSON.stringify({count,level,seconds:720,steps,rounds,requests,captures,staleCaptures,revives,pickups,deliveries,signals,anomalies,spawns,pursuit,kinds:[...kinds],maxShift,maxCorrection,correctionSum,cameraChanges,freezeFrames,maxPending,maxBytes,maxAckResidual,maxAckVertical,recoveryFrames,maxRebase,maxViewJump,rebases,realSeconds:(performance.now()-started)/1000}));
 assert.equal(cameraChanges,0);assert.equal(staleCaptures,0);assert(maxShift<.5);assert.equal(freezeFrames,0,'long-session input starvation');
 // Provisional release gates: do not pass merely because single-frame displacement is small.
 const failures=[];for(const [i,d] of drift.entries()){if(d.peak1s>.67)failures.push(`worker ${i}: >0.67m correction in 1s (${d.peak1s})`);if(d.peakReverse1s>.18)failures.push(`worker ${i}: >0.18m reverse correction in 1s (${d.peakReverse1s})`);if(d.peakBurstDistance>1.2)failures.push(`worker ${i}: >1.2m continuous correction (${d.peakBurstDistance})`);}
 if(!(spawns>0&&pursuit>0))failures.push('natural threat missing');
 // The visible correction cap alone must not conceal a divergent authoritative pose.
 if(maxAckResidual>2)failures.push(`authoritative residual exceeds 2m (${maxAckResidual})`);
+if(maxRebase>.50)failures.push(`physics replay displacement exceeds 0.50m (${maxRebase})`);
+if(maxViewJump>.25)failures.push(`estimated visual discontinuity exceeds 0.25m (${maxViewJump})`);
 assert.equal(failures.length,0,failures.join('; '));

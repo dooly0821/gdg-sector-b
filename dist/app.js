@@ -10,7 +10,7 @@ import {tickShiftEvents,worldLighting,specialLabel} from './shift-events.js';
 import {sectorName,clock,telemetry,progressBar,decorateManual,updateHud} from './ui-art.js';
 import {normalizeNickname,escapeNickname} from './nickname.js';
 import {PUBLIC_SERVERS,serverName} from './public-servers.js';
-import {CoopClient,peerLayers,applyCoopSnapshot,interpolateCoopHaunt,advanceCoopPrediction} from './multiplayer.js';
+import {CoopClient,peerLayers,applyCoopSnapshot,interpolateCoopHaunt,advanceCoopPrediction,coopRenderPosition} from './multiplayer.js';
 import {REVIVE_SECONDS,findReviveTarget,reviveGauge} from './revive.js';
 import {spectatorTarget,spectatorCamera,rescueLayers} from './spectator.js';
 import {remoteAt} from './net-smoothing.js';
@@ -136,7 +136,7 @@ function onCoopState(snap){
  if(snap.phase==='lobby'){if(coopStarting){if(mode!=='loading')returnCoopLobby();return;}if(mode==='menu'&&pane==='coop'){const key=JSON.stringify([snap.host,snap.you,snap.players.map(p=>[p.id,p.name,p.ready,p.failed]),snap.quota,snap.difficulty?.level,coop?.chosenDifficulty]);if(coop.lobbyKey!==key){coop.lobbyKey=key;coopLobby();}}return;}
  if(!coopStarting&&mode==='menu'&&['loading','playing'].includes(snap.phase)){
   coopStarting=true;coopEnding=false;coopEventSeq=0;soloSession=session;session=newShift();applyCoopSnapshot(session,snap,true);$('#modal').hidden=true;$('#start').click();
- }else if(coopStarting&&session){const old=posePoint(session),wasHidden=session.coopHidden;applyCoopSnapshot(session,snap);if(wasDown!==!!session.failed||wasHidden!==session.coopHidden||Math.hypot(...posePoint(session).map((v,i)=>v-old[i]))>.45)session.renderPrevious=null;if(pane==='map'&&$('#live-map')){const markers=$('#live-map .gdg-map-markers');if(markers)markers.innerHTML=mapMarkersNow();else $('#live-map').innerHTML=plan();textIfChanged($('#facility-progress'),'배송 '+deliveryCount(session)+' / '+missionTotal(session)+' · '+sectorName(session));}}
+ }else if(coopStarting&&session){const old=posePoint(session),wasHidden=session.coopHidden;applyCoopSnapshot(session,snap,false,worlds?.[0]?.blocks,coop);if(wasDown!==!!session.failed||wasHidden!==session.coopHidden||Math.hypot(...posePoint(session).map((v,i)=>v-old[i]))>.45)session.renderPrevious=null;else session.renderPrevious=shiftPrevious(session.renderPrevious,old,posePoint(session));if(pane==='map'&&$('#live-map')){const markers=$('#live-map .gdg-map-markers');if(markers)markers.innerHTML=mapMarkersNow();else $('#live-map').innerHTML=plan();textIfChanged($('#facility-progress'),'배송 '+deliveryCount(session)+' / '+missionTotal(session)+' · '+sectorName(session));}}
  if(!coopStarting||!session)return;
  if(snap.phase==='playing'&&snap.chatAvailable&&coop?.token)teamChat.start(snap.room,coop.token,snap.you);
  const me=snap.players.find(p=>p.id===snap.you),team=$('#coop-team');
@@ -421,7 +421,7 @@ function frame(now){if(mode!=='game')return;const rawDt=Math.max(0,(now-last)/10
  const {useTarget,available,target}=s.hudTargetCache;
  const eyeHeight=(s.bodyHeight??1.70)-.12;
  s.viewHeight=eyeHeight<(s.viewHeight??eyeHeight)?eyeHeight:(s.viewHeight??eyeHeight)+(eyeHeight-(s.viewHeight??eyeHeight))*(1-Math.exp(-dt*19));
- const renderAt=renderPosition(s,s.renderPrevious,accumulator/tick);
+ const baseRender=renderPosition(s,s.renderPrevious,accumulator/tick),renderAt=coopStarting?coopRenderPosition(s,baseRender,worlds[0].blocks,dynamic):baseRender;
  const eye=[renderAt[0],renderAt[1]+s.viewHeight+bob-(settings.motion?(s.landKick??0)*.4:0),renderAt[2]];
  const view=facing;
  const visualTime=coopStarting?(s.coopVisualClock??s.elapsed):s.elapsed;

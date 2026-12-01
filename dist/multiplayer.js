@@ -1,9 +1,10 @@
-import {MOTION_VERSION,MAX_MOTION_BATCH,MAX_PENDING_MOTION,packMotion,motionPose} from './motion-input.js';
+import {MOTION_VERSION,MAX_MOTION_BATCH,MAX_PENDING_MOTION,packMotion,motionPose,unpackMotion,copyMotionState,MOTION_HZ} from './motion-input.js';
 import {cargoGlowCode} from './cargo-glow.js';
 import {basis} from './world.js';
 import {appendRemote,remoteAt} from './net-smoothing.js';
 import {downedMatrix} from './spectator.js';
 import {nudgeCoopPosition} from './movement.js';
+import {step} from './mission.js';
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v)),finite=(v,d=0)=>Number.isFinite(v)?v:d,blend=(a,b,t)=>a+(b-a)*t;
 export function sampleTiming(snap,sent,received){const rtt=Math.max(0,received-sent);if(![snap.serverReceived,snap.serverSent,snap.serverTime].every(Number.isFinite))return {sample:received-Math.min(rtt*.5,500),rtt};const processing=clamp(snap.serverSent-snap.serverReceived,0,rtt),transit=(rtt-processing)*.5,age=clamp(snap.serverSent-snap.serverTime+clamp(finite(snap.simLagMs),0,350),0,1300);return {sample:received-clamp(transit+age,0,1200),rtt};}
 export function pollDelay({rtt=120,players=2,collided=false,contention=0,dirty=false,playing=true,spectating=false,gap=0,random=Math.random()}){if(!playing)return 850+random*80;if(collided)return Math.min(220,35+24*contention)+random*45;if(spectating)return clamp(260-rtt,45,210)+random*22;const pressure=players>2&&gap>250?Math.min(65,(gap-250)*.18):0,target=(players>2?145:120)+pressure;return dirty?Math.max(12,30-rtt)+random*5:clamp(target-rtt,16,100)+random*18;}
@@ -137,8 +138,27 @@ function historyAt(s,time){
  for(let i=1;i<h.length;i++)if(h[i].t>=time){const a=h[i-1],b=h[i],u=clamp((time-a.t)/Math.max(1,b.t-a.t),0,1);return {...Object.fromEntries(['x','y','z','cx','cz'].map(k=>[k,blend(a[k],b[k],u)])),grounded:(u<.5?a:b).grounded,vault:(u<.5?a:b).vault};}
  return h[h.length-1];
 }
-export function applyCoopSnapshot(s,snap,first=false){
+// Rebuild the current predicted physics state from the exact acknowledged tick,
+// not a horizontal translation of an already divergent collision/velocity state.
+function replayAcknowledgedMotion(s,snap,blocks,client){
+ const base=snap.self.motionPhysics,frames=client?.motionFrames;
+ if(!base||!blocks||!Array.isArray(frames)||client.motionEpoch!==snap.motionEpoch||!snap.netMotionAdvanced||frames.length>MAX_PENDING_MOTION)return false;
+ let seq=snap.motionAck;const decoded=[];for(const entry of frames){const frame=unpackMotion(entry.frame);if(!frame||frame.seq!==++seq)return false;decoded.push(frame);}if(seq!==client.motionSeq)return false;
+ const shadow=copyMotionState({...s,netAppliedX:0,netAppliedZ:0,coopPrediction:true,skipLockerAdvance:true,slideRequested:false},base),poses=[];
+ for(let i=0;i<frames.length;i++){const frame=decoded[i];shadow.yaw=frame.yaw;shadow.pitch=frame.pitch;shadow.slideRequested=frame.slide;step(shadow,frame.keys,blocks,1/MOTION_HZ,frame.jump);poses.push(motionPose(shadow,frames[i].pose.t));}
+ if(!['x','y','z','vx','vy','vz'].every(k=>Number.isFinite(shadow[k])))return false;
+ const old=[s.x,s.y,s.z],offset=s.netViewOffset??[0,0],dx=old[0]-shadow.x,dz=old[2]-shadow.z,requested=[offset[0]+dx,offset[1]+dz],len=Math.hypot(...requested),scale=Math.min(1,.30/Math.max(len,1e-9));
+ const pendingSlide=s.slideRequested;copyMotionState(s,shadow);s.slideRequested=pendingSlide;
+ s.netRebaseDistance=Math.hypot(dx,old[1]-s.y,dz);s.netViewOffset=requested.map(v=>v*scale);s.netViewJump=Math.hypot(requested[0]-s.netViewOffset[0],old[1]-s.y,requested[1]-s.netViewOffset[1]);
+ s.netAppliedX=s.netAppliedZ=0;s.netCorrection=[0,0];s.netCorrectionAt=null;s.netHistory=[];s.netBlockedSince=null;s.netRecoveryNeeded=false;
+ for(let i=0;i<frames.length;i++)frames[i].pose=poses[i];
+ return true;
+}
+// Camera smoothing is presentation-only; it cannot modify collision or cargo coordinates.
+export function coopRenderPosition(s,position,blocks,dynamic){const offset=s.netViewOffset;if(!offset||Math.hypot(...offset)<.001)return position;const view={...s,x:position[0],y:position[1],z:position[2]};nudgeCoopPosition(view,blocks,offset[0],offset[1],dynamic);return [view.x,position[1],view.z];}
+export function applyCoopSnapshot(s,snap,first=false,blocks=null,client=null){
  if(!s||!snap?.self)return;
+ s.netRebaseDistance=0;s.netViewJump=0;
  const v=snap.self,hidden=!!snap.players.find(p=>p.id===snap.you)?.hidden,oldHidden=!!s.coopHidden;
  const now=finite(snap.netReceived,performance.now()),sampleAt=finite(snap.netSample,now);
  const history=snap.motionMode?snap.netMotionPose??null:historyAt(s,sampleAt),age=clamp((now-sampleAt)/1000,0,.28);
@@ -170,6 +190,7 @@ export function applyCoopSnapshot(s,snap,first=false){
  s.netRecoveryNeeded=!hard&&((reliable&&stationary&&err>4.25&&blocked&&now-(s.netDivergenceSince??now)>2500)||(verticalConflict&&stationary&&now-s.netFloorSince>1800)||(reliable&&stationary&&mismatch&&sameLocalFloor&&now-(s.netMismatchAt??now)>2500&&vertical>.85));
  if(hard){
   for(const k of ['x','y','z','vx','vy','vz','grounded','bodyHeight','steps','vault','onRail'])s[k]=v[k]??(k==='vault'?null:s[k]);
+  if(v.motionPhysics)copyMotionState(s,v.motionPhysics);s.netViewOffset=[0,0];
   s.netHistory=[];s.netAppliedX=s.netAppliedZ=0;s.netCorrection=[0,0];s.netCorrectionAt=null;s.netAckResidual=0;s.netAckVertical=0;s.netMismatchAt=null;s.netDivergenceSince=null;s.netBlockedSince=null;s.netFloorSince=null;s.netHardCorrections=(s.netHardCorrections??0)+(first||revived||v.failed||hidden!==oldHidden?0:1);
  }else if(snap.motionMode&&(snap.netMotionBacklog??0)>30){
   s.netCorrection=[0,0];s.netCorrectionAt=null;
@@ -194,6 +215,7 @@ export function applyCoopSnapshot(s,snap,first=false){
  s.signalCooldownUntil=v.signalCooldownUntil??0;s.signalPulseUntil=v.signalPulseUntil??0;
  if(hard){s.slideTime=v.slideTime??0;s.slideCooldown=v.slideCooldown??0;s.slideExit=v.slideExit??0;s.slideRequested=false;}
  s.skipLockerAdvance=true;s.coopPrediction=true;s.coopHidden=hidden;s.id=snap.you;
+ if(!hard&&!hidden&&snap.motionMode)replayAcknowledgedMotion(s,snap,blocks,client);
  s.haunt=(snap.haunt??[]).map(a=>{
   const old=s.haunt?.find(p=>p.kind===a.kind),elapsed=snap.elapsed??0;
   const fresh=!old||Math.hypot(old.x-a.x,old.z-a.z)>5||a.age+.15<(old.netAgeBase??old.age);
@@ -203,6 +225,8 @@ export function applyCoopSnapshot(s,snap,first=false){
  });
 }
 export function advanceCoopPrediction(s,blocks,dynamic,dt,now){
+ // Visual-only smoothing has no effect on the next input's physics.
+ if(s.netViewOffset){const len=Math.hypot(...s.netViewOffset),next=Math.max(0,len-Math.min(len,.65*dt));s.netViewOffset=s.netViewOffset.map(v=>len>0?v*next/len:0);}
  // A stale target must not pull a moving or stopped worker during a network stall.
  if(Number.isFinite(s.netCorrectionAt)&&now-s.netCorrectionAt>450){s.netCorrection=[0,0];s.netBlockedSince=null;s.netCorrectionAt=null;}
  if(!s.coopHidden&&!!s.grounded===!!s.netGrounded&&!s.vault&&s.netCorrection){
