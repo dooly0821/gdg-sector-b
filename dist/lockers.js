@@ -1,10 +1,13 @@
 import {expandedLayout,EXTENSION_LOCKERS} from './map-layout.js';
 import {DENSE_LOCKERS} from './density.js';
+import {EXTRA_LOCKER_POINTS} from './low-shelters.js';
 import {World,basis,dot} from './world.js';
 import {traceBox} from './contact.js';
 export const LOCKERS=Object.freeze([[-12.6,-17.1],[-40.7,.4],[-9,42.2],[-38.3,53],[-38,63.1],[13.5,58.9],...DENSE_LOCKERS].map(([x,z],i)=>Object.freeze({x,z,id:i+1})));
 const ALL_LOCKERS=Object.freeze([...LOCKERS,...EXTENSION_LOCKERS.map(([x,z],i)=>Object.freeze({x,z,id:LOCKERS.length+i+1}))]);
-export const lockersFor=level=>expandedLayout(level)?ALL_LOCKERS:LOCKERS;
+const NEW_LOCKERS=EXTRA_LOCKER_POINTS.map(([x,z],i)=>Object.freeze({x,z,id:ALL_LOCKERS.length+i+1}));
+const NORMAL_PLUS=Object.freeze([...LOCKERS,...NEW_LOCKERS]),HARD_PLUS=Object.freeze([...ALL_LOCKERS,...NEW_LOCKERS]);
+export const lockersFor=level=>level?.layoutRevision===4?(expandedLayout(level)?HARD_PLUS:NORMAL_PLUS):(expandedLayout(level)?ALL_LOCKERS:LOCKERS);
 const W=1.16,D=1.12,H=2.12,half=W/2,front=D/2,span=W-.09;
 const clamp=(x,a,b)=>Math.max(a,Math.min(b,x));
 const hinge=l=>[l.x-half+.045,l.z-front];
@@ -47,8 +50,8 @@ function door(l,open){
 }
 const cache=new WeakMap();
 export function lockerDoorBlocks(s){
- const rev=s.lockerRevision??0,wide=expandedLayout(s),old=cache.get(s);if(old?.rev===rev&&old.wide===wide&&old.lockers===s.lockers)return old.blocks;
- const blocks=lockersFor(s).flatMap(l=>door(l,state(s,l).open));cache.set(s,{rev,wide,lockers:s.lockers,blocks});return blocks;
+ const rev=s.lockerRevision??0,wide=expandedLayout(s),old=cache.get(s);if(old?.rev===rev&&old.wide===wide&&old.layout===s.layoutRevision&&old.lockers===s.lockers)return old.blocks;
+ const blocks=lockersFor(s).flatMap(l=>door(l,state(s,l).open));cache.set(s,{rev,wide,layout:s.layoutRevision,lockers:s.lockers,blocks});return blocks;
 }
 export function lockerLayers(s,group){return lockersFor(s).map(l=>{const [x,z]=hinge(l),a=state(s,l).open*Math.PI*.5,m=new Float32Array([...basis(0,a,0).flatMap(v=>[...v,0]),x,0,z,1]);return {group,matrix:m,root:[l.x,1,l.z],prop:true};});}
 export function insideLocker(s,l){return Math.abs(s.x-l.x)<.28&&s.z>l.z-.22&&s.z<l.z+.23&&s.y>=-.02&&s.y<.26;}
@@ -60,8 +63,8 @@ export function lockerTarget(s,blocks=[]){
  const eye=[s.x,s.y+(s.bodyHeight??1.7)-.12,s.z],f=[-Math.sin(s.yaw),0,-Math.cos(s.yaw)];
  return lockersFor(s).filter(l=>{
   const dx=l.x-s.x,dz=l.z-front-s.z,d=Math.hypot(dx,dz);
-  if(s.z>l.z-.27||d>1.85||d<.01||dot(f,[dx/d,0,dz/d])<.55)return false;
-  return !blocks.some(b=>traceBox(eye,[l.x,1.25,l.z-front-.065],b)<.96);
+  if(s.z>l.z-.24||d>2.35||d<.01||dot(f,[dx/d,0,dz/d])<.35)return false;
+  return [-.36,0,.36].some(offset=>[.65,1.15,1.65].some(y=>!blocks.some(b=>traceBox(eye,[l.x+offset,y,l.z-front-.065],b)<.96)));
  }).sort((a,b)=>Math.hypot(s.x-a.x,s.z-a.z)-Math.hypot(s.x-b.x,s.z-b.z))[0]??null;
 }
 const overlap=(s,b)=>s.y+.04<b[5]&&s.y+(s.bodyHeight??1.7)>b[4]&&Math.hypot(s.x-clamp(s.x,b[0],b[2]),s.z-clamp(s.z,b[1],b[3]))<.262;

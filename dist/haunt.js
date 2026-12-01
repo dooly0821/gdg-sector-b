@@ -7,6 +7,7 @@ import {HUNT_PROFILE,clearObservation,observePlayer,pursueVisible,lostTrail,sear
 import {DRESSING_HIDE} from './dressing.js';
 import {parcelBlocks} from './mission.js';
 import {docksFor} from './dispatch-bays.js';
+import {shelfRefuge} from './low-shelters.js';
 import {closedLocker,lockerDoorBlocks,lockerEntry} from './lockers.js';
 import {HIDING_POINTS,REFUGES} from './annex.js';
 import {worldBounds} from './movement.js';
@@ -256,7 +257,8 @@ export function updateHaunt(root,blocks,rootForward,dt,rng=Math.random){
    return;
   }
   const hiding=closedLocker(s),entry=hiding?lockerEntry(hiding):null;
-  const safe=s.grounded&&REFUGES.some(([x,y,z,r])=>Math.abs(s.y-y)<.09&&Math.hypot(s.x-x,s.z-z)<r);
+  const shelfSafe=(difficulty.level==='easy'||difficulty.level==='normal')&&i!==2&&shelfRefuge(s,local);
+  const safe=shelfSafe||s.grounded&&REFUGES.some(([x,y,z,r])=>Math.abs(s.y-y)<.09&&Math.hypot(s.x-x,s.z-z)<r);
   const protectedHit=()=>s.netHitProtected||(s.hitProtectedUntil??0)>root.elapsed||s.hauntCooldown>0;
   // A valid decoy interrupts ground pursuit, even a close windup/charge.
   // Do not teleport a climbing or already captured creature.
@@ -267,6 +269,7 @@ export function updateHaunt(root,blocks,rootForward,dt,rng=Math.random){
    actor.state='lure';actor.pursuit=false;actor.warningHold=null;actor.strikePoints=null;actor.chargeTarget=null;actor.lastKnown=null;actor.inspect=null;actor.searchPoint=null;actor.timer=0;actor.navDelay=0;actor.navPath=null;actor.navJob=null;actor.recoverPoint=null;clearObservation(actor);
   }
   const investigating=!!actor.signalPoint&&!actor.climb;
+  if(shelfSafe&&!investigating&&actor.pursuit){actor.pursuit=false;actor.state='patrol';actor.lastKnown=null;actor.warningHold=null;actor.strikePoints=null;actor.navPath=null;actor.navJob=null;actor.climb=null;actor.navDelay=0;clearObservation(actor);}
   if(actor.warningHold&&!investigating){
    const torchRepels=(i===0||i===3)&&(s.flashAmount??0)>.25&&lightSense(local,actor,s,forward)>.25;
    if(i===3&&s.horrorEvent?.type==='drop'&&s.elapsed-s.horrorEvent.time<.55&&dist<4){actor.warningHold=null;actor.state='disappear';return;}
@@ -277,8 +280,8 @@ export function updateHaunt(root,blocks,rootForward,dt,rng=Math.random){
    }
    actor.warningHold=null;actor.state='recovery';actor.timer=.12;actor.strikePoints=null;
   }
-  const climb=investigating?null:updateClimber(actor,s,nav,local,dt,!!hiding);
-  if(climb?.handled){if(actor.state==='disappear')return;if(climb.hit&&!hiding&&!s.failed&&!protectedHit()&&warnedForCapture(s,actor,root.elapsed)){captured=type.name;captureWorker(s,actor);}return;}
+  const climb=investigating||shelfSafe?null:updateClimber(actor,s,nav,local,dt,!!hiding);
+  if(climb?.handled){if(actor.state==='disappear')return;if(climb.hit&&!hiding&&!safe&&!s.failed&&!protectedHit()&&warnedForCapture(s,actor,root.elapsed)){captured=type.name;captureWorker(s,actor);}return;}
   const pursuit=actor.pursuit??false,torchOn=(s.flashAmount??0)>.25;
   const detectRange=type.range*difficulty.range*1.04*(zonePower(root,s.x,s.z)<.5&&!torchOn?.76:1)*(s.bodyHeight<1.2&&!torchOn?.67:1);
   const near=dist<5.5,range=pursuit?24+(difficulty.count-1)*2:Math.max(5.5,detectRange);
@@ -295,7 +298,7 @@ export function updateHaunt(root,blocks,rootForward,dt,rng=Math.random){
   const seen=!investigating&&(!hiding&&!safe&&actor.seenCache&&(dist<range||torchOn&&dist<type.range*difficulty.range+4)||lit);
   const acquired=seen&&!pursuit;
   const noise=s.noise,hearing=[1.12,1.55,.85,.95][i]*difficulty.hearing*profile.hearing;
-  const heard=!investigating&&!hiding&&noise&&s.elapsed-noise.time<.55&&Math.hypot(noise.x-actor.x,noise.z-actor.z,noise.y-eyeHeights[i])<noise.radius*hearing;
+  const heard=!investigating&&!hiding&&!shelfSafe&&noise&&s.elapsed-noise.time<.55&&Math.hypot(noise.x-actor.x,noise.z-actor.z,noise.y-eyeHeights[i])<noise.radius*hearing;
   if(!hiding&&actor.lockerId){
    const done=actor.lockerDone;
    if(done){const route=routes.filter(path=>path.every(p=>Math.hypot(p[0]-s.x,p[1]-s.z)>9)).sort((a,b)=>Math.hypot(a[0][0]-actor.x,a[0][1]-actor.z)-Math.hypot(b[0][0]-actor.x,b[0][1]-actor.z))[0];if(route){actor.path=route;actor.pathIndex=0;}}
