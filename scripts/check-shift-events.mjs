@@ -23,7 +23,7 @@ for(const level of ['easy','normal','hard','hell']){
  const dark=worldLighting(state);
  assert(Math.abs(eventLighting(state).power-.09)<1e-9);assert.equal(dark.torch,1);
  if(level==='hard'||level==='hell'){assert.equal(on.ambientBoost,1);assert.equal(dark.ambientBoost,1);assert.equal(dark.power,eventLighting(state).power);assert.equal(dark.softwareLight,1);}
- else{assert(on.ambientBoost>1);assert(dark.power>.3&&dark.power<.6);assert(dark.ambientBoost<on.ambientBoost);assert(dark.softwareLight<on.softwareLight);}
+ else{const easy=level==='easy',oldBoost=easy?1.65:1.40,oldPower=1-(1-.09)*(easy?.53:.66);assert.equal(on.ambientBoost,easy?2.10:1.75);assert(dark.power>oldPower&&dark.power<.7);assert(dark.ambientBoost>1+(oldBoost-1)*.09&&dark.ambientBoost<on.ambientBoost);assert(dark.softwareLight>(1+(oldBoost-1)*.09)*(.35+.65*oldPower)&&dark.softwareLight<on.softwareLight);}
  state.elapsed=10;assert.deepEqual(worldLighting(state),on);
  console.log('PASS LIGHTING '+level+' '+JSON.stringify({on,dark}));
 }
