@@ -10,7 +10,9 @@ for(const level of ['normal','hard']){
  for(const r of routes){
   const {deck,top:y}=r,axis=r.axis===0?0:1,other=1-axis;
   const others=routes.filter(t=>t.id!==r.id).map(t=>[...t.deck,t.top-.2,t.top]);
-  const obstacles=[...base.blocks,...stairs,...others].filter(b=>b[4]<y+2.05&&b[5]>y-.2);
+  // Reserve the full swept headroom of every stair, not just its solid treads.
+  const headroom=stairs.filter(b=>b[8]?.id).map(b=>[b[0]-.38,b[1]-.38,b[2]+.38,b[3]+.38,b[5],b[5]+2.05]);
+  const obstacles=[...base.blocks,...stairs,...others,...headroom].filter(b=>b[4]<y+2.05&&b[5]>y-.2);
   const bounds=r.zone==='B'?[-13.5,-20,13,20]:r.zone==='D-03'?[-41,23,-16.5,52]:r.zone==='D-02'?[-13.5,23,13,52]:r.zone==='E-01'?[-41,79,-16.5,100]:[-13.5,79,13,100];
   const clear=(x,z)=>x-half>=bounds[0]&&x+half<=bounds[2]&&z-half>=bounds[1]&&z+half<=bounds[3]&&!obstacles.some(b=>intersects([x-half,z-half,x+half,z+half,y-.2,y+2.05],b));
   const available=new Set();for(let x=Math.ceil(bounds[0]*2)/2;x<=bounds[2];x+=step)for(let z=Math.ceil(bounds[1]*2)/2;z<=bounds[3];z+=step)if(clear(x,z))available.add(key(x,z));

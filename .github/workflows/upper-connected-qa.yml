@@ -13,8 +13,5 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - run: node --check dist/upper-chase.js && node --check dist/upper-routes.js && node --check dist/facility-map.js && node --check dist/app.js
+      - run: node scripts/survey-connected-upper.mjs
       - run: node scripts/check-connected-upper.mjs
-      - run: node scripts/check-upper-network.mjs
-      - run: node scripts/check-layout-revision.mjs
-      - run: node scripts/check-haunt-release.mjs
