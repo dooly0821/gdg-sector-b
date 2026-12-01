@@ -10,10 +10,18 @@ jobs:
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
       - run: node scripts/survey-new-bays.mjs
       - run: node scripts/check-session-balance.mjs
-      - run: QA_CASE=motion node scripts/check-endurance-12min.mjs
       - run: node scripts/check-haunt-release.mjs
+      - run: QA_CASE=motion node scripts/check-endurance-12min.mjs
+      - if: always()
+        run: |
+          git worktree add --detach /tmp/gdg-baseline ce30be102afe76c819f73cecffa1f86efb378e43
+          cp scripts/check-endurance-12min.mjs /tmp/gdg-baseline/scripts/
+          cd /tmp/gdg-baseline
+          QA_CASE=motion node scripts/check-endurance-12min.mjs

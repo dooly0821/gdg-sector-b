@@ -65,7 +65,7 @@ if(test==='motion'){
   for(let i=0;i<3;i++){
    const s=locals[i],c=clients[i],phase=Math.floor((frame+i*43)/90)%8,keys=new Set([['KeyW','ShiftLeft'],['KeyD'],['KeyS'],['KeyA'],['KeyW','ShiftLeft'],['KeyC','KeyW'],[],['KeyW']][phase]);
    const yaw=(i*.7+Math.floor(frame/180)*.83)%(Math.PI*2),pitch=0,jump=frame%120===45,slide=frame%240===100;
-   s.yaw=yaw;s.pitch=pitch;const x=s.x,y=s.y,z=s.z;if(slide)s.slideRequested=true;step(s,keys,blocks,1/60,jump);maxWarp=Math.max(maxWarp,Math.hypot(s.x-x,s.z-z));vertical=Math.max(vertical,s.y-y);
+   s.yaw=yaw;s.pitch=pitch;const x=s.x,y=s.y,z=s.z;if(slide)s.slideRequested=true;step(s,keys,blocks,1/60,jump);maxWarp=Math.max(maxWarp,Math.hypot(s.x-x,s.z-z));if(s.y-y>vertical){vertical=s.y-y;if(vertical>.26)console.log('VERTICAL_PEAK '+JSON.stringify({frame,i,before:[x,y,z],after:[s.x,s.y,s.z],vy:s.vy,grounded:s.grounded,keys:[...keys],jump,slide}));}
    c.recordMotion(s,keys,jump,slide,100000+frame/60*1000);maxPending=Math.max(maxPending,c.motionFrames.length);
   }
   const interval=frame%60===0||frame%15===0&&frame%120!==15;if(!interval)continue;
