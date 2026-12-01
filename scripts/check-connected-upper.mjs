@@ -52,6 +52,7 @@ for(const level of ['easy','normal','hard','hell']){
      ghostMax=Math.max(ghostMax,d([a.x,a.z],[prev[0],prev[2]]));ghostVertical=Math.max(ghostVertical,Math.abs((a.surfaceY??0)-prev[1]));
      if(!res&&a.climb===null)break;
     }
+    if(!hit)console.log('CHASE_BLOCKED '+JSON.stringify({id:r.id,kind,actor:a,near:queryBlocks(nav,a.x-.7,a.z-.7,a.x+.7,a.z+.7).filter(b=>b[4]<(a.surfaceY??0)+2.1&&b[5]>(a.surfaceY??0)).map(b=>b.slice(0,9))}));
     assert(hit,'ghost cannot reach end '+JSON.stringify({level,id:r.id,kind,goal,actor:a}));
     s.x=entry[0];s.z=entry[1];s.y=0;
     for(let n=0;n<5400&&a.climb;n++)updateUpperChase(a,s,nav,1/60);
