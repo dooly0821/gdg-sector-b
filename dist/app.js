@@ -257,15 +257,17 @@ function updateRescueMarkers(s,eye,down=null,me=null){
  }
  for(const el of [...host.children])if(!seen.has(el.dataset.player))el.remove();
 }
-function spectateFrame(now,dt){
+function spectateFrame(now,dt,rawDt=dt){
  const s=session,snap=coop?.snapshot,p=spectatorTarget(snap?.players,snap?.you,spectateId);if(!p){raf=requestAnimationFrame(frame);return;}
  spectateId=p.id;const visual=remoteAt(coop.remoteTracks.get(p.id),now,true)??p;
  const observed={...visual,id:p.id,hidden:p.hidden};spectateCamera=spectatorCamera(observed,worlds[0].blocks,spectateCamera,dt,lockerDoorBlocks(s));
  const {eye,view}=spectateCamera;interpolateCoopHaunt({...s,x:observed.x,z:observed.z},dt,now);
  s.coopVisualClock=(s.coopVisualClock??s.elapsed)+dt;
  const lighting=worldLighting(s),actors=peerLayers(coop,observed,dt,TEAM_WORKER_GROUP,p.id);
+ adaptiveFrame(s,rawDt*1000,now,true);
  const pose={hands:[],actors:[...hauntLayers(s,name=>renderer?.skins?.has(name)),...lockerLayers(s,LOCKER_DOOR_GROUP),...actors],rescueActors:rescueLayers(snap.players,snap.you,TEAM_WORKER_GROUP),spectating:true,clock:s.coopVisualClock,gridPower:lighting.power,ambientBoost:lighting.ambientBoost,softwareLight:lighting.softwareLight,zonePowers:zonePowers(s),localPower:zonePower(s,observed.x,observed.z),flashlight:0,lowCostShadow:true,adaptiveLite:(s.adaptiveScale??1)<=.70};
- renderer.render(eye,view,parcelPositions(s,-1,Boolean(renderer.gl)),pose,settings.scale*Math.min(.85,s.adaptiveScale??1));
+ const perfRenderStart=performance.now();renderer.render(eye,view,parcelPositions(s,-1,Boolean(renderer.gl)),pose,settings.scale*Math.min(.85,s.adaptiveScale??1));
+ s.frameDiagnostics={physicsMs:0,renderCpuMs:performance.now()-perfRenderStart,frameMs:rawDt*1000,worldDraws:renderer.worldDrawStats?.draws,worldInstances:renderer.worldDrawStats?.instances,adaptiveScale:s.adaptiveScale??1,spectating:true};
  updateRescueMarkers(s,eye);textIfChanged($('#spectator-name'),p.name+(p.hidden?' · 은신 중':''));textIfChanged($('#delivered'),deliveryCount(s)+' / '+missionTotal(s));textIfChanged($('#taskLine'),'팀원 구조 대기 · 3인칭 관전');textIfChanged($('#hud-sector'),sectorName(observed));
  if(now-(s.lastCoopHud??-1000)>=150){s.lastCoopHud=now;updateHud({...s,...observed,failed:false},false,deliveryCount(s),missionTotal(s),plan,now,settings.hints,mapMarkersNow,worlds[0].blocks);}
  if(s.hauntSounds)s.hauntSounds.length=0;
@@ -371,7 +373,7 @@ function targetCorners(pos,dock){
  return [Math.min(...xx),Math.min(...yy),Math.max(...xx)-Math.min(...xx),Math.max(...yy)-Math.min(...yy)];
 }
 const textIfChanged=(el,value)=>{if(el&&el.textContent!==value)el.textContent=value;};
-function frame(now){if(mode!=='game')return;const rawDt=Math.max(0,(now-last)/1000),dt=Math.min(.067,rawDt);last=now;const s=session;if(document.hidden){clearThreatHud();clearSignalFeedback($('#signal-markers'),$('#signal-status'));accumulator=0;s.renderPrevious=null;raf=requestAnimationFrame(frame);return;}if(coopStarting&&s.failed){spectateFrame(now,dt);return;}
+function frame(now){if(mode!=='game')return;const rawDt=Math.max(0,(now-last)/1000),dt=Math.min(.067,rawDt);last=now;const s=session;if(document.hidden){clearThreatHud();clearSignalFeedback($('#signal-markers'),$('#signal-status'));accumulator=0;s.renderPrevious=null;raf=requestAnimationFrame(frame);return;}if(coopStarting&&s.failed){spectateFrame(now,dt,rawDt);return;}
  if(keys.has('ArrowLeft'))s.yaw+=dt*1.65;if(keys.has('ArrowRight'))s.yaw-=dt*1.65;if(keys.has('ArrowUp'))s.pitch=Math.min(CONFIG.pitchLimit,s.pitch+dt);if(keys.has('ArrowDown'))s.pitch=Math.max(-CONFIG.pitchLimit,s.pitch-dt);
  const perfStart=performance.now();const was=s.steps;const tick=1/(coopStarting?60:PHYSICS.hz);if(coopStarting&&coop?.snapshot?.phase!=='playing'){accumulator=0;s.renderPrevious=null;s.vx=s.vz=s.vy=0;}else if(s.encounterHit){keys.clear();jump=false;s.vx=s.vz=s.vy=0;accumulator=0;s.renderPrevious=null;}else{const budget=frameBudget(rawDt,accumulator,tick);for(let i=0;i<budget.steps;i++){
  if(coopStarting&&coop&&!coop.canRecordMotion()){s.renderPrevious=null;if(now-(s.motionWaitNotice??-3000)>2500){s.motionWaitNotice=now;say('서버 입력 갱신 대기 중 · 연결 상태를 확인하세요.',2);}break;}

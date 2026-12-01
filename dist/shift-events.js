@@ -46,10 +46,12 @@ export function eventLighting(s){
 export function worldLighting(s){
  const lighting=eventLighting(s),level=normalizeDifficulty(s?.difficultyLevel);
  if(level==='hard'||level==='hell')return {...lighting,ambientBoost:1,softwareLight:1};
- const boost=level==='easy'?1.65:1.40;
+ // Visual assistance only: preserve the gameplay event and zone power states.
+ const boost=level==='easy'?2.10:1.75;
  const blackout=s.shiftEvents?.active?.kind==='blackout';
- const power=blackout?1-(1-lighting.power)*(level==='easy'?.53:.66):lighting.power;
- return {...lighting,power,ambientBoost:1+(boost-1)*lighting.power,softwareLight:(1+(boost-1)*lighting.power)*(.35+.65*power)};
+ const power=blackout?1-(1-lighting.power)*(level==='easy'?.42:.55):lighting.power;
+ const ambientBoost=1+(boost-1)*(blackout?.20+.80*lighting.power:lighting.power);
+ return {...lighting,power,ambientBoost,softwareLight:ambientBoost*(.35+.65*power)};
 }
 export function specialLabel(s,index){
  const type=s.cargo?.[index]?.special;if(!SPECIAL[type])return '';
