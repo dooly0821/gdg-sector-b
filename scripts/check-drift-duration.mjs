@@ -81,9 +81,9 @@ assert.equal(cameraChanges,0);assert.equal(staleCaptures,0);assert(maxShift<.5);
 const failures=[];for(const [i,d] of drift.entries()){if(d.peak1s>.67)failures.push(`worker ${i}: >0.67m correction in 1s (${d.peak1s})`);if(d.peakReverse1s>.18)failures.push(`worker ${i}: >0.18m reverse correction in 1s (${d.peakReverse1s})`);if(d.peakBurstDistance>1.2)failures.push(`worker ${i}: >1.2m continuous correction (${d.peakBurstDistance})`);}
 if(!(spawns>0&&pursuit>0))failures.push('natural threat missing');
 // The visible correction cap alone must not conceal a divergent authoritative pose.
-if(maxAckResidual>2)failures.push(`authoritative residual exceeds 2m (${maxAckResidual})`);
-if(maxRebase>.50)failures.push(`physics replay displacement exceeds 0.50m (${maxRebase})`);
-if(maxViewJump>.25)failures.push(`estimated visual discontinuity exceeds 0.25m (${maxViewJump})`);
-if(maxActualViewJump>.25)failures.push(`collision-safe rendered camera discontinuity exceeds 0.25m (${maxActualViewJump})`);
+if(maxAckResidual>.001||maxAckVertical>.001)failures.push(`authoritative checkpoint differs by >1mm (${maxAckResidual} horizontal, ${maxAckVertical} vertical)`);
+if(maxRebase>.05)failures.push(`physics replay displacement exceeds 0.05m (${maxRebase})`);
+if(maxViewJump>.05)failures.push(`estimated visual discontinuity exceeds 0.05m (${maxViewJump})`);
+if(maxActualViewJump>.05)failures.push(`collision-safe rendered camera discontinuity exceeds 0.05m (${maxActualViewJump})`);
 if(cargoWorldMiss)failures.push(`server-issued cargo world expired or missing (${cargoWorldMiss})`);
 assert.equal(failures.length,0,failures.join('; '));

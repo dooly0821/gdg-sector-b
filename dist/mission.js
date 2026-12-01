@@ -111,13 +111,14 @@ export function parcelBlocks(s){
  const blocks=parcelPositions(s).map(([x,y,z])=>[x-w,z-d,x+w,z+d,y,y+h,'climb']);
  parcelBlockCache.set(states,{cargo:s.cargo,wide,revision,states:states.slice(),order:order.slice(),parked:Object.fromEntries(Object.entries(parked).map(([i,p])=>[i,p.slice()])),bays:{...bays},blocks});return blocks;
 }
-// Cargo collision context is optional and server-issued for delayed co-op inputs.
-// Locker, static-world and gameplay interaction authority remain current.
+// Dynamic collision context is optional and server-issued for delayed co-op inputs.
+// Static geometry and gameplay interaction authority remain current.
 export function step(s,keys,blocks,dt,jump=false,cargoWorld=null){
- const dynamic=sceneBlocks.has(blocks)?parcelBlocks(cargoWorld??s).filter(b=>b[0]<s.x+3&&b[2]>s.x-3&&b[1]<s.z+3&&b[3]>s.z-3):[];
+ const collision=cargoWorld??s;if(cargoWorld){collision.x=s.x;collision.y=s.y;collision.z=s.z;}
+ const dynamic=sceneBlocks.has(blocks)?parcelBlocks(collision).filter(b=>b[0]<s.x+3&&b[2]>s.x-3&&b[1]<s.z+3&&b[3]>s.z-3):[];
  if(!s.skipLockerAdvance)advanceLockers(s,dt);
- if(sceneBlocks.has(blocks))dynamic.push(...lockerDoorBlocks(s).filter(b=>b[0]<s.x+3&&b[2]>s.x-3&&b[1]<s.z+3&&b[3]>s.z-3));
- if(closedLocker(s)){s.vx=s.vz=s.vy=0;s.jumpBuffer=0;s.slideTime=0;s.slideExit=0;s.slideRequested=false;s.slideCooldown=Math.max(0,(s.slideCooldown??0)-dt);s.elapsed+=dt;return;}
+ if(sceneBlocks.has(blocks))dynamic.push(...lockerDoorBlocks(collision).filter(b=>b[0]<s.x+3&&b[2]>s.x-3&&b[1]<s.z+3&&b[3]>s.z-3));
+ if(closedLocker(collision)){s.vx=s.vz=s.vy=0;s.jumpBuffer=0;s.slideTime=0;s.slideExit=0;s.slideRequested=false;s.slideCooldown=Math.max(0,(s.slideCooldown??0)-dt);s.elapsed+=dt;return;}
  const grounded=s.grounded,vy=s.vy,previousStep=Math.floor(s.steps/.90);
  move(s,keys,blocks,dt,jump,surface,dynamic,cargoWorld?cargoWorld.carried:s.carried);
  const speed=Math.hypot(s.vx,s.vz);

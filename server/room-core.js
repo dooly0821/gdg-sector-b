@@ -115,11 +115,11 @@ function command(room,p,cmd){
  }
  syncShared(room,p);detach(p);
 }
-// Short, immutable server-issued cargo collision checkpoints. Input frames may
+// Short, immutable server-issued cargo and locker collision checkpoints. Input frames may
 // refer only to a version actually issued to that worker, never to client geometry.
-const CARGO_WORLD_TTL=3500,CARGO_WORLD_LIMIT=32;
+const CARGO_WORLD_TTL=3500,CARGO_WORLD_LIMIT=64;
 function issueCargoWorld(room,p){
- const q=room.shared,now=room.lastTick,world={states:q.states,parked:q.parked??{},deliveryOrder:q.deliveryOrder??[],deliveryBays:q.deliveryBays??{},carried:Object.fromEntries(Object.values(room.players).map(v=>[v.id,v.state.carried??-1]))},data=JSON.stringify(world);
+ const q=room.shared,now=room.lastTick,world={states:q.states.map(v=>v==='AVAILABLE'?'A':v==='CARRIED'?'C':'D').join(''),parked:q.parked??{},deliveryOrder:q.deliveryOrder??[],deliveryBays:q.deliveryBays??{},carried:Object.fromEntries(Object.values(room.players).map(v=>[v.id,v.state.carried??-1])),lockers:Object.fromEntries(Object.entries(q.lockers??{}).filter(([,v])=>v.open!==0||v.target!==0)),lockerRevision:q.lockerRevision??0},data=JSON.stringify(world);
  const history=(room.cargoWorldHistory??=[]);let entry=history.at(-1);
  if(!entry||entry.data!==data){entry={id:(room.cargoWorldSeq??0)+1,data,at:now};room.cargoWorldSeq=entry.id;history.push(entry);}else entry.at=now;
  while(history.length>CARGO_WORLD_LIMIT||history.length>1&&now-history[0].at>CARGO_WORLD_TTL)history.shift();
@@ -132,7 +132,7 @@ function motionCargoWorld(room,p,id,now,cache){
  const issued=p.cargoWorldIssued?.find(v=>v.id===id),entry=room.cargoWorldHistory?.find(v=>v.id===id);
  if(!issued||!entry||now-issued.at>CARGO_WORLD_TTL||id<(p.cargoWorldAck??0)){p.cargoWorldMiss=(p.cargoWorldMiss??0)+1;return null;}
  p.cargoWorldAck=id;let context=cache.get(id);
- if(!context){const w=JSON.parse(entry.data);context={...w,cargo:room.shared.cargo,carried:w.carried[p.id]??-1,difficultyLevel:room.shared.difficultyLevel??'normal',layoutRevision:room.layoutRevision??1};cache.set(id,context);}
+ if(!context){const w=JSON.parse(entry.data);context={...w,states:Array.isArray(w.states)?w.states:[...w.states].map(v=>({A:'AVAILABLE',C:'CARRIED',D:'DELIVERED'})[v]),lockers:w.lockers??{},lockerRevision:w.lockerRevision??0,cargo:room.shared.cargo,carried:w.carried[p.id]??-1,difficultyLevel:room.shared.difficultyLevel??'normal',layoutRevision:room.layoutRevision??1};cache.set(id,context);}
  return context;
 }
 function simulateWorker(room,p,blocks,dt,keys,jump,active,cargoWorld=null){
@@ -165,7 +165,7 @@ function applyMotionBatch(room,p,motion,commands,now,initialGap=0){
   if(frame.seq!==(p.motionAck??0)+1||p.motionCredit<1-1e-6)break;
   const s=attach(room,p);s.yaw=frame.yaw;s.pitch=frame.pitch;if(frame.slide)s.slideRequested=true;
   const cargoWorld=motionCargoWorld(room,p,frame.cargoWorldId,now,cargoWorldCache),collision=cargoWorld??s;
-  const qa=typeof room.qaMotionTrace==='function',before=qa?copyMotionState({},s):null,worldBefore=qa?{states:collision.states.slice(),parked:JSON.stringify(collision.parked),deliveryOrder:collision.deliveryOrder.slice(),deliveryBays:JSON.stringify(collision.deliveryBays),lockerRevision:s.lockerRevision,carried:collision.carried}:null;
+  const qa=typeof room.qaMotionTrace==='function',before=qa?copyMotionState({},s):null,worldBefore=qa?{states:collision.states.slice(),parked:JSON.stringify(collision.parked),deliveryOrder:collision.deliveryOrder.slice(),deliveryBays:JSON.stringify(collision.deliveryBays),lockerRevision:collision.lockerRevision,carried:collision.carried}:null;
   simulateWorker(room,p,blocks,1/MOTION_HZ,frame.keys,frame.jump,active,cargoWorld);
   if(qa)room.qaMotionTrace(p,frame,before,copyMotionState({},s),worldBefore);
   detach(p);
