@@ -421,19 +421,21 @@ export function connectRoutes(routes){
  return routes;
 }
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
-export function deckGoal(r,x,z){let best=null,d=Infinity;for(const b of routeDecks(r)){const p=[clamp(x,b[0]+.42,b[2]-.42),clamp(z,b[1]+.42,b[3]-.42)],n=Math.hypot(x-p[0],z-p[1]);if(n<d){d=n;best=p;}}return best;}
+export function deckGoal(r,x,z){let best=null,d=Infinity;for(const b of routeDecks(r)){const p=[clamp(x,b[0]+.43,b[2]-.43),clamp(z,b[1]+.43,b[3]-.43)],n=Math.hypot(x-p[0],z-p[1]);if(n<d){d=n;best=p;}}return best;}
 // Every portal lies in the overlapping rectangles, with body clearance.
 // The graph is small and static; path selection needs no grid A* on the deck.
 const graphCache=new WeakMap();
 function graph(r){
  if(graphCache.has(r))return graphCache.get(r);
- const rects=routeDecks(r),adj=rects.map(()=>[]);
- for(let i=0;i<rects.length;i++)for(let j=i+1;j<rects.length;j++){const a=rects[i],b=rects[j],x0=Math.max(a[0],b[0]),x1=Math.min(a[2],b[2]),z0=Math.max(a[1],b[1]),z1=Math.min(a[3],b[3]);if(x1-x0<.82||z1-z0<.82)continue;const p=[(x0+x1)/2,(z0+z1)/2];adj[i].push({to:j,p});adj[j].push({to:i,p});}
+ const rects=routeDecks(r).map(b=>[b[0]+.43,b[1]+.43,b[2]-.43,b[3]-.43]),adj=rects.map(()=>[]);
+ for(let i=0;i<rects.length;i++)for(let j=i+1;j<rects.length;j++){const a=rects[i],b=rects[j],x0=Math.max(a[0],b[0]),x1=Math.min(a[2],b[2]),z0=Math.max(a[1],b[1]),z1=Math.min(a[3],b[3]);if(x1-x0<.04||z1-z0<.04)continue;const p=[(x0+x1)/2,(z0+z1)/2];adj[i].push({to:j,p});adj[j].push({to:i,p});}
  const g={rects,adj};graphCache.set(r,g);return g;
 }
 export function deckPath(r,from,to){
  const {rects,adj}=graph(r),start=rects.map((b,i)=>within(b,...from)?i:-1).filter(i=>i>=0),end=new Set(rects.map((b,i)=>within(b,...to)?i:-1).filter(i=>i>=0));
- if(!start.length||!end.size)return null;if(start.some(i=>end.has(i)))return [to];
+ if(!start.length){const p=deckGoal(r,...from);return p?[p]:null;}
+ if(!end.size){to=deckGoal(r,...to);for(let i=0;i<rects.length;i++)if(within(rects[i],...to,.0))end.add(i);}
+ if(!end.size)return null;if(start.some(i=>end.has(i)))return [to];
  // Weighted search minimises centreline distance while preserving continuous support.
  const q=start.map(i=>({i,cost:0,p:from,path:[]})),best=new Map(start.map(i=>[i,0]));
  while(q.length){q.sort((a,b)=>b.cost-a.cost);const n=q.pop();if(n.cost>best.get(n.i)+eps)continue;if(end.has(n.i))return [...n.path,to];for(const e of adj[n.i]){const cost=n.cost+Math.hypot(n.p[0]-e.p[0],n.p[1]-e.p[1]);if(cost>= (best.get(e.to)??Infinity)-eps)continue;best.set(e.to,cost);q.push({i:e.to,cost,p:e.p,path:[...n.path,e.p]});}}

@@ -18,7 +18,7 @@ function walkDeck(a,r,p,speed,dt,nav){
  // graph as the player changes corridor; never snap to a waypoint.
  const from=[a.x,a.z],path=deckPath(r,from,p);
  if(!path)return false;
- const next=path.find(q=>dist(from,q)>.055)??p;
+ const next=path.find(q=>dist(from,q)>.005)??path.at(-1)??p;
  move(a,next,speed,dt,nav,r.top);
  return dist([a.x,a.z],p)<.05;
 }
