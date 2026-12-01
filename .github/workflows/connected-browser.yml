@@ -1,0 +1,29 @@
+name: Connected WebGL regression
+on:
+  pull_request:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  frames:
+    runs-on: ubuntu-latest
+    timeout-minutes: 7
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {players: 1, level: easy}
+          - {players: 2, level: hard}
+          - {players: 3, level: normal}
+          - {players: 4, level: hell}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --no-save --no-package-lock playwright
+      - run: npx playwright install chromium
+      - run: node scripts/check-connected-browser.mjs
+        env:
+          QA_PLAYERS: ${{ matrix.players }}
+          QA_LEVEL: ${{ matrix.level }}

@@ -83,7 +83,7 @@ export function createScene(level='normal',revision=2,surveyUpper=false){
  const parcel=new World(),empty=new World(),carry=new World();buildParcel(parcel,0,0,0,CONFIG.parcelWidth);buildHands(empty,false);buildHands(carry,true);
  const flashlight=new World();buildFlashlight(flashlight);
  buildDressing(w);buildDenseDressing(w);markRunLanes(w);buildFacilityPanels(w,level);
- if(revision===2)buildUpperNetwork(w,level,[...cargoPools.flat(),...COOP_POOLS.flat(),...(expanded?EXTENSION_CARGO:[])].map(p=>p.pos),surveyUpper);
+ if(revision===2||revision===3)buildUpperNetwork(w,level,[...cargoPools.flat(),...COOP_POOLS.flat(),...(expanded?EXTENSION_CARGO:[])].map(p=>p.pos),surveyUpper,revision===3);
  sceneBlocks.add(w.blocks);
  return [w,parcel,empty,carry,flashlight];
 }
