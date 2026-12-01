@@ -1,7 +1,7 @@
 // Surveyed clear floor footprints, separate from cargo, dispatch and run lanes.
 // A 1.18 m ceiling admits crouching workers and the small Imp only.
 export const LOW_SHELTERS=[[9.5,13],[-25,9.5],[-37.5,39],[11,37.5],[-25.5,64.5],[8,68]];
-export const EXTRA_LOCKER_POINTS=[[-9.5,-20],[-25,13],[-40.5,37.5],[-13,39.5],[-35.5,57.5],[-6.5,60.5]];
+export const EXTRA_LOCKER_POINTS=[[-10.5,-18.5],[-41,7],[-41,31],[-13,40],[-41,64],[13,68.5]];
 export function buildLowShelters(w){
  const steel=w.mat('hide-rack-steel','#465361','metal'),edge=w.mat('hide-rack-edge','#ad8541','paint');
  for(const [x,z] of LOW_SHELTERS){

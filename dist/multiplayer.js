@@ -40,7 +40,9 @@ export class CoopClient{
    const ack=next.motionAck??0;
    if(this.motionEpoch!==next.motionEpoch){this.motionEpoch=next.motionEpoch;this.motionFrames=[];this.motionSeq=ack;this.motionAckPose=null;if(prev?.motionEpoch!=null){this.queue=[];this.seq=next.ack??0;}}
    const matched=this.motionFrames.find(a=>a.frame[0]===ack);if(matched)this.motionAckPose=matched.pose;
+   const drained=this.motionFrames.filter(a=>a.frame[0]<=ack).length;
    this.motionFrames=this.motionFrames.filter(a=>a.frame[0]>ack);
+   this.motionDrain=drained>=MAX_MOTION_BATCH-1&&this.motionFrames.length>0;
    if(next.self?.failed){this.motionFrames=[];this.motionSeq=ack;this.motionAckPose=null;}
    if(next.motionMode&&this.motionAckPose)next.netMotionPose=this.motionAckPose;
    next.netMotionAdvanced=prev?.motionEpoch!==next.motionEpoch||ack>(prev?.motionAck??-1);
@@ -93,7 +95,7 @@ export class CoopClient{
    }
    if(this.running){
     const playing=this.snapshot?.phase==='playing',players=this.snapshot?.players?.length??2;
-    const delay=pollDelay({playing,players,rtt:finite(this.rtt,120),collided,contention:this.contention??0,dirty:this.dirty||this.queue.length>0||this.motionFrames.length>=MAX_MOTION_BATCH/2,spectating:!!this.snapshot?.self?.failed,gap:this.snapshotGap??0});
+    const delay=pollDelay({playing,players,rtt:finite(this.rtt,120),collided,contention:this.contention??0,dirty:this.dirty||this.queue.length>0||this.motionDrain||this.motionFrames.length>=MAX_MOTION_BATCH/2,spectating:!!this.snapshot?.self?.failed,gap:this.snapshotGap??0});
     const wait=Math.max(delay,Math.min(450,(this.failures??0)*60));if(collided||this.failures>0)this.retryNotBefore=performance.now()+wait;this.timer=setTimeout(run,wait);
    }
   };this.runPoll=run;this.timer=setTimeout(run,70+Math.random()*70);

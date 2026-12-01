@@ -3,7 +3,7 @@ import {createRoom,operateRoom,tickRoom,snapshot,serializeRoom} from '../server/
 import {createScene,step,pickupTargetByIndex,canUse,handlingTarget,parcelBlocks,CONFIG} from '../dist/mission.js';
 import {docksFor} from '../dist/dispatch-bays.js';
 import {PHYSICS,movementBlocks,stairTop,worldBounds} from '../dist/movement.js';
-import {packMotion,MOTION_VERSION} from '../dist/motion-input.js';
+import {packMotion,MOTION_VERSION,MAX_MOTION_BATCH} from '../dist/motion-input.js';
 import {CoopClient,applyCoopSnapshot,advanceCoopPrediction} from '../dist/multiplayer.js';
 import {lockerTarget} from '../dist/lockers.js';
 import {powerTarget} from '../dist/facility-actions.js';
@@ -60,26 +60,26 @@ if(test==='motion'){
  // Disable encounters only in this movement isolation case; the quest and clock cases are separate.
  q.hauntDirector.delay=1e8;q.haunt=[];
  const locals=[],clients=[];for(const p of players){const c=new CoopClient();c.enableMotion=true;const snap=snapshot(room,p);snap.netReceived=now;snap.netSample=now;snap.netRtt=120;c.accept({snapshot:snap});const local={...p.state};applyCoopSnapshot(local,snap,true);locals.push(local);clients.push(c);}
- let maxError=0,maxWarp=0,maxPending=0,hard=0,missed=0,vertical=0,dup=0;
+ let maxError=0,maxWarp=0,maxPending=0,hard=0,missed=0,vertical=0,dup=0,maxAckLag=0,backlogRecovered=0,maxCorrection=0,cameraChanges=0;
  for(let frame=1;frame<=43200;frame++){
   for(let i=0;i<count;i++){
    const s=locals[i],c=clients[i],phase=Math.floor((frame+i*43)/90)%8,keys=new Set([['KeyW','ShiftLeft'],['KeyD'],['KeyS'],['KeyA'],['KeyW','ShiftLeft'],['KeyC','KeyW'],[],['KeyW']][phase]);
    const yaw=(i*.7+Math.floor(frame/180)*.83)%(Math.PI*2),pitch=0,jump=frame%120===45,slide=frame%240===100;
-   s.yaw=yaw;s.pitch=pitch;const x=s.x,y=s.y,z=s.z;if(slide)s.slideRequested=true;step(s,keys,blocks,1/60,jump);maxWarp=Math.max(maxWarp,Math.hypot(s.x-x,s.z-z));if(s.y-y>vertical){vertical=s.y-y;if(vertical>.26)console.log('VERTICAL_PEAK '+JSON.stringify({frame,i,before:[x,y,z],after:[s.x,s.y,s.z],vy:s.vy,grounded:s.grounded,keys:[...keys],jump,slide}));}
+   assert(c.canRecordMotion(),'input buffer exhausted');s.yaw=yaw;s.pitch=pitch;const x=s.x,y=s.y,z=s.z;if(slide)s.slideRequested=true;step(s,keys,blocks,1/60,jump);maxWarp=Math.max(maxWarp,Math.hypot(s.x-x,s.z-z));if(s.y-y>vertical){vertical=s.y-y;if(vertical>.26)console.log('VERTICAL_PEAK '+JSON.stringify({frame,i,before:[x,y,z],after:[s.x,s.y,s.z],vy:s.vy,grounded:s.grounded,keys:[...keys],jump,slide}));}
    c.recordMotion(s,keys,jump,slide,100000+frame/60*1000);maxPending=Math.max(maxPending,c.motionFrames.length);
   }
   const within=frame%3600;const interval=frame%15===0&&!(within>=1500&&within<1590);if(!interval)continue;
   now=100000+frame/60*1000;
   for(let i=0;i<count;i++){
-   const p=players[i],c=clients[i],s=locals[i];const body={op:'sync',token:p.token,inputSeq:(p.lastInputSeq??0)+1,input:{keys:[],yaw:s.yaw,pitch:s.pitch},motion:{version:MOTION_VERSION,epoch:c.motionEpoch,frames:c.motionFrames.slice(0,96).map(a=>a.frame)},commands:[]};
+   const p=players[i],c=clients[i],s=locals[i];const body={op:'sync',token:p.token,inputSeq:(p.lastInputSeq??0)+1,input:{keys:[],yaw:s.yaw,pitch:s.pitch},motion:{version:MOTION_VERSION,epoch:c.motionEpoch,frames:c.motionFrames.slice(0,MAX_MOTION_BATCH).map(a=>a.frame)},commands:[]};
    const t=performance.now(),r=operateRoom(room,body,now);calls++;maxTick=Math.max(maxTick,performance.now()-t);
    r.snapshot.netReceived=now+125;r.snapshot.netSample=now;r.snapshot.netRtt=250;c.accept(r);
-   if(r.snapshot.motionAck!==frame){missed++;if(missed<=3)console.log('ACK_LAG '+JSON.stringify({frame,ack:r.snapshot.motionAck,credit:p.motionCredit}));}const err=Math.hypot(r.snapshot.self.x-s.x,r.snapshot.self.z-s.z,r.snapshot.self.y-s.y);if(r.snapshot.motionAck===frame)maxError=Math.max(maxError,err);applyCoopSnapshot(s,r.snapshot);hard+=s.netHardCorrections??0;
+   const lag=frame-r.snapshot.motionAck;maxAckLag=Math.max(maxAckLag,lag);if(lag){missed++;assert(within===1590&&lag<=9,'unexpected unacknowledged frames');assert(c.motionDrain,'catch-up poll must be prioritized');}if(within===1605){assert.equal(lag,0,'backlog must drain on next poll');backlogRecovered++;}const err=Math.hypot(r.snapshot.self.x-s.x,r.snapshot.self.z-s.z,r.snapshot.self.y-s.y);if(r.snapshot.motionAck===frame)maxError=Math.max(maxError,err);const look=[s.yaw,s.pitch],beforePos=[s.x,s.y,s.z];applyCoopSnapshot(s,r.snapshot);if(s.yaw!==look[0]||s.pitch!==look[1])cameraChanges++;assert.deepEqual([s.x,s.y,s.z],beforePos,'snapshot displaced live worker');maxCorrection=Math.max(maxCorrection,Math.hypot(...s.netCorrection));hard+=s.netHardCorrections??0;
    if(frame%600===0){const before=p.state.steps;const d=operateRoom(room,body,now);calls++;assert.equal(d.snapshot.motionAck,r.snapshot.motionAck);assert.equal(p.state.steps,before);dup++;}
   }
   if(frame%600===0){health();console.log('MOTION_PROGRESS '+JSON.stringify({seconds:frame/60,maxError,maxWarp,vertical,maxPending,missed,hard,maxBytes}));}
  }
- console.log('MOTION_RESULT '+JSON.stringify({seconds:720,calls,simElapsed:q.elapsed,maxError,maxWarp,vertical,maxPending,missed,hard,dup,maxBytes,baselineBytes,maxTick,peakHeap,realSeconds:(performance.now()-start)/1000}));assert(maxWarp<=.26);assert(vertical<=PHYSICS.stepHeight+Math.sqrt(2*PHYSICS.gravity*(PHYSICS.jumpHeight+PHYSICS.hopHeightBonus))/60+.006,'step plus jump vertical bound');assert.equal(missed,0);assert(maxError<.001);
+ console.log('MOTION_RESULT '+JSON.stringify({seconds:720,calls,simElapsed:q.elapsed,maxError,maxWarp,vertical,maxPending,missed,hard,dup,maxAckLag,backlogRecovered,maxCorrection,cameraChanges,maxBytes,baselineBytes,maxTick,peakHeap,realSeconds:(performance.now()-start)/1000}));assert(maxWarp<=.26);assert(vertical<=PHYSICS.stepHeight+Math.sqrt(2*PHYSICS.gravity*(PHYSICS.jumpHeight+PHYSICS.hopHeightBonus))/60+.006,'step plus jump vertical bound');assert.equal(backlogRecovered,12*count);assert.equal(cameraChanges,0);assert.equal(hard,0);assert(maxCorrection<.001);assert(clients.every(c=>c.motionFrames.length===0));assert(maxError<.001);
 }
 if(test==='clock'){
  // One virtual hour of server time with three connected stationary workers.
