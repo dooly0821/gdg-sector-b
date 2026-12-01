@@ -35,6 +35,7 @@ export class CoopClient{
   if(prev?.room===next.room&&Number.isFinite(next.inputAck)&&Number.isFinite(prev.inputAck)&&next.inputAck<prev.inputAck)return;
   if(prev?.room===next.room&&prev.phase===next.phase){for(const k of ['states','parked','deliveryOrder','deliveryBays','lockers','powerZones','signals'])if(prev[k]&&next[k]&&JSON.stringify(prev[k])===JSON.stringify(next[k]))next[k]=prev[k];}
   if(prev?.room===next.room&&prev.phase===next.phase&&prev.cargo?.length===next.cargo?.length&&JSON.stringify(prev.cargo)===JSON.stringify(next.cargo))next.cargo=prev.cargo;
+  if(prev?.room===next.room&&prev.motionEpoch===next.motionEpoch&&Number.isFinite(prev.motionAck)&&Number.isFinite(next.motionAck)&&next.motionAck<prev.motionAck)return;
   if(this.enableMotion&&next.motionProtocol===MOTION_VERSION){
    const ack=next.motionAck??0;
    if(this.motionEpoch!==next.motionEpoch){this.motionEpoch=next.motionEpoch;this.motionFrames=[];this.motionSeq=ack;this.motionAckPose=null;if(prev?.motionEpoch!=null){this.queue=[];this.seq=next.ack??0;}}
@@ -91,7 +92,7 @@ export class CoopClient{
    }
    if(this.running){
     const playing=this.snapshot?.phase==='playing',players=this.snapshot?.players?.length??2;
-    const delay=pollDelay({playing,players,rtt:finite(this.rtt,120),collided,contention:this.contention??0,dirty:this.dirty||this.queue.length>0,spectating:!!this.snapshot?.self?.failed,gap:this.snapshotGap??0});
+    const delay=pollDelay({playing,players,rtt:finite(this.rtt,120),collided,contention:this.contention??0,dirty:this.dirty||this.queue.length>0||this.motionFrames.length>=MAX_MOTION_BATCH/2,spectating:!!this.snapshot?.self?.failed,gap:this.snapshotGap??0});
     const wait=Math.max(delay,Math.min(450,(this.failures??0)*60));if(collided||this.failures>0)this.retryNotBefore=performance.now()+wait;this.timer=setTimeout(run,wait);
    }
   };this.runPoll=run;this.timer=setTimeout(run,70+Math.random()*70);
@@ -170,7 +171,8 @@ export function applyCoopSnapshot(s,snap,first=false){
   s.netCorrection=[dx*weight,dz*weight];s.netCorrectionAt=now;
  }else s.netCorrection=[0,0];
  s.netGrounded=!!v.grounded&&!v.vault;s.netOnRail=!!v.onRail;
- if(first||revived){s.yaw=v.yaw;s.pitch=v.pitch;s.coopVisualClock=snap.elapsed??0;}
+ if(first){s.yaw=v.yaw;s.pitch=v.pitch;}
+ if(first||revived)s.coopVisualClock=snap.elapsed??0;
  for(const k of ['cargo','states','parked','deliveryOrder','deliveryBays','lockers','lockerRevision','elapsed','cargoDeadlines','shiftEvents','powerZones','signals'])s[k]=snap[k];
  s.layoutRevision=snap.layoutRevision===3?3:snap.layoutRevision===2?2:1;s.difficultyLevel=snap.difficulty?.level??'normal';s.startCount=snap.startCount??1;
  const prevAction=s.handAction;

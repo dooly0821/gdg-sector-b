@@ -1,0 +1,18 @@
+name: Multiplayer jitter and camera regression
+on:
+  push:
+    branches: [qa-multiplayer-jitter-20261201]
+permissions:
+  contents: read
+jobs:
+  regression:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --check dist/app.js && node scripts/check-multiplayer-jitter.mjs
+      - run: node scripts/check-haunt-release.mjs
+      - run: node scripts/check-connected-upper.mjs

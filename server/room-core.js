@@ -127,7 +127,7 @@ function simulateWorker(room,p,blocks,dt,keys,jump,active){
 }
 function applyMotionBatch(room,p,motion,commands,now,initialGap=0){
  if(!p.motionMode){p.motionMode=true;p.motionAck=0;p.motionCredit=Math.min(MAX_MOTION_BATCH,Math.max(24,Math.floor(Math.max(0,initialGap)*MOTION_HZ/1000)+2));p.motionCreditAt=now;p.jump=false;p.state.slideRequested=false;}
- p.motionCredit=Math.min(72,(p.motionCredit??0)+Math.max(0,now-(p.motionCreditAt??now))*MOTION_HZ/1000);p.motionCreditAt=now;
+ p.motionCredit=Math.min(120,(p.motionCredit??0)+Math.max(0,now-(p.motionCreditAt??now))*MOTION_HZ/1000);p.motionCreditAt=now;
  const frames=Array.isArray(motion.frames)?motion.frames.slice(0,MAX_MOTION_BATCH):[],list=Array.isArray(commands)?commands.slice(0,16):[];
  let ci=0;const blocks=world(room).blocks,active=live(room);
  const flush=()=>{while(ci<list.length){
