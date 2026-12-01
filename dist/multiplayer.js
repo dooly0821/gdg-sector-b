@@ -15,6 +15,12 @@ export async function retryLeave(request,room,token,pause=ms=>new Promise(r=>set
  for(let i=0;i<6;i++){try{await request('leave',{room,token});return true;}catch(e){if(e.status===401||e.status===404)return true;if(e.status&&![408,423,429,500,502,503,504].includes(e.status))return false;if(i<5)await pause(90+i*120);}}
  return false;
 }
+const collisionKeys=['cargo','states','parked','deliveryOrder','deliveryBays','lockers','lockerRevision','difficultyLevel','layoutRevision','carried'];
+// Hold the collision geometry each pending input originally saw. Never replay
+// old input against a new pickup/delivery/door snapshot from the future.
+function captureMotionWorld(s){return Object.fromEntries(collisionKeys.map(k=>[k,s[k]]));}
+function sameMotionValue(a,b){if(a===b)return true;if(a==null||b==null)return a==null&&b==null;if(typeof a==='number'&&typeof b==='number')return Math.abs(a-b)<1e-7;if(Array.isArray(a)&&Array.isArray(b))return a.length===b.length&&a.every((v,i)=>sameMotionValue(v,b[i]));return false;}
+function sameMotionState(a,b){return !!a&&!!b&&Object.keys({...a,...b}).every(k=>sameMotionValue(a[k],b[k]));}
 export const retryableAction=e=>!e?.status||[408,423,429,500,502,503,504].includes(e.status);
 export class CoopClient{
  constructor(onState,onError,input){this.onState=onState;this.onError=onError;this.input=input;this.room=null;this.token=null;this.snapshot=null;this.seq=0;this.inputSeq=0;this.queue=[];this.running=false;this.busy=false;this.peers=new Map();this.remoteTracks=new Map();this.motionFrames=[];this.motionSeq=0;this.motionEpoch=null;this.motionAckPose=null;this.enableMotion=false;this.retryNotBefore=0;}
@@ -74,7 +80,7 @@ export class CoopClient{
  lookChanged(){if(!this.usesMotion())this.inputChanged();}
  usesMotion(){return this.enableMotion&&this.snapshot?.motionProtocol===MOTION_VERSION;}
  canRecordMotion(){return !this.usesMotion()||this.motionFrames.length<MAX_PENDING_MOTION;}
- recordMotion(s,keys,jump,slide,now){if(!this.usesMotion()||!this.canRecordMotion())return;this.motionFrames.push({frame:packMotion(++this.motionSeq,keys,s.yaw,s.pitch,jump,slide),pose:motionPose(s,now)});}
+ recordMotion(s,keys,jump,slide,now){if(!this.usesMotion()||!this.canRecordMotion())return;this.motionFrames.push({frame:packMotion(++this.motionSeq,keys,s.yaw,s.pitch,jump,slide),pose:motionPose(s,now),world:captureMotionWorld(s)});}
  command(type,details={}){if(this.running&&this.snapshot?.phase==='playing'&&this.queue.length<64){if(this.usesMotion()&&(type==='jump'||type==='slide')){this.inputChanged();return;}this.queue.push({seq:++this.seq,type,...details,...(this.usesMotion()?{motionTick:this.motionSeq}: {})});this.inputChanged();}}
  poll(){
   if(!this.running)return;
@@ -144,8 +150,11 @@ function replayAcknowledgedMotion(s,snap,blocks,client){
  const base=snap.self.motionPhysics,frames=client?.motionFrames;
  if(!base||!blocks||!Array.isArray(frames)||client.motionEpoch!==snap.motionEpoch||!snap.netMotionAdvanced||frames.length>MAX_PENDING_MOTION)return false;
  let seq=snap.motionAck;const decoded=[];for(const entry of frames){const frame=unpackMotion(entry.frame);if(!frame||frame.seq!==++seq)return false;decoded.push(frame);}if(seq!==client.motionSeq)return false;
+ // Exact ACK: pending inputs already start from this checkpoint. Replaying
+ // them with newly received dynamic colliders would manufacture a rollback.
+ if(sameMotionState(snap.netMotionPose?.physics,base)){s.netCorrection=[0,0];s.netCorrectionAt=null;s.netRecoveryNeeded=false;return true;}
  const shadow=copyMotionState({...s,netAppliedX:0,netAppliedZ:0,coopPrediction:true,skipLockerAdvance:true,slideRequested:false},base),poses=[];
- for(let i=0;i<frames.length;i++){const frame=decoded[i];shadow.yaw=frame.yaw;shadow.pitch=frame.pitch;shadow.slideRequested=frame.slide;step(shadow,frame.keys,blocks,1/MOTION_HZ,frame.jump);poses.push(motionPose(shadow,frames[i].pose.t));}
+ for(let i=0;i<frames.length;i++){const frame=decoded[i];if(frames[i].world)Object.assign(shadow,frames[i].world);shadow.yaw=frame.yaw;shadow.pitch=frame.pitch;shadow.slideRequested=frame.slide;step(shadow,frame.keys,blocks,1/MOTION_HZ,frame.jump);poses.push(motionPose(shadow,frames[i].pose.t));}
  if(!['x','y','z','vx','vy','vz'].every(k=>Number.isFinite(shadow[k])))return false;
  const old=[s.x,s.y,s.z],offset=s.netViewOffset??[0,0],dx=old[0]-shadow.x,dz=old[2]-shadow.z,requested=[offset[0]+dx,offset[1]+dz],len=Math.hypot(...requested),scale=Math.min(1,.30/Math.max(len,1e-9));
  const pendingSlide=s.slideRequested;copyMotionState(s,shadow);s.slideRequested=pendingSlide;
