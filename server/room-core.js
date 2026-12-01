@@ -115,9 +115,29 @@ function command(room,p,cmd){
  }
  syncShared(room,p);detach(p);
 }
-function simulateWorker(room,p,blocks,dt,keys,jump,active){
+// Short, immutable server-issued cargo collision checkpoints. Input frames may
+// refer only to a version actually issued to that worker, never to client geometry.
+const CARGO_WORLD_TTL=3500,CARGO_WORLD_LIMIT=32;
+function issueCargoWorld(room,p){
+ const q=room.shared,now=room.lastTick,world={states:q.states,parked:q.parked??{},deliveryOrder:q.deliveryOrder??[],deliveryBays:q.deliveryBays??{},carried:Object.fromEntries(Object.values(room.players).map(v=>[v.id,v.state.carried??-1]))},data=JSON.stringify(world);
+ const history=(room.cargoWorldHistory??=[]);let entry=history.at(-1);
+ if(!entry||entry.data!==data){entry={id:(room.cargoWorldSeq??0)+1,data,at:now};room.cargoWorldSeq=entry.id;history.push(entry);}else entry.at=now;
+ while(history.length>CARGO_WORLD_LIMIT||history.length>1&&now-history[0].at>CARGO_WORLD_TTL)history.shift();
+ const issued=(p.cargoWorldIssued??=[]);let known=issued.at(-1);if(known?.id===entry.id)known.at=now;else issued.push({id:entry.id,at:now});
+ while(issued.length>CARGO_WORLD_LIMIT||issued.length>1&&now-issued[0].at>CARGO_WORLD_TTL)issued.shift();
+ return entry.id;
+}
+function motionCargoWorld(room,p,id,now,cache){
+ if(id==null)return null;
+ const issued=p.cargoWorldIssued?.find(v=>v.id===id),entry=room.cargoWorldHistory?.find(v=>v.id===id);
+ if(!issued||!entry||now-issued.at>CARGO_WORLD_TTL||id<(p.cargoWorldAck??0)){p.cargoWorldMiss=(p.cargoWorldMiss??0)+1;return null;}
+ p.cargoWorldAck=id;let context=cache.get(id);
+ if(!context){const w=JSON.parse(entry.data);context={...w,cargo:room.shared.cargo,carried:w.carried[p.id]??-1,difficultyLevel:room.shared.difficultyLevel??'normal',layoutRevision:room.layoutRevision??1};cache.set(id,context);}
+ return context;
+}
+function simulateWorker(room,p,blocks,dt,keys,jump,active,cargoWorld=null){
  const s=p.state;
- step(s,keys,blocks,dt,jump);
+ step(s,keys,blocks,dt,jump,cargoWorld);
  updateViewmodel(s,dt);
  if(s.handAction){
   s.placementWorkers=active.filter(a=>a!==p).map(a=>a.state);const id=s.handAction.target.id,result=advanceHandling(s,blocks.concat(lockerDoorBlocks(s)),dt);delete s.placementWorkers;
@@ -130,7 +150,7 @@ function applyMotionBatch(room,p,motion,commands,now,initialGap=0){
  p.motionCredit=Math.min(120,(p.motionCredit??0)+Math.max(0,now-(p.motionCreditAt??now))*MOTION_HZ/1000);p.motionCreditAt=now;
  const frames=Array.isArray(motion.frames)?motion.frames.slice(0,MAX_MOTION_BATCH):[],list=Array.isArray(commands)?commands.slice(0,16):[];
  const oldAck=p.motionAck??0,last=unpackMotion(frames.at(-1))?.seq??oldAck,latest=Number.isSafeInteger(motion.latest)&&motion.latest>=last&&motion.latest<=oldAck+MAX_PENDING_MOTION?motion.latest:last;
- let ci=0;const blocks=world(room).blocks,active=live(room);
+ let ci=0;const blocks=world(room).blocks,active=live(room),cargoWorldCache=new Map();
  const flush=()=>{while(ci<list.length){
   const cmd=list[ci];if(!cmd||!Number.isSafeInteger(cmd.seq)||cmd.seq<=p.commandSeq){ci++;continue;}
   if(Number.isSafeInteger(cmd.motionTick)&&cmd.motionTick>(p.motionAck??0))break;
@@ -144,8 +164,9 @@ function applyMotionBatch(room,p,motion,commands,now,initialGap=0){
   if(frame.seq<=(p.motionAck??0))continue;
   if(frame.seq!==(p.motionAck??0)+1||p.motionCredit<1-1e-6)break;
   const s=attach(room,p);s.yaw=frame.yaw;s.pitch=frame.pitch;if(frame.slide)s.slideRequested=true;
-  const qa=typeof room.qaMotionTrace==='function',before=qa?copyMotionState({},s):null,worldBefore=qa?{states:s.states.slice(),parked:JSON.stringify(s.parked),deliveryOrder:s.deliveryOrder.slice(),deliveryBays:JSON.stringify(s.deliveryBays),lockerRevision:s.lockerRevision,carried:s.carried}:null;
-  simulateWorker(room,p,blocks,1/MOTION_HZ,frame.keys,frame.jump,active);
+  const cargoWorld=motionCargoWorld(room,p,frame.cargoWorldId,now,cargoWorldCache),collision=cargoWorld??s;
+  const qa=typeof room.qaMotionTrace==='function',before=qa?copyMotionState({},s):null,worldBefore=qa?{states:collision.states.slice(),parked:JSON.stringify(collision.parked),deliveryOrder:collision.deliveryOrder.slice(),deliveryBays:JSON.stringify(collision.deliveryBays),lockerRevision:s.lockerRevision,carried:collision.carried}:null;
+  simulateWorker(room,p,blocks,1/MOTION_HZ,frame.keys,frame.jump,active,cargoWorld);
   if(qa)room.qaMotionTrace(p,frame,before,copyMotionState({},s),worldBefore);
   detach(p);
   p.motionAck=frame.seq;p.motionCredit=Math.max(0,p.motionCredit-1);flush();
@@ -192,7 +213,8 @@ function ghostPublic(a){return Object.fromEntries(ghostFields.filter(k=>a[k]!==u
 function selfState(room,p){const s=attach(room,p),out={};for(const k of ['x','y','z','yaw','pitch','vx','vy','vz','grounded','bodyHeight','steps','onRail','carried','flashlight','flashAmount','handAction','vault','failed','capturedBy','noise','horrorEvent','cargoSignalAt','signalCooldownUntil','signalPulseUntil','slideTime','slideCooldown','slideExit','threatWarnings'])if(s[k]!==undefined)out[k]=s[k];if(p.motionMode)out.motionPhysics=copyMotionState({},s);detach(p);return out;}
 export function snapshot(room,p){
  const q=room.shared;const count=Object.keys(room.players).length,startCount=room.phase==='lobby'?count:q.startCount??count,level=room.phase==='lobby'?effectiveDifficulty(room.requestedDifficulty,count):q.difficultyLevel??'normal';const players=Object.values(room.players).map(a=>{attach(room,a);const pub=publicPlayer(a);detach(a);return pub;});
- return {room:room.code,layoutRevision:room.layoutRevision===4?4:room.layoutRevision===3?3:room.layoutRevision===2?2:1,phase:room.phase,chatAvailable:!!room.chatEpoch,serverTime:room.lastTick,simLagMs:Math.round(((room.simDebt??0)+(room.fraction??0)/60)*1000),host:room.host,you:p.id,ack:p.commandSeq,inputAck:p.lastInputSeq??0,motionProtocol:MOTION_VERSION,motionEpoch:p.motionEpoch??1,motionAck:p.motionAck??0,motionMode:!!p.motionMode,players,self:selfState(room,p),cargo:q.cargo,cargoDeadlines:q.cargoDeadlines??{},shiftEvents:q.shiftEvents??null,powerZones:q.powerZones??{},signals:q.signals??{},states:q.states,parked:q.parked,deliveryOrder:q.deliveryOrder,deliveryBays:q.deliveryBays??{},lockers:q.lockers,lockerRevision:q.lockerRevision,elapsed:q.elapsed,haunt:q.haunt.map(ghostPublic),events:room.events,quota:room.phase==='lobby'?cargoQuota(count):q.states.length,startCount,requestedDifficulty:normalizeDifficulty(room.requestedDifficulty),difficulty:teamDifficulty(Math.max(1,live(room).length),level,room.phase==='lobby'?count:q.startCount??1)};
+ const motionCargoWorldId=room.phase==='playing'?issueCargoWorld(room,p):null;
+ return {motionCargoWorldId,room:room.code,layoutRevision:room.layoutRevision===4?4:room.layoutRevision===3?3:room.layoutRevision===2?2:1,phase:room.phase,chatAvailable:!!room.chatEpoch,serverTime:room.lastTick,simLagMs:Math.round(((room.simDebt??0)+(room.fraction??0)/60)*1000),host:room.host,you:p.id,ack:p.commandSeq,inputAck:p.lastInputSeq??0,motionProtocol:MOTION_VERSION,motionEpoch:p.motionEpoch??1,motionAck:p.motionAck??0,motionMode:!!p.motionMode,players,self:selfState(room,p),cargo:q.cargo,cargoDeadlines:q.cargoDeadlines??{},shiftEvents:q.shiftEvents??null,powerZones:q.powerZones??{},signals:q.signals??{},states:q.states,parked:q.parked,deliveryOrder:q.deliveryOrder,deliveryBays:q.deliveryBays??{},lockers:q.lockers,lockerRevision:q.lockerRevision,elapsed:q.elapsed,haunt:q.haunt.map(ghostPublic),events:room.events,quota:room.phase==='lobby'?cargoQuota(count):q.states.length,startCount,requestedDifficulty:normalizeDifficulty(room.requestedDifficulty),difficulty:teamDifficulty(Math.max(1,live(room).length),level,room.phase==='lobby'?count:q.startCount??1)};
 }
 export function operateRoom(room,body,now=Date.now()){
  check(room&&room.phase!=='closed','방을 찾을 수 없습니다.',404);

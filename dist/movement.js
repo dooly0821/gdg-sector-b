@@ -200,7 +200,7 @@ function advanceVertical(s,blocks,dt,surface,wasGrounded,existing=null){
  if(s.vy<=0&&(next<=floor+.003||(wasGrounded&&old-floor<=P.groundSnap&&old>=floor))){s.y=floor;s.vy=0;s.grounded=true;}else{s.y=next;s.grounded=false;}
  s.onRail=s.grounded&&blocks.some(b=>railSupport(b,s.x,s.z)&&Math.abs(railTop(b,s.x,s.z)-s.y)<.035);
 }
-export function move(s,keys,staticBlocks,dt,jump,surface,dynamic=[]){
+export function move(s,keys,staticBlocks,dt,jump,surface,dynamic=[],motionCarried=s.carried){
  if(dt<=0)return;s.vx??=0;s.vz??=0;s.jumpBuffer??=0;s.hopTurnGrace=Math.max(0,(s.hopTurnGrace??0)-dt);
  const crouch=keys.has('KeyC'),pressed=keys.has('KeyV')&&!s.wasSlideKey||s.slideRequested;s.wasSlideKey=keys.has('KeyV');s.slideRequested=false;
  const wasSliding=(s.slideTime??0)>0;
@@ -216,7 +216,7 @@ export function move(s,keys,staticBlocks,dt,jump,surface,dynamic=[]){
  const height=current+clamp(target-current,-dt*6.8,dt*5.5);
  s.bodyHeight=height<=current||!blocks.some(b=>contact(s.x,s.z,b,P.radius)&&overlaps(s.y,b,s.z,s.x,height))?height:current;
  if(recoverOverlap(s,blocks,dt,keys,surface)){s.elapsed+=dt;return;}
- const sprint=keys.has('ShiftLeft')||keys.has('ShiftRight'),heavy=s.carried>=0&&s.cargo?.[s.carried]?.special==='heavy',up=+keys.has('KeyW')-+keys.has('KeyS'),side=+keys.has('KeyD')-+keys.has('KeyA'),mag=Math.hypot(up,side),wish=(s.bodyHeight<P.height-.01?P.walk*.55:sprint?P.sprint:P.walk)*(heavy?.85:1);
+ const sprint=keys.has('ShiftLeft')||keys.has('ShiftRight'),heavy=motionCarried>=0&&s.cargo?.[motionCarried]?.special==='heavy',up=+keys.has('KeyW')-+keys.has('KeyS'),side=+keys.has('KeyD')-+keys.has('KeyA'),mag=Math.hypot(up,side),wish=(s.bodyHeight<P.height-.01?P.walk*.55:sprint?P.sprint:P.walk)*(heavy?.85:1);
  const x=mag?(Math.cos(s.yaw)*side-Math.sin(s.yaw)*up)/mag:0,z=mag?(-Math.sin(s.yaw)*side-Math.cos(s.yaw)*up)/mag:0;
 
  const preSpeed=Math.hypot(s.vx,s.vz);
