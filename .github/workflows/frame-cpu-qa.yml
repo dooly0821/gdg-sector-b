@@ -1,0 +1,20 @@
+name: GDG frame CPU matrix
+on:
+  push:
+    branches: [qa-frame-endurance-20261201]
+permissions:
+  contents: read
+jobs:
+  matrix:
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: git show cb6dd7f00a5c2bac9bf65cceb0245d5929f527fb:dist/mission.js > dist/mission-baseline.mjs
+      - run: node scripts/check-frame-cpu-matrix.mjs
+      - run: node scripts/check-haunt-release.mjs
