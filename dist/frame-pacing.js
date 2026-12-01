@@ -26,6 +26,22 @@ export function mouseLookDelta(x,y,sensitivity,now,stamp){
 export function discardStaleLook(now,stamp,lastFrame){
  return Number.isFinite(stamp)&&stamp>0&&Number.isFinite(lastFrame)&&now-lastFrame>120&&now-stamp>90;
 }
+// Bound aggregate rotation, not only each individual event. Do not accumulate
+// a discarded delta: otherwise input from a frozen frame is replayed later.
+export function newLookGuard(){return {at:null,stamp:null,budget:.90,dropped:0};}
+export function guardedLookDelta(g,x,y,sensitivity,now,stamp,lastFrame){
+ const reject=()=>{g.dropped++;return [0,0];};
+ if(!Number.isFinite(now)||!Number.isFinite(x)||!Number.isFinite(y))return reject();
+ if(Number.isFinite(lastFrame)&&now-lastFrame>120)return reject();
+ const validStamp=Number.isFinite(stamp)&&stamp>0&&stamp<=now+5;
+ if(validStamp&&(now-stamp>85||g.stamp!=null&&stamp<g.stamp))return reject();
+ if(g.at!=null&&now<g.at)return reject();
+ if(g.at!=null)g.budget=Math.min(.90,g.budget+(now-g.at)*.024);
+ g.at=now;if(validStamp)g.stamp=stamp;
+ const delta=mouseLookDelta(x,y,sensitivity,now,stamp),size=Math.hypot(...delta);
+ if(size>g.budget+1e-9)return reject();
+ g.budget=Math.max(0,g.budget-size);return delta;
+}
 export function blockGameplayShortcut(e){
  return !!(e.ctrlKey||e.metaKey||e.altKey||['ControlLeft','ControlRight','AltLeft','AltRight','MetaLeft','MetaRight','Tab','F1','F5','F7','F10','F11','F12','ContextMenu'].includes(e.code));
 }
