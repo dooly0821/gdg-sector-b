@@ -525,7 +525,7 @@ document.addEventListener('keydown',e=>{
  if(e.code==='KeyV'){e.preventDefault();if(!e.repeat){session.slideRequested=true;if(coopStarting&&coop)coop.command('slide');}return;}
  if(e.code==='KeyF'){e.preventDefault();if(!e.repeat&&!keys.has('KeyF')&&session&&!session.failed){keys.add('KeyF');quickTurn();}return;}
  if(e.code==='KeyQ'&&!e.repeat){if(coopStarting&&coop){coop.command('torch');return;}if(session.handAction){session.restoreTorch=!session.restoreTorch;return;}if(toggleFlashlight(session)){session.pendingUse=false;session.restoreTorch=false;beep(180,.055,'triangle',.025);}else say('상자를 집거나 내려놓는 동안에는 장비 전환을 할 수 없습니다.',2);return;}if(e.code==='KeyE'&&!e.repeat){if(coopStarting&&coop){keys.add('KeyE');coop.inputChanged();}use();return;}if(e.code==='Space'&&!e.repeat){jump=true;if(coopStarting&&coop)coop.command('jump');}const changed=!keys.has(e.code);keys.add(e.code);if(changed&&coopStarting&&coop&&['KeyW','KeyA','KeyS','KeyD','KeyC','ShiftLeft','ShiftRight','Space'].includes(e.code))coop.inputChanged();
-});document.addEventListener('keyup',e=>{chatHeldKeys.delete(e.code);const changed=keys.delete(e.code);if(changed&&coopStarting&&coop)coop.inputChanged();});
+});document.addEventListener('keyup',e=>{chatHeldKeys.delete(e.code);const changed=keys.delete(e.code);if(changed&&e.code!=='KeyF'&&coopStarting&&coop)coop.inputChanged();});
 canvas.addEventListener('wheel',e=>{if(mode==='game'&&!chatOpen){e.preventDefault();if(session?.failed){switchSpectator(e.deltaY>0?1:-1);return;}jump=true;if(coopStarting&&coop)coop.command('jump');}},{passive:false});
 function quickTurn(){
  const s=session;s.yaw=Math.atan2(Math.sin(s.yaw+Math.PI),Math.cos(s.yaw+Math.PI));
