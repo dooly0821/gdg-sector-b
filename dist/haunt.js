@@ -269,7 +269,7 @@ export function updateHaunt(root,blocks,rootForward,dt,rng=Math.random){
    actor.state='lure';actor.pursuit=false;actor.warningHold=null;actor.strikePoints=null;actor.chargeTarget=null;actor.lastKnown=null;actor.inspect=null;actor.searchPoint=null;actor.timer=0;actor.navDelay=0;actor.navPath=null;actor.navJob=null;actor.recoverPoint=null;clearObservation(actor);
   }
   const investigating=!!actor.signalPoint&&!actor.climb;
-  if(shelfSafe&&!investigating&&actor.pursuit){actor.pursuit=false;actor.state='patrol';actor.lastKnown=null;actor.warningHold=null;actor.strikePoints=null;actor.navPath=null;actor.navJob=null;actor.climb=null;actor.navDelay=0;clearObservation(actor);}
+  if(shelfSafe&&!investigating&&!actor.climb&&actor.pursuit){actor.pursuit=false;actor.state='patrol';actor.lastKnown=null;actor.warningHold=null;actor.strikePoints=null;actor.navPath=null;actor.navJob=null;actor.climb=null;actor.navDelay=0;clearObservation(actor);}
   if(actor.warningHold&&!investigating){
    const torchRepels=(i===0||i===3)&&(s.flashAmount??0)>.25&&lightSense(local,actor,s,forward)>.25;
    if(i===3&&s.horrorEvent?.type==='drop'&&s.elapsed-s.horrorEvent.time<.55&&dist<4){actor.warningHold=null;actor.state='disappear';return;}
@@ -280,7 +280,7 @@ export function updateHaunt(root,blocks,rootForward,dt,rng=Math.random){
    }
    actor.warningHold=null;actor.state='recovery';actor.timer=.12;actor.strikePoints=null;
   }
-  const climb=investigating||shelfSafe?null:updateClimber(actor,s,nav,local,dt,!!hiding);
+  const climb=investigating||shelfSafe&&!actor.climb?null:updateClimber(actor,s,nav,local,dt,!!hiding);
   if(climb?.handled){if(actor.state==='disappear')return;if(climb.hit&&!hiding&&!safe&&!s.failed&&!protectedHit()&&warnedForCapture(s,actor,root.elapsed)){captured=type.name;captureWorker(s,actor);}return;}
   const pursuit=actor.pursuit??false,torchOn=(s.flashAmount??0)>.25;
   const detectRange=type.range*difficulty.range*1.04*(zonePower(root,s.x,s.z)<.5&&!torchOn?.76:1)*(s.bodyHeight<1.2&&!torchOn?.67:1);

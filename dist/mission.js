@@ -75,7 +75,7 @@ export function createScene(level='normal',revision=2,surveyUpper=false){
  for(const [dockIndex,[x,y,z]] of docksFor({difficultyLevel:level,layoutRevision:revision}).entries()){
  for(let dx of [-1,0,1])w.box(x+dx,.092,z,.13,.184,1.6,plank);
  for(let i=0;i<9;i++)w.box(x+(i-4)*.283,.208,z,.266,.064,1.6,plank);
- w.block(x-1.27,z-.8,x+1.27,z+.8,0,.27,revision===4&&dockIndex>=(expanded?5:3)?'dispatch-extra':undefined);
+ if(revision===4&&dockIndex>=(expanded?5:3))w.block(x-1.27,z-.8,x+1.27,z+.8,0,.27,'dispatch-extra');else w.block(x-1.27,z-.8,x+1.27,z+.8,0,.27);
  for(const dx of [-1.52,1.52])w.box(x+dx,.009,z,.09,.015,1.95,amber);
  for(const dz of [-.98,.98])w.box(x,.009,z+dz,3.12,.015,.09,amber);
  for(const dx of [-1.65,1.65]){w.box(x+dx,.82,z-1,.07,1.64,.07,steel);w.box(x+dx,.08,z-1,.21,.16,.21,black);}
