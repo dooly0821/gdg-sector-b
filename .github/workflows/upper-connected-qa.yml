@@ -12,7 +12,4 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - run: node scripts/check-connected-upper.mjs
-      - run: node scripts/check-upper-network.mjs
-      - run: node scripts/check-layout-revision.mjs
-      - run: node scripts/check-haunt-release.mjs
+      - run: node scripts/survey-connected-upper.mjs

@@ -7,7 +7,7 @@ for(const level of ['normal','hard']){
  const [base]=createScene(level,1),[old]=createScene(level,2),routes=upperRoutes(old.blocks);
  for(const r of routes){
   const {deck,top:y}=r;
-  const staticObstacles=base.blocks.filter(b=>b[4]<y+2.05&&b[5]>y-.2);
+  const staticObstacles=base.blocks.concat(old.blocks.slice(base.blocks.length).filter(b=>b[8]?.id||b[6]==='rail'&&b[2]-b[0]<.10&&b[3]-b[1]<.10)).filter(b=>b[4]<y+2.05&&b[5]>y-.2);
   const otherDecks=routes.filter(t=>t.id!==r.id&&t.top-.2<y+2.05&&t.top>y-.2).map(t=>t.deck);
   const swept=[];
   for(const q of routes)for(const st of q.stairs)for(let i=0;i<=116;i++){
