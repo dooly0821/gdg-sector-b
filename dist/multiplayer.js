@@ -167,7 +167,7 @@ function replayAcknowledgedMotion(s,snap,blocks,client){
 export function coopRenderPosition(s,position,blocks,dynamic){const offset=s.netViewOffset;if(!offset||Math.hypot(...offset)<.001)return position;const view={...s,x:position[0],y:position[1],z:position[2]};nudgeCoopPosition(view,blocks,offset[0],offset[1],dynamic);return [view.x,position[1],view.z];}
 export function applyCoopSnapshot(s,snap,first=false,blocks=null,client=null){
  if(!s||!snap?.self)return;
- s.netRebaseDistance=0;s.netViewJump=0;
+ s.netRebaseDistance=0;s.netViewJump=0;s.netVersionedMotion=!!snap.motionMode&&!!snap.self.motionPhysics;
  const v=snap.self,hidden=!!snap.players.find(p=>p.id===snap.you)?.hidden,oldHidden=!!s.coopHidden;
  const now=finite(snap.netReceived,performance.now()),sampleAt=finite(snap.netSample,now);
  const history=snap.motionMode?snap.netMotionPose??null:historyAt(s,sampleAt),age=clamp((now-sampleAt)/1000,0,.28);
@@ -242,10 +242,10 @@ export function advanceCoopPrediction(s,blocks,dynamic,dt,now){
   const [dx,dz]=s.netCorrection,len=Math.hypot(dx,dz),speed=Math.hypot(finite(s.vx),finite(s.vz));
   // Keep network reconciliation separate from movement velocity. A stationary
   // worker must not slide several metres per second, nor be dragged backwards.
-  const turning=(s.hopTurnGrace??0)>0&&speed>5.46,maxRate=turning?.25:s.grounded?(speed<.5?.65:.55):.35,limit=Math.min(1-Math.exp(-dt*6),len>0?maxRate*dt/len:0),x=s.x,z=s.z;
+  const turning=(s.hopTurnGrace??0)>0&&speed>5.46,versioned=!!s.netVersionedMotion,maxRate=versioned?(turning?.25:s.grounded?(speed<.5?.65:.55):.35):(turning?.30:s.grounded?(speed<.5?2.8:1.45):.70),limit=Math.min(1-Math.exp(-dt*6),len>0?maxRate*dt/len:0),x=s.x,z=s.z;
   let cx=dx*limit,cz=dz*limit;
   // While sprinting, bound the backwards component so a normal correction cannot reverse motion.
-  if(speed>.5){const ux=s.vx/speed,uz=s.vz/speed,back=cx*ux+cz*uz,floor=-Math.min(.12,maxRate,speed*.025)*dt;if(back<floor){cx+=(floor-back)*ux;cz+=(floor-back)*uz;}}
+  if(speed>.5){const ux=s.vx/speed,uz=s.vz/speed,back=cx*ux+cz*uz,floor=-(versioned?Math.min(.12,maxRate,speed*.025):Math.min(maxRate,speed*(s.slideTime>0||turning?.025:.08)))*dt;if(back<floor){cx+=(floor-back)*ux;cz+=(floor-back)*uz;}}
   nudgeCoopPosition(s,blocks,cx,cz,dynamic);
   const mx=s.x-x,mz=s.z-z;s.netAppliedX=(s.netAppliedX??0)+mx;s.netAppliedZ=(s.netAppliedZ??0)+mz;
   s.netCorrection=[dx-mx,dz-mz];
