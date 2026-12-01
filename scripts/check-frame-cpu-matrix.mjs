@@ -5,7 +5,7 @@ import {cargoQuota} from '../dist/difficulty.js';
 import {nearbyBlocks} from '../dist/contact.js';
 const levels=['easy','normal','hard','hell'],keys=new Set(['KeyW','ShiftLeft']);
 let seed=42;const rng=()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296);
-const expected=s=>parcelPositions(s).map(([x,y,z])=>[x-.275,z-.2255,x+.275,z+.2255,y,y+.484,'climb']);
+const expected=s=>parcelPositions(s).map(([x,y,z])=>[x-.275,z-.2255,x+.275,z+.2255,y,y+.55*.88,'climb']);
 const check=s=>assert.deepEqual(parcelBlocks(s),expected(s));
 const results=[];
 for(const level of levels){

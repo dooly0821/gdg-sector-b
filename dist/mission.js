@@ -105,7 +105,7 @@ function sameCargoMap(snapshot,map,coordinates=false){
 export function parcelBlocks(s){
  const [w,h,d]=parcelHalf,states=s.states,order=s.deliveryOrder??EMPTY_CARGO_ORDER,parked=s.parked??EMPTY_CARGO_MAP,bays=s.deliveryBays??EMPTY_CARGO_MAP,wide=expandedLayout(s);
  const old=parcelBlockCache.get(states);
- if(old?.cargo===s.cargo&&old.wide===wide&&sameList(old.states,states)&&sameList(old.order,order)&&sameCargoMap(old.parked,parked,true)&&sameCargoMap(old.bays,bays))return old.blocks;
+ if(old&&old.cargo===s.cargo&&old.wide===wide&&sameList(old.states,states)&&sameList(old.order,order)&&sameCargoMap(old.parked,parked,true)&&sameCargoMap(old.bays,bays))return old.blocks;
  const blocks=parcelPositions(s).map(([x,y,z])=>[x-w,z-d,x+w,z+d,y,y+h,'climb']);
  parcelBlockCache.set(states,{cargo:s.cargo,wide,states:states.slice(),order:order.slice(),parked:Object.fromEntries(Object.entries(parked).map(([i,p])=>[i,p.slice()])),bays:{...bays},blocks});return blocks;
 }
