@@ -43,7 +43,11 @@ export function createSyncEngine({read,compare,operate,serialize,error,clock=Dat
     if(typeof response[1]==='string'&&response[1]){raw=response[1];remember(key,raw);fresh=true;}
    if(clock()-started>=320||attempt===4)break;
    if(status===0)await sleep(12+Math.floor(random()*18)+attempt*10);
-   else if(status===2)await sleep(3+Math.floor(random()*(10+Math.min(25,(pressure.get(key)??0)*3))));
+   else if(status===2){
+    // CAS already returned the current authoritative state. Retry the first
+    // stale-cache conflict immediately; retain jitter for repeated contention.
+    if(attempt>0)await sleep(3+Math.floor(random()*(10+Math.min(25,(pressure.get(key)??0)*3))));
+   }
    else throw error('협동 저장 서버 처리 오류입니다.',503);
   }
   throw error('방 상태 동기화 중입니다. 다시 시도하세요.',423);
