@@ -1,4 +1,4 @@
-name: Lunch stability: production-code long-session matrix
+name: Lunch stability production-code long-session matrix
 on:
   push:
     branches: [qa-lunch-stability-20261202]
