@@ -13,7 +13,7 @@ async function redis(config,cmd){
 }
 // Operator-requested reset of server 01 only; previous tokens remain invalid.
 // Old room data expires naturally; servers 02/03 retain their original keys.
-export const roomStorageKey=code=>'gdg:coop:'+(code==='GDGS22'?'v2':'v1')+':'+code;
+export const roomStorageKey=code=>(process.env.VERCEL_ENV==='preview'?'gdg:preview:coop:':'gdg:coop:')+(code==='GDGS22'?'v2':'v1')+':'+code;
 const key=roomStorageKey;
 const release="if redis.call('GET',KEYS[1])==ARGV[1] then return redis.call('DEL',KEYS[1]) else return 0 end";
 const acquire="if not redis.call('SET',KEYS[1],ARGV[1],'NX','PX',ARGV[2]) then return {0} end; return {1,redis.call('GET',KEYS[2]) or ''}";
