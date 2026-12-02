@@ -2,25 +2,47 @@
 const clamp=(x,a=0,b=1)=>Math.max(a,Math.min(b,x));
 const smooth=(a,b,x)=>{const t=clamp((x-a)/(b-a));return t*t*(3-2*t);};
 const hash=n=>{const v=Math.sin(n*127.1+311.7)*43758.5453;return v-Math.floor(v);};
-export function smokeFrame(first,evolution,eye){
+export const MAX_SMOKE=64;
+// Staggered radial plumes from the platform, torso and shoulders. Dense
+// during transformation, then peel away from the silhouette before combat.
+export function smokeFrame(first,evolution,eye,quality='BALANCED',forward=null){
  const black=!!evolution?.active,age=black?evolution.age:first?.active&&!evolution?.completed?first.t:-1;
  if(!Number.isFinite(age)||age<=0||age>=5.5)return [];
- const envelope=smooth(0,.55,age)*(1-smooth(4.1,5.5,age));
- const count=black?24:18,rows=[];
+ const envelope=smooth(0,.24,age)*(1-smooth(4.15,5.5,age));
+ const count=black?(quality==='PERFORMANCE'?40:64):(quality==='PERFORMANCE'?20:32),rows=[];
  for(let i=0;i<count;i++){
-  const start=(i%6)*.23,life=2.8+hash(i+41)*.65;if(age<start)continue;
+  const tier=i%4,seed=i+(black?191:0);
+  const start=(i%8)*.085,life=(black?3.5:2.7)+hash(seed+41)*.85;
+  if(age<start)continue;
   const cycle=Math.floor((age-start)/life),t=((age-start)%life)/life;
-  const seed=i+cycle*53+(black?191:0),angle=i*2.399963+hash(seed)*.8+t*.55;
-  const radius=(black?2.2:1.3)+t*(black?10:7)+hash(seed+3)*2.3;
-  const y=(black?2.3+(i%4)*2.7:.55+(i%3)*.8)+t*(black?13:8);
+  const k=seed+cycle*113,angle=i*2.399963+hash(k)*.68+t*(black?.94:.63);
+  const spread=smooth(0,.85,t),burst=smooth(2.65,4.65,age);
+  const radius=(black?[2.5,6.3,9.8,12.8][tier]:[1.1,2.8,4.8,6.5][tier])+spread*(black?7.4:5.2)+burst*(black?4.4:1.5)+hash(k+3)*1.7;
+  const y=(black?[.6,4.8,10.0,16.5][tier]:[.5,2.1,4.2,6.5][tier])+t*(black?11:7.4)+Math.sin(t*5+i)*.65;
   const x=-14+Math.cos(angle)*radius,z=63+Math.sin(angle)*radius;
-  const size=(black?3.3:2.4)+t*(black?5:3.7)+hash(seed+11)*.9;
-  const dist=Math.hypot(x-eye[0],y-eye[1],z-eye[2]);
-  // Never let a particle envelop the camera or dominate the view.
-  const alpha=(black?.43:.34)*envelope*smooth(0,.16,t)*(1-smooth(.65,1,t))*smooth(size*.65,size*1.65,dist);
-  if(alpha>.003)rows.push({x,y,z,size,alpha,angle:hash(seed+17)*6.28+t*.8,black,dist});
+  const size=(black?3.8:2.5)+spread*(black?3.6:2.4)+hash(k+11)*1.3;
+  const dx=x-eye[0],dy=y-eye[1],dz=z-eye[2],dist=Math.hypot(dx,dy,dz),depth=forward?dx*forward[0]+dy*forward[1]+dz*forward[2]:dist;
+  if(forward&&depth < -size*1.65)continue;
+  // Near-camera guard is based on the actual sprite radius. Never make a
+  // full-screen black overlay, even if the player stands next to the boss.
+  const near=smooth(size*.85,size*1.95,dist);
+  const alpha=(black?.78:.49)*envelope*smooth(0,.12,t)*(1-smooth(.69,1,t))*near;
+  if(alpha>.004)rows.push({x,y,z,size,alpha,angle:hash(k+17)*6.28+t*(i%2?.88:-.88),black,dist,depth});
  }
- return rows.sort((a,b)=>b.dist-a.dist);
+ return rows.sort((a,b)=>b.depth-a.depth);
+}
+// Local warning lights, smoothly staggered; never a full-screen strobe.
+// At most 1.9 cycles/s per fixture; reduced motion keeps a steady red light.
+export function alarmStrength(first,reduced=false){
+ const t=first?.active?first.t:-1;
+ if(!Number.isFinite(t)||t<0||t>=5.5||reduced)return 0;
+ return smooth(0,.32,t)*(1-smooth(4.75,5.5,t));
+}
+export function alarmLamp(first,l,reduced=false){
+ const a=alarmStrength(first,reduced);if(a===0)return 1;
+ const t=first.t,phase=2*Math.PI*(1.15*t+.065*t*t)+l[0]*.095+l[2]*.082;
+ const pulse=.5+.5*Math.sin(phase);
+ return 1-a*.66*(1-pulse*pulse);
 }
 const VS=`#version 300 es
 precision highp float;
@@ -42,9 +64,10 @@ void main(){
  vec2 q=uv-.5;float edge=1.-smoothstep(.25,.5,length(q));
  float n=texture(cloud,uv).r;
  float n2=texture(cloud,uv*1.31+vec2(.13,-.08)).r;
- float density=smoothstep(.13,.78,n*.72+n2*.28)*edge;
- vec3 red=mix(vec3(.22,.017,.024),vec3(.72,.075,.055),n);
- vec3 ink=mix(vec3(.012,.009,.018),vec3(.095,.082,.11),n);
+ float density=smoothstep(.06,.59,n*.74+n2*.26)*edge;
+ vec3 red=mix(vec3(.23,.018,.022),vec3(.81,.095,.07),n);
+ // Charcoal contours remain visible against a dark warehouse, with dense ink cores.
+ vec3 ink=mix(vec3(.12,.105,.125),vec3(.008,.006,.011),smoothstep(.13,.7,n));
  color=vec4(mix(red,ink,black),density*opacity);
 }`;
 function program(gl){
@@ -62,7 +85,7 @@ export function cloudTexture(size=128){
 }
 export class SectorXSmoke{
  constructor(gl){
-  this.gl=gl;this.p=program(gl);this.vao=gl.createVertexArray();this.buf=gl.createBuffer();this.data=new Float32Array(24*7);
+  this.gl=gl;this.p=program(gl);this.vao=gl.createVertexArray();this.buf=gl.createBuffer();this.data=new Float32Array(MAX_SMOKE*7);
   gl.bindVertexArray(this.vao);gl.bindBuffer(gl.ARRAY_BUFFER,this.buf);gl.bufferData(gl.ARRAY_BUFFER,this.data.byteLength,gl.DYNAMIC_DRAW);
   for(const [i,n,o] of [[0,4,0],[1,3,16]]){gl.enableVertexAttribArray(i);gl.vertexAttribPointer(i,n,gl.FLOAT,false,28,o);gl.vertexAttribDivisor(i,1);}
   gl.bindVertexArray(null);this.tex=gl.createTexture();gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,this.tex);
@@ -71,7 +94,7 @@ export class SectorXSmoke{
   this.u=Object.fromEntries(['vp','right','up','cloud'].map(k=>[k,gl.getUniformLocation(this.p,k)]));
  }
  draw(rows,vp,forward){
-  if(!rows.length||!vp)return;const gl=this.gl,n=Math.min(24,rows.length);
+  if(!rows.length||!vp)return;const gl=this.gl,n=Math.min(MAX_SMOKE,rows.length);
   const len=Math.hypot(forward[0],forward[2])||1,right=[-forward[2]/len,0,forward[0]/len],up=[-forward[1]*right[2],forward[2]*right[0]-forward[0]*right[2],forward[1]*right[0]];
   for(let i=0;i<n;i++){const r=rows[i];this.data.set([r.x,r.y,r.z,r.size,r.alpha,r.angle,+r.black],i*7);}
   // After opaque world and boss: respect their depth, but do not write smoke depth.
