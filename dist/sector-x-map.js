@@ -12,8 +12,8 @@ export const X_LOCKERS=Object.freeze(X_LEVELS.flatMap((y,f)=>[
  ...[-39,-24,-4,11].map(x=>({x,y,z:30}))
 ].map((l,i)=>Object.freeze({...l,id:f*10+i+1}))));
 export const X_SHELTERS=Object.freeze(X_LEVELS.flatMap(y=>[-39,11].flatMap(x=>[40,55,70,85].map(z=>Object.freeze({x,y,z})))));
-export const X_BAYS=Object.freeze([{x:-39,y:0,z:35,id:1,label:'1F DELIVERY A'},{x:11,y:9,z:91,id:2,label:'3F DELIVERY B'}].map(Object.freeze));
-export const X_CARGO_PICKUPS=Object.freeze([{x:-14,y:0,z:94,id:1},{x:11,y:0,z:91,id:2},{x:-39,y:9,z:35,id:3}].map(Object.freeze));
+export const X_BAYS=Object.freeze(X_LEVELS.flatMap((y,f)=>[[-39,35],[11,35],[-39,91],[11,91]].map(([x,z],i)=>Object.freeze({x,y,z,id:f*4+i+1,letter:'ABCD'[i],label:(f+1)+'F DELIVERY '+'ABCD'[i]}))));
+export const X_CARGO_PICKUPS=Object.freeze([{x:-14,y:0,z:94,id:1},{x:9,y:0,z:64,id:2},{x:-37,y:9,z:64,id:3}].map(Object.freeze));
 export function xDeliveryTarget(p){return X_BAYS.find(b=>Math.abs(p.y-b.y)<.65&&Math.hypot(p.x-b.x,p.z-b.z)<2.0)??null;}
 const flights=[];
 for(const x of [-32.8,4.8]){
@@ -120,8 +120,7 @@ export function createSectorX(){
   for(const dx of [-.85,.15,.95])solid(x+dx,y+1.31,z,.68,.61,.75,card,'climb');
   w.box(x,y+.014,z-1.08,2.4,.02,.12,safe);
  }
- // Exactly two delivery bays: ground floor A and third-floor B.
- // is deliberately limited, leaving usable sprint and bunnyhop lanes.
+ // Four clear corner delivery bays on every deck; no additional colliders.
  for(const {x,y,z,label} of X_BAYS){
   w.sign(x,y+2.15,z-1.12,3.15,.7,label,'#10292a','#e6ffe9',0);
   for(const dx of [-1.6,1.6])w.box(x+dx,y+.012,z,.09,.022,2.1,rail);
