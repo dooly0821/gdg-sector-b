@@ -27,7 +27,7 @@ export function createSectorX(){
  const atlasFloor=w.imageMat('x-floor-atlas','assets/floor-deck.webp');
  w.face(-14,32.5,63,.1,.1,atlasFloor);
  const floorTex=w.mat('x-ground','#898781','concrete');
- const solid=(x,y,z,a,b,c,m,kind='solid')=>{w.box(x,y+b/2,z,a,b,c,m);w.block(x-a/2,z-c/2,x+a/2,z+c/2,y,y+b,kind);};
+ const solid=(x,y,z,a,b,c,m,kind='solid')=>{w.box(x,y+b/2,z,a,b,c,m);if(kind==='rack-post'||kind==='shelf')w.parts[w.parts.length-1].rack=true;w.block(x-a/2,z-c/2,x+a/2,z+c/2,y,y+b,kind);};
  const plate=(x0,x1,z0,z1,y)=>solid((x0+x1)/2,y-.24,(z0+z1)/2,x1-x0,.24,z1-z0,deck,'deck');
  solid(-14,-.24,63,58,.24,76,floorTex,'floor');
  for(const x of [-43,15])solid(x,0,63,.36,32,76,wall,'wall');
