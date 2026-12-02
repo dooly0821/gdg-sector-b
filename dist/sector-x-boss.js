@@ -7,19 +7,20 @@ const angle=(a,b)=>Math.atan2(Math.sin(b-a),Math.cos(b-a));
 const trs=(p,a=[0,0,0])=>new Float32Array([...basis(...a).flatMap(v=>[...v,0]),...p,1]);
 const pivot=(p,a,t=[0,0,0])=>multiply(trs(p.map((v,i)=>v+t[i]),a),trs(p.map(v=>-v)));
 export const BOSS_ASSET='./assets/characters/sector-x-boss.glb';
+export const BOSS_SECOND_ASSET='./assets/characters/sector-x-boss-awakened.glb';
 export const BOSS_CENTER=Object.freeze([-14,.08,63]);
-export function decodeBoss(data){
+export function decodeBoss(data,form=1){
  const d=new DataView(data);
  if(d.byteLength<20||d.getUint32(0,true)!==0x46546c67||d.getUint32(4,true)!==2||d.getUint32(8,true)!==d.byteLength)throw Error('Invalid GLB');
  let j,bin;
  for(let o=12;o+8<=d.byteLength;){const n=d.getUint32(o,true),k=d.getUint32(o+4,true);o+=8;if(o+n>d.byteLength)throw Error('Truncated GLB');if(k===0x4e4f534a)j=JSON.parse(new TextDecoder().decode(new Uint8Array(data,o,n)));if(k===0x004e4942)bin=o;o+=n;}
- if(!j||bin===undefined||j.meshes?.length!==6||j.nodes?.length!==7||j.skins?.length)throw Error('Expected approved six-part unrigged boss GLB');
+ if(!j||bin===undefined||j.skins?.length||(form===1?(j.meshes?.length!==6||j.nodes?.length!==7):(j.meshes?.length!==1||j.nodes?.length!==2)))throw Error('Unexpected boss GLB structure');
  const read=i=>{const a=j.accessors[i],v=j.bufferViews[a.bufferView],n={SCALAR:1,VEC2:2,VEC3:3,VEC4:4}[a.type],T={5121:Uint8Array,5123:Uint16Array,5125:Uint32Array,5126:Float32Array}[a.componentType];if(!n||!T||v.byteStride||a.sparse)throw Error('Unsupported accessor');return new T(data,bin+(v.byteOffset??0)+(a.byteOffset??0),a.count*n);};
  const image=i=>{if(i==null)return null;const im=j.images[j.textures[i].source],v=j.bufferViews[im.bufferView];return new Blob([new Uint8Array(data,bin+(v.byteOffset??0),v.byteLength)],{type:im.mimeType});};
  const parts=j.meshes.map((m,i)=>{
-  const p=m.primitives[0],a=p.attributes,positions=read(a.POSITION),indices=read(p.indices),uv=read(a.TEXCOORD_0),n=positions.length/3;
+  const p=m.primitives[0],a=p.attributes,positions=new Float32Array(read(a.POSITION)),indices=read(p.indices),uv=read(a.TEXCOORD_0),n=positions.length/3;
   if(indices.length%3||uv.length!==n*2||!indices.every(v=>v<n)||!positions.every(Number.isFinite))throw Error('Invalid boss geometry');
-  const normals=a.NORMAL!=null?read(a.NORMAL):new Float32Array(positions.length);
+  const normals=a.NORMAL!=null?new Float32Array(read(a.NORMAL)):new Float32Array(positions.length);
   if(a.NORMAL==null){
    for(let k=0;k<indices.length;k+=3){const ia=indices[k]*3,ib=indices[k+1]*3,ic=indices[k+2]*3,ux=positions[ib]-positions[ia],uy=positions[ib+1]-positions[ia+1],uz=positions[ib+2]-positions[ia+2],vx=positions[ic]-positions[ia],vy=positions[ic+1]-positions[ia+1],vz=positions[ic+2]-positions[ia+2],nx=uy*vz-uz*vy,ny=uz*vx-ux*vz,nz=ux*vy-uy*vx;for(const q of [ia,ib,ic]){normals[q]+=nx;normals[q+1]+=ny;normals[q+2]+=nz;}}
    for(let k=0;k<normals.length;k+=3){const len=Math.hypot(normals[k],normals[k+1],normals[k+2])||1;for(let q=0;q<3;q++)normals[k+q]/=len;}
@@ -31,21 +32,31 @@ export function decodeBoss(data){
    for(let q=0;q<4;q++)colors[o+q]=(c&&q<cn?c[k*cn+q]/scale:1)*factor[q];
    // Smooth spatial proxy rig for original fused body. Face, eyes, teeth,
    // streaks and crown share head matrix, avoiding detached facial features.
-   if(i===0){
+   if(form===2){
+    // The fused 29m model includes a broad plinth. Narrow X/Z only and retain
+    // the original UVs and exact height; its plinth and lower limbs stay anchored.
+    const head=smooth(7.8,11.9,z)*smooth(9.0,14.2,y)*(1-smooth(3.8,8.6,Math.abs(x-2.5)));
+    const upper=smooth(4.5,15,y)*(1-head);
+    const arm=upper*smooth(7,14,Math.abs(x-2.5))*.74;
+    joints.set([0,1,2,x<2.5?3:4],o);weights.set([1-head-upper,upper-arm,head,arm],o);
+    positions[k*3]*=.80;positions[k*3+2]*=.80;
+    const nx=normals[k*3]/.80,ny=normals[k*3+1],nz=normals[k*3+2]/.80,len=Math.hypot(nx,ny,nz)||1;
+    normals.set([nx/len,ny/len,nz/len],k*3);
+   }else if(i===0){
     const head=smooth(4.6,6.8,z)*smooth(5.3,7.3,y)*(1-smooth(2.3,4.5,Math.abs(x-.8)));
     const upper=smooth(3.3,8.5,y)*(1-head);
     joints.set([0,1,2,0],o);weights.set([1-head-upper,upper,head,0],o);
    }else{joints.set([2,0,0,0],o);weights.set([1,0,0,0],o);}
   }
-  return {positions,indices,uv,normals,colors,joints,weights,base:image(mat.baseColorTexture?.index),mr:image(mat.metallicRoughnessTexture?.index),rough:mat.roughnessFactor??1,metal:mat.metallicFactor??0,emit:i===2?.65:0,repeat:i===0};
+  return {positions,indices,uv,normals,colors,joints,weights,base:image(mat.baseColorTexture?.index),mr:image(mat.metallicRoughnessTexture?.index),rough:mat.roughnessFactor??1,metal:mat.metallicFactor??0,emissive:image(j.materials[p.material].emissiveTexture?.index),emit:form===1&&i===2?.65:0,repeat:form===1&&i===0,doubleSided:!!j.materials[p.material].doubleSided};
  });
  const box=j.accessors[j.meshes[0].primitives[0].attributes.POSITION];
- if(Math.abs(box.max[1]-14)>.1||Math.abs(box.min[1])>.1)throw Error('Unexpected boss scale');
+ if(Math.abs(box.max[1]-(form===2?29:14))>.1||Math.abs(box.min[1])>.1)throw Error('Unexpected boss scale');
  return parts;
 }
 async function texture(gl,blob,color,repeat=false,limit=2048){
  const t=gl.createTexture();gl.bindTexture(gl.TEXTURE_2D,t);gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL,false);
- if(blob){const b=await createImageBitmap(blob);let src=b;if(Math.max(b.width,b.height)>limit){const c=document.createElement('canvas'),s=limit/Math.max(b.width,b.height);c.width=Math.round(b.width*s);c.height=Math.round(b.height*s);c.getContext('2d').drawImage(b,0,0,c.width,c.height);src=c;}gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,src);b.close();}
+ if(blob){const b=await createImageBitmap(blob);let src=b;if(Math.max(b.width,b.height)>limit){const c=document.createElement('canvas'),s=limit/Math.max(b.width,b.height);c.width=Math.round(b.width*s);c.height=Math.round(b.height*s);c.getContext('2d').drawImage(b,0,0,c.width,c.height);src=c;}gl.bindTexture(gl.TEXTURE_2D,t);gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL,false);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,src);b.close();}
  else gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,1,1,0,gl.RGBA,gl.UNSIGNED_BYTE,new Uint8Array(color));
  gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,repeat?gl.REPEAT:gl.CLAMP_TO_EDGE);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,repeat?gl.REPEAT:gl.CLAMP_TO_EDGE);
  gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);gl.generateMipmap(gl.TEXTURE_2D);return t;
@@ -93,27 +104,68 @@ export function updateBossMotion(s,dt,players,delivered=20,attack=null){
  const bones=new Float32Array(15*16);for(let i=0;i<15;i++)bones.set(i===1?torso:i===2?head:trs([0,0,0]),i*16);
  s.bones=bones;return s;
 }
+export const EVOLUTION_SECONDS=5.5;
+export function newEvolution(){return {stage:1,age:0,active:false,completed:false};}
+export function stepEvolution(e,dt,delivered,ready){
+ if(e.stage===1&&delivered>=50&&ready){e.stage=2;e.active=true;e.age=0;}
+ if(e.active){e.age=Math.min(EVOLUTION_SECONDS,e.age+clamp(dt,0,.05));if(e.age>=EVOLUTION_SECONDS){e.active=false;e.completed=true;}}
+ const first=e.stage===1||e.active&&e.age<1.6;
+ return {first,opacity:e.stage===1||e.completed?1:first?1-smooth(.2,1.6,e.age):smooth(1.6,2.6,e.age),scale:e.stage===1||e.completed?1:.48+.52*smooth(1.6,5.5,e.age)};
+}
+export function updateAwakenedMotion(s,dt,players,delivered=50,attack=null,growth=1,evolving=false){
+ if(!s.active)return s;dt=clamp(dt,0,.05);s.t+=dt;s.anger=delivered>=60?3:2;
+ const visible=players.filter(p=>!p.hidden&&!p.dead&&[p.x,p.y,p.z].every(Number.isFinite));
+ // Lock a target briefly, then deliberately switch between visible players.
+ // Motion is deterministic for a given clock and ordered player list.
+ const beat=Math.floor(s.t/.73),sub=s.t/.73-beat;
+ if(beat!==s.beat||!visible.some(p=>p.id===s.target)){
+  const ordered=visible.slice().sort((a,b)=>String(a.id??'').localeCompare(String(b.id??'')));
+  s.target=ordered.length?(ordered[(beat+Math.floor(beat/3))%ordered.length].id??'local'):null;s.beat=beat;
+ }
+ const p=visible.find(p=>(p.id??'local')===s.target),aim=p?Math.atan2(p.x+14,p.z-63):s.yaw;
+ const desired=attack&&attack.stage!=='recover'?attack.angle+([2,4].includes(attack.id)?2.5*attack.progress:0):aim;
+ const turn=attack?.stage==='active'?1.65:.54+.10*s.anger;s.yaw+=clamp(angle(s.yaw,desired),-turn*dt,turn*dt);
+ const wind=attack?.stage==='warn'?smooth(0,1,attack.warningProgress??0):0;
+ const strike=attack?.stage==='active'?Math.sin(Math.PI*attack.progress):0;
+ const snap=beat%4===0?-.22:beat%4===1?.17:beat%4===2?-.09:.12;
+ const targetYaw=p?clamp(angle(s.yaw,aim),-.42,.42):0;
+ const targetPitch=p?clamp(Math.atan2(18-(p.y+1.45),Math.max(3,Math.hypot(p.x+14,p.z-63))),.05,.46):.12;
+ const follow=(a,b,k)=>a+(b-a)*Math.min(1,k*dt);
+ s.headYaw=follow(s.headYaw,clamp(targetYaw+(p?snap*.5:0),-.46,.46),sub<.24?22:4);
+ s.pitch=follow(s.pitch,targetPitch-.14*wind+.15*strike,sub<.24?18:4);
+ s.roll=follow(s.roll,(p?snap:0)+.10*strike,sub<.24?22:4);
+ s.lean=follow(s.lean,(evolving?.12*Math.sin(s.t*3):0)+.12*wind+.22*strike,8);
+ s.gesture=evolving?'2차 각성':attack?.stage==='warn'?'공격 준비':attack?.stage==='active'?'격노 공격':p?'불규칙 응시':'수색';
+ // Root is uniformly scaled during the transition; no camera/physics writes.
+ s.root=trs(BOSS_CENTER,[0,s.yaw,0]);for(let i=0;i<12;i++)s.root[i]*=growth;
+ const torso=pivot([0,8,0],[s.lean+.014*Math.sin(s.t*2.1),0,.035*strike]);
+ const head=multiply(torso,pivot([2,15.5,9.6],[s.pitch*.62,s.headYaw,s.roll],[0,-.2*strike,.5*strike]));
+ const left=multiply(torso,pivot([-8,15,1],[.12*wind-.28*strike,0,.12*strike]));
+ const right=multiply(torso,pivot([8,15,1],[-.12*wind+.28*strike,0,-.12*strike]));
+ const bones=new Float32Array(15*16);for(let i=0;i<15;i++)bones.set(i===1?torso:i===2?head:i===3?left:i===4?right:trs([0,0,0]),i*16);
+ s.bones=bones;return s;
+}
 export class SectorXBoss{
- constructor(gl){this.gl=gl;this.parts=[];this.motion=newBossMotion();}
+ constructor(gl,form=1){this.gl=gl;this.form=form;this.parts=[];this.motion=newBossMotion();this.opacity=1;}
  async load(data){
-  const gl=this.gl,decoded=decodeBoss(data),parts=[];
+  const gl=this.gl,decoded=decodeBoss(data,this.form),parts=[];
   try{for(const p of decoded){
    const vao=gl.createVertexArray(),buffers=[];gl.bindVertexArray(vao);
    const attr=(i,v,n,type,normalized=false)=>{const b=gl.createBuffer();buffers.push(b);gl.bindBuffer(gl.ARRAY_BUFFER,b);gl.bufferData(gl.ARRAY_BUFFER,v,gl.STATIC_DRAW);gl.enableVertexAttribArray(i);gl.vertexAttribPointer(i,n,type,normalized,0,0);};
    attr(0,p.positions,3,gl.FLOAT);attr(1,p.normals,3,gl.FLOAT);attr(2,p.uv,2,gl.FLOAT);attr(7,p.colors,4,gl.FLOAT);attr(9,p.joints,4,gl.UNSIGNED_BYTE);attr(10,p.weights,4,gl.FLOAT);
    const ib=gl.createBuffer();buffers.push(ib);gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,ib);gl.bufferData(gl.ELEMENT_ARRAY_BUFFER,p.indices,gl.STATIC_DRAW);gl.bindVertexArray(null);
-   const part={vao,buffers,count:p.indices.length,type:p.indices instanceof Uint32Array?gl.UNSIGNED_INT:p.indices instanceof Uint16Array?gl.UNSIGNED_SHORT:gl.UNSIGNED_BYTE,emit:p.emit,base:null};parts.push(part);part.base=await texture(gl,p.base,[255,255,255,255],p.repeat);
+   const part={vao,buffers,count:p.indices.length,type:p.indices instanceof Uint32Array?gl.UNSIGNED_INT:p.indices instanceof Uint16Array?gl.UNSIGNED_SHORT:gl.UNSIGNED_BYTE,emit:p.emit,base:null,emissive:null,doubleSided:p.doubleSided};parts.push(part);part.base=await texture(gl,p.base,[255,255,255,255],p.repeat);if(p.emissive)part.emissive=await texture(gl,p.emissive,[0,0,0,255],p.repeat,1024);
   }}catch(e){this.disposeParts(parts);throw e;}
   this.disposeParts(this.parts);this.parts=parts;
   if(!this.black)this.black=await texture(gl,null,[0,0,0,255]);
   this.motion=newBossMotion();
  }
- disposeParts(parts){for(const p of parts){this.gl.deleteVertexArray(p.vao);for(const b of p.buffers)this.gl.deleteBuffer(b);if(p.base)this.gl.deleteTexture(p.base);}}
+ disposeParts(parts){for(const p of parts){this.gl.deleteVertexArray(p.vao);for(const b of p.buffers)this.gl.deleteBuffer(b);if(p.base)this.gl.deleteTexture(p.base);if(p.emissive)this.gl.deleteTexture(p.emissive);}}
  draw(u){const gl=this.gl,s=this.motion;if(!this.parts.length||!s.active||!s.root||!s.bones)return;
-  gl.uniform1i(u.worldObject,1);gl.uniform1i(u.skinActive,1);gl.uniform1i(u.fpActive,0);gl.uniform1f(u.character,1);gl.uniform1f(u.clay,0);gl.uniform1f(u.actorOpacity,1);gl.uniform1f(u.flexAmount,0);gl.uniform3f(u.offset,0,0,0);gl.uniformMatrix4fv(u.objectMatrix,false,s.root);gl.uniformMatrix4fv(u.skinBones,false,s.bones);
+  gl.uniform1i(u.worldObject,1);gl.uniform1i(u.skinActive,1);gl.uniform1i(u.fpActive,0);gl.uniform1f(u.character,1);gl.uniform1f(u.clay,0);gl.uniform1f(u.actorOpacity,this.opacity);gl.uniform1f(u.flexAmount,0);gl.uniform3f(u.offset,0,0,0);gl.uniformMatrix4fv(u.objectMatrix,false,s.root);gl.uniformMatrix4fv(u.skinBones,false,s.bones);
   gl.activeTexture(gl.TEXTURE4);gl.bindTexture(gl.TEXTURE_2D,this.black);gl.uniform1i(u.skinEmission,4);
   gl.activeTexture(gl.TEXTURE3);gl.uniform1i(u.skinBase,3);
-  for(const p of this.parts){gl.bindTexture(gl.TEXTURE_2D,p.base);gl.bindVertexArray(p.vao);gl.vertexAttrib3f(3,0,0,0);gl.vertexAttrib3f(4,1,0,0);gl.vertexAttrib3f(5,0,1,0);gl.vertexAttrib3f(6,0,0,1);gl.vertexAttrib4f(8,p.emit,.18,1,2);gl.drawElements(gl.TRIANGLES,p.count,p.type,0);}
+  for(const p of this.parts){gl.activeTexture(gl.TEXTURE4);gl.bindTexture(gl.TEXTURE_2D,p.emissive??this.black);gl.activeTexture(gl.TEXTURE3);gl.bindTexture(gl.TEXTURE_2D,p.base);if(p.doubleSided)gl.disable(gl.CULL_FACE);gl.bindVertexArray(p.vao);gl.vertexAttrib3f(3,0,0,0);gl.vertexAttrib3f(4,1,0,0);gl.vertexAttrib3f(5,0,1,0);gl.vertexAttrib3f(6,0,0,1);gl.vertexAttrib4f(8,p.emit,.18,1,2);gl.drawElements(gl.TRIANGLES,p.count,p.type,0);if(p.doubleSided)gl.enable(gl.CULL_FACE);}
   gl.bindVertexArray(null);gl.uniform1i(u.skinActive,0);gl.uniform1i(u.worldObject,0);gl.uniform1f(u.character,0);gl.activeTexture(gl.TEXTURE0);
  }
 }
