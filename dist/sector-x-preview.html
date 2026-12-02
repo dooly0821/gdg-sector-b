@@ -56,7 +56,9 @@ function map(){
 }
 function updateStory(dt,active){
  if(active)storyStarted=true;
- const line=stepStory(story,active?dt:0,delivered,storyStarted,encounter.hp<=0);
+ // Intro plays as soon as the warehouse is ready, even before pointer lock. Later dialogue follows gameplay time.
+ const introRunning=delivered===0&&(!story.seen.has('intro')||story.current?.key==='intro'||story.queue.some(q=>q.key==='intro'));
+ const line=stepStory(story,active||introRunning?dt:0,delivered,storyStarted,encounter.hp<=0);
  const el=$('#storyBox');el.hidden=!line;
  if(!line){storyRow=null;return;}
  const key=line.key+'|'+line.who+'|'+line.line;
@@ -118,7 +120,7 @@ $('#quality').onchange=()=>{if(renderer)renderer.setQuality($('#quality').value)
 $('#start').onclick=()=>{if(encounter.hp<=0)return;canvas.requestPointerLock();canvas.focus();};
 canvas.onclick=()=>{if(renderer&&encounter.hp>0&&document.pointerLockElement!==canvas)canvas.requestPointerLock();};
 $('#red').onclick=()=>{redTarget=1-redTarget;$('#red').textContent=redTarget?'정상 조명 전환':'적색 조명 전환';};
-$('#reset').onclick=()=>{$('#deadPanel').hidden=true;$('#hitFX').style.opacity='0';$('#evolveNotice').hidden=true;$('#healthFill').style.width='100%';$('#healthValue').textContent='100 / 100';story=newStory();storyStarted=false;storyRow=null;storyChars=-1;$('#storyBox').hidden=true;$('#dodgeBox').hidden=true;s=fresh();cargoStock=X_CARGO_PICKUPS.map(p=>({...p,ready:0}));carrying=null;keys.clear();jump=false;acc=0;encounter=newEncounter();evolution=newEvolution();delivered=0;redTarget=0;displayBoss=null;if(boss){boss.motion=newBossMotion();boss.opacity=1;}if(second){second.motion=newBossMotion();second.opacity=1;}$('#wake').disabled=!boss?.parts.length||!second?.parts.length;$('#rage').disabled=true;$('#red').textContent='적색 조명 전환';};
+$('#reset').onclick=()=>{$('#deadPanel').hidden=true;$('#hitFX').style.opacity='0';$('#evolveNotice').hidden=true;$('#healthFill').style.width='100%';$('#healthValue').textContent='100 / 100';story=newStory();storyStarted=true;storyRow=null;storyChars=-1;$('#storyBox').hidden=true;$('#dodgeBox').hidden=true;s=fresh();cargoStock=X_CARGO_PICKUPS.map(p=>({...p,ready:0}));carrying=null;keys.clear();jump=false;acc=0;encounter=newEncounter();evolution=newEvolution();delivered=0;redTarget=0;displayBoss=null;if(boss){boss.motion=newBossMotion();boss.opacity=1;}if(second){second.motion=newBossMotion();second.opacity=1;}$('#wake').disabled=!boss?.parts.length||!second?.parts.length;$('#rage').disabled=true;$('#red').textContent='적색 조명 전환';};
 $('#retry').onclick=()=>$('#reset').click();
 async function loadBoss(data){if(bossLoading||boss?.motion.active)return;bossLoading=true;$('#wake').disabled=true;$('#rage').disabled=true;try{await boss.load(data);delivered=0;encounter=newEncounter();evolution=newEvolution();$('#wake').disabled=!second?.parts.length||secondLoading;$('#bossStatus').textContent='14m 보스 모델 로드 완료';}catch(e){$('#bossStatus').textContent='보스 모델 로드 실패: '+e.message;}finally{bossLoading=false;}}
 $('#bossFile').onchange=async e=>{const file=e.target.files[0];if(file&&file.size<20*1024*1024)await loadBoss(await file.arrayBuffer());e.target.value='';};
@@ -138,5 +140,5 @@ for(const [url,load,status,input] of [[BOSS_ASSET,loadBoss,'#bossStatus','#bossF
  catch(e){$(status).textContent='자동 로드 실패: '+e.message+' · GLB 직접 선택 가능';}
 }
 if(boss.parts.length&&second.parts.length){$('#wake').disabled=false;$('#bossStatus').textContent='1차·2차 보스 자동 로드 완료';$('#bossFile').closest('p').hidden=true;$('#secondFile').closest('p').hidden=true;}
-$('#load').textContent='준비 완료 · '+world.parts.length+'개 정적 메시 인스턴스';$('#start').disabled=false;last=performance.now();requestAnimationFrame(frame);}catch(e){renderer=null;$('#load').textContent='검수 페이지 초기화 실패: '+e.message;}
+$('#load').textContent='준비 완료 · '+world.parts.length+'개 정적 메시 인스턴스';$('#start').disabled=false;storyStarted=true;last=performance.now();requestAnimationFrame(frame);}catch(e){renderer=null;$('#load').textContent='검수 페이지 초기화 실패: '+e.message;}
 </script></body></html>
