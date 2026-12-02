@@ -232,6 +232,7 @@ void main(){
    if(stage<2.5)col+=vec3(1.,.75,.32)*rim*(preview?.42:.75)*mask;
   }
  }
+  if(sectorXTremor>0.&&hand<.5&&character<.5&&n.y>.65){float wavePhase=sin(length(P.xz-vec2(-14.,63.))*2.-clock*16.)*2.4;float wave=exp(-wavePhase*wavePhase);col*=1.-.08*sectorXTremor*wave;}
   // Leave low-light contrast intact while rolling off overlapping lamps and hot materials.
  vec3 hdr=max(vec3(0.),col+vec3(.60,.45,.34)*mist);
  vec3 highlight=max(hdr-.70,vec3(0.));
