@@ -65,7 +65,7 @@ const fs=`#version 300 es
 precision highp float;precision highp sampler2DArray;
 in vec3 P,N;in vec2 UV,tile;in vec4 C,Q,shadowPos;
 uniform sampler2DArray atlas;uniform sampler2D shadowMap,floorTex,skinBase,skinEmission;uniform bool skinActive,fpActive;uniform vec2 fpFactors;uniform vec3 eye,lamps[8];uniform float lampRed[8];uniform float shadowStep,hand,clock,torchPower,clay,character,actorOpacity,gridPower,ambientBoost,lowCostShadow;uniform vec3 torchPos,torchDir,core;uniform vec2 torchRainbow;uniform vec4 footprints[2],cargoGlow;uniform float rescueGlow;uniform float zonePowers[8];uniform float renderLite;
-// Negative = legacy Sector B rendering; [0,1] = optional Sector X cosmetic haze.
+// Negative = legacy Sector B rendering; zero = Sector X, no fog.
 uniform float sectorXFog;
  int zoneAt(vec3 p){return p.z>=78.?(p.x< -15.?6:7):p.z>=54.?(p.x< -15.?4:5):p.z>=22.?(p.x< -15.?2:3):(p.x< -15.?1:0);}
 out vec4 outColor;
@@ -167,17 +167,7 @@ void main(){
  }
  if(hand<.5){float dist=distance(eye,P);
   if(sectorXFog<0.)col=mix(col,vec3(.035,.042,.060)*mix(.45,1.,gridPower),1.-exp(-dist*(P.x< -15.2?.020:.011)));
-  else if(sectorXFog>0.&&character<.5&&cargoGlow.a<=0.&&e<.05){
-   // Visual-only distance tint: no near-camera veil, no particle pass,
-   // no flicker, no blur, no effect on actors or emissive warning surfaces.
-   float farFade=smoothstep(8.,35.,dist);
-   float floorY=P.y-4.5*floor(clamp(P.y+.04,0.,9.04)/4.5);
-   float low=1.-smoothstep(.12,1.30,floorY);
-   float amount=clamp(sectorXFog,0.,1.)*farFade*(.035+.065*low);
-   float lum=dot(col,vec3(.299,.587,.114));
-   vec3 tint=max(lum,.13)*vec3(1.35,.78,.73);
-   col=mix(col,tint,amount);
-  }
+
  }
   // Leave low-light contrast intact while rolling off overlapping lamps and hot materials.
  vec3 hdr=max(vec3(0.),col+vec3(.60,.45,.34)*mist);
@@ -303,7 +293,7 @@ export class Renderer{
  render(eye,forward,items,pose,scale=1){
   const gl=this.gl,c=this.canvas;const ratio={HIGH:Math.min(devicePixelRatio,1.5),BALANCED:1,PERFORMANCE:.7}[this.quality]*scale;
   const width=Math.max(2,Math.round(c.clientWidth*ratio)),height=Math.max(2,Math.round(c.clientHeight*ratio));if(c.width!==width||c.height!==height){if(c.width!==width)c.width=width;if(c.height!==height)c.height=height;}
-  const aspect=width/height,proj=perspective(78*Math.PI/180,aspect,.045,95),vp=multiply(proj,cameraView(eye,forward));this.vp=vp;
+  const aspect=width/height,proj=perspective(78*Math.PI/180,aspect,.045,pose.sectorXNoFog===true?140:95),vp=multiply(proj,cameraView(eye,forward));this.vp=vp;
   gl.viewport(0,0,width,height);gl.clearColor(.025,.032,.046,1);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);gl.enable(gl.DEPTH_TEST);gl.enable(gl.CULL_FACE);gl.useProgram(this.program);
   const u=this.loc.main,glows=glowPalette(pose.clock??0);
   let lastGlow=-1,lastGlowStrength=-1;
@@ -315,7 +305,7 @@ export class Renderer{
    gl.uniform4f(u.cargoGlow,c[0],c[1],c[2],a);
   };
   setGlow();gl.uniform1f(u.rescueGlow,0);
-  gl.uniform1f(u.sectorXFog,Number.isFinite(pose.sectorXFog)?Math.max(0,Math.min(1,pose.sectorXFog)):-1);gl.uniform1f(u.gridPower,pose.gridPower??1);gl.uniform1f(u.ambientBoost,pose.ambientBoost??1);gl.uniform1fv(u['zonePowers[0]'],pose.zonePowers??[1,1,1,1,1,1,1,1]);gl.uniform1f(u.lowCostShadow,pose.lowCostShadow?1:0);gl.uniform1f(u.renderLite,this.quality==='PERFORMANCE'||pose.adaptiveLite?1:0);gl.uniform1i(u.fpActive,0);gl.uniform1i(u.skinActive,0);gl.uniform1f(u.character,0);gl.uniform1f(u.clay,0);gl.uniformMatrix4fv(u.VP,false,vp);gl.uniformMatrix4fv(u.lightVP,false,this.lightVP);gl.uniform3fv(u.eye,eye);const right=unit(cross(forward,[0,1,0])),up=cross(right,forward),off=pose.torchOffset??[0,0,0];
+  gl.uniform1f(u.sectorXFog,pose.sectorXNoFog===true?0:-1);gl.uniform1f(u.gridPower,pose.gridPower??1);gl.uniform1f(u.ambientBoost,pose.ambientBoost??1);gl.uniform1fv(u['zonePowers[0]'],pose.zonePowers??[1,1,1,1,1,1,1,1]);gl.uniform1f(u.lowCostShadow,pose.lowCostShadow?1:0);gl.uniform1f(u.renderLite,this.quality==='PERFORMANCE'||pose.adaptiveLite?1:0);gl.uniform1i(u.fpActive,0);gl.uniform1i(u.skinActive,0);gl.uniform1f(u.character,0);gl.uniform1f(u.clay,0);gl.uniformMatrix4fv(u.VP,false,vp);gl.uniformMatrix4fv(u.lightVP,false,this.lightVP);gl.uniform3fv(u.eye,eye);const right=unit(cross(forward,[0,1,0])),up=cross(right,forward),off=pose.torchOffset??[0,0,0];
   // A viewmodel can overlap nearby geometry; the light origin stays near the eye
   // to avoid placing a light source on the far side of a wall.
   const local=pose.torchLocal?.position??[.325,-.283,-.887],dir=pose.torchLocal?.direction??[-.045,-.025,-1];
