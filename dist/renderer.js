@@ -14,7 +14,8 @@ layout(location=7) in vec4 colorTex;layout(location=8) in vec4 params;
 layout(location=9) in vec4 skinJoints;layout(location=10) in vec4 skinWeights;
 uniform bool skinActive;uniform mat4 skinBones[15];
 uniform mat4 VP,lightVP,objectMatrix;uniform bool worldObject;uniform vec3 offset;uniform vec3 flexPivot,flexForward,flexNormal,flexWidth;uniform float flexAmount;uniform vec4 digitWidths,knuckles,digitLengths,fingerAmounts;
-out vec3 P,N;out vec2 UV,tile;out vec4 C,Q,shadowPos;
+out vec3 P,N;out vec2 UV,tile;out vec4 C,Q,shadowPos;out vec3 bossLocal;out vec2 bossRegion;
+uniform float sectorXTremor,sectorXRack,clock;
 float acrossHand(float w,vec4 a){
  for(int i=0;i<3;i++){
   if(w<=digitWidths[i+1])return mix(a[i],a[i+1],smoothstep(digitWidths[i],digitWidths[i+1],w));
@@ -22,7 +23,7 @@ float acrossHand(float w,vec4 a){
  return a.w;
 }
 void main(){
- mat3 m=mat3(ax,ay,az);vec3 pp=p,nn=n;
+ mat3 m=mat3(ax,ay,az);vec3 pp=p,nn=n;bossLocal=p;bossRegion=skinActive?skinWeights.zw:vec2(0.);
  if(skinActive){mat4 skin=skinBones[int(skinJoints.x)]*skinWeights.x+skinBones[int(skinJoints.y)]*skinWeights.y+skinBones[int(skinJoints.z)]*skinWeights.z+skinBones[int(skinJoints.w)]*skinWeights.w;pp=(skin*vec4(p,1.)).xyz;nn=normalize(mat3(skin)*n);}
  if(abs(flexAmount)>.00001){
   vec3 rel=pp-flexPivot;
@@ -53,6 +54,7 @@ void main(){
   nn+=flexWidth*(nw*(c-1.)-nh*s)+flexNormal*(nw*s+nh*(c-1.));
  }
  P=origin+m*pp+offset;
+ if(sectorXRack>.5&&!skinActive&&!worldObject){float sway=sin(clock*39.+origin.x*.16+origin.z*.09);P.x+=sectorXTremor*.042*sway;P.z+=sectorXTremor*.022*cos(clock*36.+origin.x*.09+origin.z*.12);}
  N=normalize(mat3(ax/dot(ax,ax),ay/dot(ay,ay),az/dot(az,az))*nn);
  if(worldObject){P=(objectMatrix*vec4(P,1.)).xyz;N=normalize(mat3(objectMatrix)*N);}
  vec3 scale=vec3(length(ax),length(ay),length(az));vec3 an=abs(n);
@@ -63,10 +65,10 @@ void main(){
 }`;
 const fs=`#version 300 es
 precision highp float;precision highp sampler2DArray;
-in vec3 P,N;in vec2 UV,tile;in vec4 C,Q,shadowPos;
+in vec3 P,N;in vec2 UV,tile;in vec4 C,Q,shadowPos;in vec3 bossLocal;in vec2 bossRegion;
 uniform sampler2DArray atlas;uniform sampler2D shadowMap,floorTex,skinBase,skinEmission;uniform bool skinActive,fpActive;uniform vec2 fpFactors;uniform vec3 eye,lamps[8];uniform float lampRed[8],sectorXLampPulse[8];uniform float shadowStep,hand,clock,torchPower,clay,character,actorOpacity,gridPower,ambientBoost,lowCostShadow;uniform vec3 torchPos,torchDir,core;uniform vec2 torchRainbow;uniform vec4 footprints[2],cargoGlow;uniform float rescueGlow;uniform float zonePowers[8];uniform float renderLite;
 // Negative = legacy Sector B rendering; zero = Sector X, no fog.
-uniform float sectorXFog,sectorXBossMaterial;
+uniform float sectorXFog,sectorXBossMaterial,sectorXReveal,sectorXTremor;
 uniform vec4 sectorXAttack[3],sectorXTarget[3];
  int zoneAt(vec3 p){return p.z>=78.?(p.x< -15.?6:7):p.z>=54.?(p.x< -15.?4:5):p.z>=22.?(p.x< -15.?2:3):(p.x< -15.?1:0);}
 out vec4 outColor;
@@ -98,6 +100,12 @@ void main(){
   vec3 tint=mix(vec3(1.),vec3(1.13,.79,.73),clamp(lampRed[0],0.,1.)*.55);
   vec3 glow=textureLod(skinEmission,UV,0.).rgb;
   vec3 col=(base*diffuse*tint+glow*.84)*(.80+.20*actorOpacity);
+  if(sectorXReveal>=0.){
+   float t=sectorXReveal,handMask=smoothstep(.35,.82,bossRegion.y)*smoothstep(6.,10.,bossLocal.y),faceMask=smoothstep(.48,.86,bossRegion.x);
+   float show=max(smoothstep(2.6,3.4,t)*handMask,smoothstep(4.0,4.9,t)*faceMask);show=max(show,smoothstep(5.2,7.2,t));
+   if(show<.04)discard;
+   col=mix(vec3(.021,.015,.02)+vec3(.14,.018,.018)*pow(1.-abs(dot(nn,normalize(eye-P))),2.),col,smoothstep(5.5,7.8,t));
+  }
   outColor=vec4(clamp(col,0.,1.),1.);return;
  }
  vec3 n=normalize(N);float e=Q.x;vec2 st=Q.w>0.?UV:tile;
@@ -246,7 +254,7 @@ export class Renderer{
  constructor(canvas){
   this.canvas=canvas;this.gl=canvas.getContext('webgl2',{alpha:false,antialias:true,powerPreference:'high-performance'});if(!this.gl)throw Error('WebGL 2 is unavailable. Enable graphics acceleration in desktop Chrome, then reload.');
   const gl=this.gl;this.program=compile(gl,vs,fs);this.depthProgram=compile(gl,vs,depthFS);
-  this.loc={};for(let p of [this.program,this.depthProgram]){let u={};for(let k of ['VP','offset','lightVP','worldObject','objectMatrix','clock','core','clay','character','actorOpacity','atlas','shadowMap','floorTex','eye','lamps','lampRed[0]','sectorXLampPulse[0]','shadowStep','hand','torchPower','torchPos','torchDir','torchRainbow','flexPivot','flexForward','flexNormal','flexWidth','flexAmount','digitWidths','knuckles','digitLengths','fingerAmounts','footprints[0]','skinActive','skinBones[0]','skinBase','skinEmission','fpActive','fpFactors','gridPower','ambientBoost','zonePowers[0]','lowCostShadow','renderLite','sectorXFog','sectorXBossMaterial','sectorXAttack[0]','sectorXTarget[0]','cargoGlow','rescueGlow'])u[k]=gl.getUniformLocation(p,k);u.skinBones=u['skinBones[0]'];this.loc[p===this.program?'main':'depth']=u;}
+  this.loc={};for(let p of [this.program,this.depthProgram]){let u={};for(let k of ['VP','offset','lightVP','worldObject','objectMatrix','clock','core','clay','character','actorOpacity','atlas','shadowMap','floorTex','eye','lamps','lampRed[0]','sectorXLampPulse[0]','shadowStep','hand','torchPower','torchPos','torchDir','torchRainbow','flexPivot','flexForward','flexNormal','flexWidth','flexAmount','digitWidths','knuckles','digitLengths','fingerAmounts','footprints[0]','skinActive','skinBones[0]','skinBase','skinEmission','fpActive','fpFactors','gridPower','ambientBoost','zonePowers[0]','lowCostShadow','renderLite','sectorXFog','sectorXBossMaterial','sectorXReveal','sectorXTremor','sectorXRack','sectorXAttack[0]','sectorXTarget[0]','cargoGlow','rescueGlow'])u[k]=gl.getUniformLocation(p,k);u.skinBones=u['skinBones[0]'];this.loc[p===this.program?'main':'depth']=u;}
   this.buffers={};
   const lv=cameraView([-8,88,25],[-10,-88,5]);const ortho=new Float32Array([1/50,0,0,0,0,1/70,0,0,0,0,-2/180,0,0,0,-1,1]);this.lightVP=multiply(ortho,lv);
  }
@@ -308,7 +316,7 @@ export class Renderer{
   for(const o of world.parts){
    const {shape,pos,axes,m}=o,staticShadow=pos[1]<6.1&&shape!=='face'&&m.emission<.01&&!m.name.includes('wall')&&!m.name.includes('slab');
    const cell=chunked?[Math.floor(pos[0]/10),Math.floor(pos[2]/10),staticShadow?1:0].join(':'):'one';
-   const key=shape+cell;if(!batches.has(key))batches.set(key,{shape,staticShadow,translucent:!!m.rim,values:[],min:[Infinity,Infinity,Infinity],max:[-Infinity,-Infinity,-Infinity]});
+   const rack=chunked&&(/^(x-rack|x-rack-edge|x-carton|x-wrapped-load|x-pallet)/.test(m.name)||o.rack===true);const key=shape+cell+(rack?':rack':'');if(!batches.has(key))batches.set(key,{shape,staticShadow,rack,translucent:!!m.rim,values:[],min:[Infinity,Infinity,Infinity],max:[-Infinity,-Infinity,-Infinity]});
    const b=batches.get(key);for(let k=0;k<3;k++){const rad=axes.reduce((s,v,j)=>s+Math.abs(v[k])*(shape==='sphere'||shape==='cylinder'&&j!==1?1:.5),0);b.min[k]=Math.min(b.min[k],pos[k]-rad);b.max[k]=Math.max(b.max[k],pos[k]+rad);}
    const kind=m.type,cart=kind==='carton',fit=/^vm_/.test(m.name)&&kind==='image'&&!/metal|rim/.test(m.name)?5:m.rim?4:m.name==='building-slab'?3:cart?1:kind==='sign'||kind==='image'?2:0;
    let tex=cart?'carton'+(num++%6):kind==='image'?m.url:kind==='sign'?m.name:kind;let color=rgb(m.color);if(cart)color=color.map(v=>.83+.17*v);
@@ -319,7 +327,7 @@ export class Renderer{
    for(const [i,size,off] of [[0,3,0],[1,3,12],[2,2,24]]){gl.enableVertexAttribArray(i);gl.vertexAttribPointer(i,size,gl.FLOAT,false,32,off);}
    let inst=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,inst);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(b.values),gl.STATIC_DRAW);
    for(const [i,size,off] of [[3,3,0],[4,3,3],[5,3,6],[6,3,9],[7,4,12],[8,4,16]]){gl.enableVertexAttribArray(i);gl.vertexAttribPointer(i,size,gl.FLOAT,false,80,4*off);gl.vertexAttribDivisor(i,1);}
-   let center=b.min.map((v,i)=>(v+b.max[i])*.5),half=b.max.map((v,i)=>v-center[i]);return {vao,inst,verts,indexType,shape:b.shape,count:b.values.length/20,staticShadow:b.staticShadow,translucent:b.translucent,center,half,radius:Math.hypot(...half),tightBounds:['box','face','sphere','cylinder'].includes(b.shape)};});
+   let center=b.min.map((v,i)=>(v+b.max[i])*.5),half=b.max.map((v,i)=>v-center[i]);return {vao,inst,verts,indexType,shape:b.shape,rack:b.rack,count:b.values.length/20,staticShadow:b.staticShadow,translucent:b.translucent,center,half,radius:Math.hypot(...half),tightBounds:['box','face','sphere','cylinder'].includes(b.shape)};});
  }
  setWorld(world){const gl=this.gl;for(const b of this.groups[0]){gl.deleteVertexArray(b.vao);gl.deleteBuffer(b.inst);}this.groups[0]=this.batch(world,this.materialSlots,true);this.lights=world.lights;this.setQuality(this.quality??'BALANCED');}
  setQuality(name){
@@ -360,7 +368,7 @@ export class Renderer{
    gl.uniform4f(u.cargoGlow,c[0],c[1],c[2],a);
   };
   setGlow();gl.uniform1f(u.rescueGlow,0);
-  gl.uniform1f(u.sectorXFog,pose.sectorXNoFog===true?0:-1);gl.uniform1f(u.sectorXBossMaterial,0);gl.uniform4fv(u['sectorXAttack[0]'],pose.sectorXVisual?.info??[0,0,0,0,0,0,0,0,0,0,0,0]);gl.uniform4fv(u['sectorXTarget[0]'],pose.sectorXVisual?.target??[0,0,0,0,0,0,0,0,0,0,0,0]);gl.uniform1f(u.gridPower,pose.gridPower??1);gl.uniform1f(u.ambientBoost,pose.ambientBoost??1);gl.uniform1fv(u['zonePowers[0]'],pose.zonePowers??[1,1,1,1,1,1,1,1]);gl.uniform1f(u.lowCostShadow,pose.lowCostShadow?1:0);gl.uniform1f(u.renderLite,this.quality==='PERFORMANCE'||pose.adaptiveLite?1:0);gl.uniform1i(u.fpActive,0);gl.uniform1i(u.skinActive,0);gl.uniform1f(u.character,0);gl.uniform1f(u.clay,0);gl.uniformMatrix4fv(u.VP,false,vp);gl.uniformMatrix4fv(u.lightVP,false,this.lightVP);gl.uniform3fv(u.eye,eye);const right=unit(cross(forward,[0,1,0])),up=cross(right,forward),off=pose.torchOffset??[0,0,0];
+  gl.uniform1f(u.sectorXFog,pose.sectorXNoFog===true?0:-1);gl.uniform1f(u.sectorXBossMaterial,0);gl.uniform1f(u.sectorXReveal,-1);gl.uniform1f(u.sectorXTremor,pose.sectorXTremor??0);gl.uniform1f(u.sectorXRack,0);gl.uniform4fv(u['sectorXAttack[0]'],pose.sectorXVisual?.info??[0,0,0,0,0,0,0,0,0,0,0,0]);gl.uniform4fv(u['sectorXTarget[0]'],pose.sectorXVisual?.target??[0,0,0,0,0,0,0,0,0,0,0,0]);gl.uniform1f(u.gridPower,pose.gridPower??1);gl.uniform1f(u.ambientBoost,pose.ambientBoost??1);gl.uniform1fv(u['zonePowers[0]'],pose.zonePowers??[1,1,1,1,1,1,1,1]);gl.uniform1f(u.lowCostShadow,pose.lowCostShadow?1:0);gl.uniform1f(u.renderLite,this.quality==='PERFORMANCE'||pose.adaptiveLite?1:0);gl.uniform1i(u.fpActive,0);gl.uniform1i(u.skinActive,0);gl.uniform1f(u.character,0);gl.uniform1f(u.clay,0);gl.uniformMatrix4fv(u.VP,false,vp);gl.uniformMatrix4fv(u.lightVP,false,this.lightVP);gl.uniform3fv(u.eye,eye);const right=unit(cross(forward,[0,1,0])),up=cross(right,forward),off=pose.torchOffset??[0,0,0];
   // A viewmodel can overlap nearby geometry; the light origin stays near the eye
   // to avoid placing a light source on the far side of a wall.
   const local=pose.torchLocal?.position??[.325,-.283,-.887],dir=pose.torchLocal?.direction??[-.045,-.025,-1];
@@ -377,8 +385,8 @@ export class Renderer{
   gl.activeTexture(gl.TEXTURE3);gl.bindTexture(gl.TEXTURE_2D,this.floorTex);gl.uniform1i(u.skinBase,3);
   gl.activeTexture(gl.TEXTURE4);gl.bindTexture(gl.TEXTURE_2D,this.floorTex);gl.uniform1i(u.skinEmission,4);gl.activeTexture(gl.TEXTURE0);
   const planes=frustumPlanes(vp);let draws=0,instances=0;
-  for(const b of this.groups[0])if(b.tightBounds?boxVisible(planes,b.center,b.half):sphereVisible(planes,b.center,b.radius)){this.draw(b);draws++;instances+=b.count;}
-  this.worldDrawStats={draws,instances,total:this.groups[0].length};
+  for(const b of this.groups[0])if(b.tightBounds?boxVisible(planes,b.center,b.half):sphereVisible(planes,b.center,b.radius)){gl.uniform1f(u.sectorXRack,b.rack?1:0);this.draw(b);draws++;instances+=b.count;}
+  gl.uniform1f(u.sectorXRack,0);this.worldDrawStats={draws,instances,total:this.groups[0].length};
   for(const xyz of items){if(!planes.every(p=>p[0]*xyz[0]+p[1]*(xyz[1]+.24)+p[2]*xyz[2]+p[3]>-.65))continue;setGlow(xyz[3]??0,xyz[3]?(xyz[0]-eye[0])**2+(xyz[1]+.24-eye[1])**2+(xyz[2]-eye[2])**2:0);gl.uniform3f(u.offset,xyz[0],xyz[1],xyz[2]);for(const b of this.groups[1])this.draw(b);}
   setGlow();
   if(pose.actors?.length){
