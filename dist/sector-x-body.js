@@ -38,5 +38,5 @@ export function bodyTouches(p,b,pad=0){
 // Cells that move onto a player are omitted only while intersecting; adjacent
 // cells remain solid. This prevents the existing overlap solver from pushing
 // a player through walls when the boss turns or grows.
-export const solidBodyCells=(p,cells)=>cells.filter(b=>!bodyTouches(p,b,.001));
+export const solidBodyCells=(p,cells)=>cells.filter(b=>!bodyTouches(p,b,-.035));
 export const touchingBody=(p,cells)=>cells.some(b=>bodyTouches(p,b,.065));
