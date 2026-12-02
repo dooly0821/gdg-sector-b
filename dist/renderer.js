@@ -67,6 +67,7 @@ in vec3 P,N;in vec2 UV,tile;in vec4 C,Q,shadowPos;
 uniform sampler2DArray atlas;uniform sampler2D shadowMap,floorTex,skinBase,skinEmission;uniform bool skinActive,fpActive;uniform vec2 fpFactors;uniform vec3 eye,lamps[8];uniform float lampRed[8];uniform float shadowStep,hand,clock,torchPower,clay,character,actorOpacity,gridPower,ambientBoost,lowCostShadow;uniform vec3 torchPos,torchDir,core;uniform vec2 torchRainbow;uniform vec4 footprints[2],cargoGlow;uniform float rescueGlow;uniform float zonePowers[8];uniform float renderLite;
 // Negative = legacy Sector B rendering; zero = Sector X, no fog.
 uniform float sectorXFog;
+uniform vec4 sectorXAttack,sectorXTarget;
  int zoneAt(vec3 p){return p.z>=78.?(p.x< -15.?6:7):p.z>=54.?(p.x< -15.?4:5):p.z>=22.?(p.x< -15.?2:3):(p.x< -15.?1:0);}
 out vec4 outColor;
 float visibility(vec3 n){
@@ -169,6 +170,17 @@ void main(){
   if(sectorXFog<0.)col=mix(col,vec3(.035,.042,.060)*mix(.45,1.,gridPower),1.-exp(-dist*(P.x< -15.2?.020:.011)));
 
  }
+  // Sector X warning markings are evaluated on existing surfaces, not coplanar meshes.
+ if(sectorXAttack.x>0.&&hand<.5&&character<.5&&n.y>.65){
+  float id=sectorXAttack.x,stage=sectorXAttack.y,t=sectorXAttack.z,a=sectorXAttack.w;
+  vec2 d=P.xz-vec2(-14.,63.);float r=length(d),th=atan(d.x,d.y),mask=0.;
+  float da=abs(atan(sin(th-a),cos(th-a)));
+  if(id<1.5)mask=stage<1.5?.35+.35*step(.88,cos(r*1.5)):1.-smoothstep(.75,1.25,abs(r-(2.+49.*t)));
+  else if(id<2.5||id>3.5&&id<4.5){float q=abs(atan(sin(th-a-2.5*t),cos(th-a-2.5*t)));mask=stage<1.5?float(atan(sin(th-a),cos(th-a))>=0.&&atan(sin(th-a),cos(th-a))<=2.5)*.35:1.-smoothstep(.14,.20,q);}
+  else if(id<3.5){vec2 v=P.xz-sectorXTarget.xz;float dist=min(length(v),min(length(v-vec2(5.,3.)),length(v+vec2(5.,3.))));mask=(1.-smoothstep(2.7,2.95,dist))*float(abs(P.y-sectorXTarget.y)<1.9);}
+  else mask=1.-smoothstep(.40,.45,da);
+  col=mix(col,stage<1.5?vec3(.95,.57,.07):vec3(1.,.12,.06),mask*(stage<1.5?.43:.69));
+ }
   // Leave low-light contrast intact while rolling off overlapping lamps and hot materials.
  vec3 hdr=max(vec3(0.),col+vec3(.60,.45,.34)*mist);
  vec3 highlight=max(hdr-.70,vec3(0.));
@@ -191,7 +203,7 @@ export class Renderer{
  constructor(canvas){
   this.canvas=canvas;this.gl=canvas.getContext('webgl2',{alpha:false,antialias:true,powerPreference:'high-performance'});if(!this.gl)throw Error('WebGL 2 is unavailable. Enable graphics acceleration in desktop Chrome, then reload.');
   const gl=this.gl;this.program=compile(gl,vs,fs);this.depthProgram=compile(gl,vs,depthFS);
-  this.loc={};for(let p of [this.program,this.depthProgram]){let u={};for(let k of ['VP','offset','lightVP','worldObject','objectMatrix','clock','core','clay','character','actorOpacity','atlas','shadowMap','floorTex','eye','lamps','lampRed[0]','shadowStep','hand','torchPower','torchPos','torchDir','torchRainbow','flexPivot','flexForward','flexNormal','flexWidth','flexAmount','digitWidths','knuckles','digitLengths','fingerAmounts','footprints[0]','skinActive','skinBones[0]','skinBase','skinEmission','fpActive','fpFactors','gridPower','ambientBoost','zonePowers[0]','lowCostShadow','renderLite','sectorXFog','cargoGlow','rescueGlow'])u[k]=gl.getUniformLocation(p,k);u.skinBones=u['skinBones[0]'];this.loc[p===this.program?'main':'depth']=u;}
+  this.loc={};for(let p of [this.program,this.depthProgram]){let u={};for(let k of ['VP','offset','lightVP','worldObject','objectMatrix','clock','core','clay','character','actorOpacity','atlas','shadowMap','floorTex','eye','lamps','lampRed[0]','shadowStep','hand','torchPower','torchPos','torchDir','torchRainbow','flexPivot','flexForward','flexNormal','flexWidth','flexAmount','digitWidths','knuckles','digitLengths','fingerAmounts','footprints[0]','skinActive','skinBones[0]','skinBase','skinEmission','fpActive','fpFactors','gridPower','ambientBoost','zonePowers[0]','lowCostShadow','renderLite','sectorXFog','sectorXAttack','sectorXTarget','cargoGlow','rescueGlow'])u[k]=gl.getUniformLocation(p,k);u.skinBones=u['skinBones[0]'];this.loc[p===this.program?'main':'depth']=u;}
   this.buffers={};
   const lv=cameraView([-8,88,25],[-10,-88,5]);const ortho=new Float32Array([1/50,0,0,0,0,1/70,0,0,0,0,-2/180,0,0,0,-1,1]);this.lightVP=multiply(ortho,lv);
  }
@@ -293,7 +305,7 @@ export class Renderer{
  render(eye,forward,items,pose,scale=1){
   const gl=this.gl,c=this.canvas;const ratio={HIGH:Math.min(devicePixelRatio,1.5),BALANCED:1,PERFORMANCE:.7}[this.quality]*scale;
   const width=Math.max(2,Math.round(c.clientWidth*ratio)),height=Math.max(2,Math.round(c.clientHeight*ratio));if(c.width!==width||c.height!==height){if(c.width!==width)c.width=width;if(c.height!==height)c.height=height;}
-  const aspect=width/height,proj=perspective(78*Math.PI/180,aspect,.045,pose.sectorXNoFog===true?140:95),vp=multiply(proj,cameraView(eye,forward));this.vp=vp;
+  const aspect=width/height,proj=perspective(78*Math.PI/180,aspect,pose.sectorXNoFog===true?.18:.045,pose.sectorXNoFog===true?140:95),vp=multiply(proj,cameraView(eye,forward));this.vp=vp;
   gl.viewport(0,0,width,height);gl.clearColor(.025,.032,.046,1);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);gl.enable(gl.DEPTH_TEST);gl.enable(gl.CULL_FACE);gl.useProgram(this.program);
   const u=this.loc.main,glows=glowPalette(pose.clock??0);
   let lastGlow=-1,lastGlowStrength=-1;
@@ -305,7 +317,7 @@ export class Renderer{
    gl.uniform4f(u.cargoGlow,c[0],c[1],c[2],a);
   };
   setGlow();gl.uniform1f(u.rescueGlow,0);
-  gl.uniform1f(u.sectorXFog,pose.sectorXNoFog===true?0:-1);gl.uniform1f(u.gridPower,pose.gridPower??1);gl.uniform1f(u.ambientBoost,pose.ambientBoost??1);gl.uniform1fv(u['zonePowers[0]'],pose.zonePowers??[1,1,1,1,1,1,1,1]);gl.uniform1f(u.lowCostShadow,pose.lowCostShadow?1:0);gl.uniform1f(u.renderLite,this.quality==='PERFORMANCE'||pose.adaptiveLite?1:0);gl.uniform1i(u.fpActive,0);gl.uniform1i(u.skinActive,0);gl.uniform1f(u.character,0);gl.uniform1f(u.clay,0);gl.uniformMatrix4fv(u.VP,false,vp);gl.uniformMatrix4fv(u.lightVP,false,this.lightVP);gl.uniform3fv(u.eye,eye);const right=unit(cross(forward,[0,1,0])),up=cross(right,forward),off=pose.torchOffset??[0,0,0];
+  gl.uniform1f(u.sectorXFog,pose.sectorXNoFog===true?0:-1);gl.uniform4fv(u.sectorXAttack,pose.sectorXVisual?.info??[0,0,0,0]);gl.uniform4fv(u.sectorXTarget,pose.sectorXVisual?.target??[0,0,0,0]);gl.uniform1f(u.gridPower,pose.gridPower??1);gl.uniform1f(u.ambientBoost,pose.ambientBoost??1);gl.uniform1fv(u['zonePowers[0]'],pose.zonePowers??[1,1,1,1,1,1,1,1]);gl.uniform1f(u.lowCostShadow,pose.lowCostShadow?1:0);gl.uniform1f(u.renderLite,this.quality==='PERFORMANCE'||pose.adaptiveLite?1:0);gl.uniform1i(u.fpActive,0);gl.uniform1i(u.skinActive,0);gl.uniform1f(u.character,0);gl.uniform1f(u.clay,0);gl.uniformMatrix4fv(u.VP,false,vp);gl.uniformMatrix4fv(u.lightVP,false,this.lightVP);gl.uniform3fv(u.eye,eye);const right=unit(cross(forward,[0,1,0])),up=cross(right,forward),off=pose.torchOffset??[0,0,0];
   // A viewmodel can overlap nearby geometry; the light origin stays near the eye
   // to avoid placing a light source on the far side of a wall.
   const local=pose.torchLocal?.position??[.325,-.283,-.887],dir=pose.torchLocal?.direction??[-.045,-.025,-1];
