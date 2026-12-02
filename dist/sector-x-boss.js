@@ -105,19 +105,30 @@ export function armPose(attack,t,form=1){
 }
 function smoothArmPose(s,attack,dt,form){
  const target=armPose(attack,s.t,form),rate=attack?.stage==='active'?12:7;
+ if(!attack||attack.stage==='recover'){const q=s.reach??0;target.left[0]-=.36*q;target.right[0]-=.36*q;target.left[2]-=.16*q;target.right[2]+=.16*q;}
  s.arms??={left:[0,0,.025],right:[0,0,-.025]};
  for(const side of ['left','right'])for(let i=0;i<3;i++)s.arms[side][i]+=(target[side][i]-s.arms[side][i])*Math.min(1,rate*dt);
  return s.arms;
 }
 // A rooted boss tracks the player with torso and face, not whole-body navigation.
-function threatReach(s,dt,target,attack,form){
+// Surprise lunge: hold a stare, snap toward target, track briefly, recoil.
+export function threatReach(s,dt,target,attack,form){
  const distance=target?Math.hypot(target.x-BOSS_CENTER[0],target.z-BOSS_CENTER[2]):Infinity;
- const near=target?1-smooth(form===2?21:13,form===2?39:30,distance):0;
- const wave=.5+.5*Math.sin(s.t*(form===2?1.65:1.10));
- const lunge=target?(.32+.68*wave**3)*near:0;
- const desired=attack?.stage==='active'?lunge*.42:lunge;
- s.reach=(s.reach??0)+(desired-(s.reach??0))*Math.min(1,dt*5.5);
- return s.reach;
+ const limit=form===2?37:26,near=target?1-smooth(form===2?24:16,limit,distance):0;
+ const allowed=!!target&&near>.04&&(!attack||attack.stage==='recover');
+ s.threatNext??=s.t+.65;
+ if(!allowed){s.threatStart=null;s.threatNext=Math.max(s.threatNext,s.t+.45);s.reach=Math.max(0,(s.reach??0)-dt*4);return s.reach;}
+ if(s.threatStart==null&&s.t>=s.threatNext){s.threatStart=s.t;s.threatCount=(s.threatCount??0)+1;}
+ let desired=0;
+ if(s.threatStart!=null){
+  const age=s.t-s.threatStart,hold=form===2?.42:.55,snap=form===2?.16:.21;
+  if(age<hold)desired=.035;
+  else if(age<hold+snap)desired=smooth(0,snap,age-hold);
+  else if(age<hold+snap+.48)desired=1;
+  else if(age<hold+snap+1.02)desired=1-smooth(0,.54,age-hold-snap-.48);
+  else{s.threatStart=null;s.threatNext=s.t+(form===2?1.65:2.6)+.65*(.5+.5*Math.sin(s.threatCount*2.73));}
+ }
+ s.reach=desired*near;return s.reach;
 }
 export function newBossMotion(){return {active:false,t:0,yaw:0,headYaw:0,pitch:0,gesture:'dormant',gestureAge:0,wait:2.5,target:null,anger:0,lean:0,roll:0,root:null,bones:null};}
 export function awakenBoss(s){if(s.active)return;s.active=true;s.t=0;s.gesture='emerge';s.gestureAge=0;s.wait=3;}
@@ -158,8 +169,8 @@ export function updateBossMotion(s,dt,players,delivered=20,attack=null){
  s.lean=approach(s.lean,lean,4);s.roll=approach(s.roll,roll,5);
  const reach=threatReach(s,dt,emergence>.98?target:null,attack,1);
  s.root=trs([BOSS_CENTER[0],BOSS_CENTER[1]-(1-emergence)*14,BOSS_CENTER[2]],[0,s.yaw,0]);
- const torso=pivot([0,4.8,0],[.018*Math.sin(s.t*1.6)+s.lean*.12+.18*reach,0,0],[0,.045*Math.sin(s.t*1.6),.65*reach]);
- const head=multiply(torso,pivot([.8,7.8,6.5],[s.pitch*.70+.20*reach,s.headYaw,s.roll],[Math.sin(s.headYaw)*reach*.7,-s.lean*.30-.65*reach,s.lean*.65+2.0*reach]));
+ const torso=pivot([0,4.8,0],[.018*Math.sin(s.t*1.6)+s.lean*.12+.24*reach,0,0],[0,.045*Math.sin(s.t*1.6),.85*reach]);
+ const head=multiply(torso,pivot([.8,7.8,6.5],[s.pitch*.70+.30*reach,s.headYaw,s.roll],[Math.sin(s.headYaw)*reach*.9,-s.lean*.30-1.15*reach,s.lean*.65+3.1*reach]));
  const a=smoothArmPose(s,attack,dt,1),left=multiply(torso,pivot([-5.9,10.3,0],a.left)),right=multiply(torso,pivot([6.1,10.5,0],a.right));
  const bones=new Float32Array(15*16);for(let i=0;i<15;i++)bones.set(i===1?torso:i===2?head:i===3?left:i===4?right:trs([0,0,0]),i*16);
  s.bones=bones;return s;
@@ -199,8 +210,8 @@ export function updateAwakenedMotion(s,dt,players,delivered=50,attack=null,growt
  s.gesture=evolving?'2차 각성':attack?.stage==='warn'?'공격 준비':attack?.stage==='active'?'격노 공격':p?(reach>.48?'고개 들이밀기':'불규칙 응시'):'수색';
  // Root is uniformly scaled during the transition; no camera/physics writes.
  s.root=trs(BOSS_CENTER,[0,s.yaw,0]);for(let i=0;i<12;i++)s.root[i]*=growth;
- const torso=pivot([0,8,0],[s.lean+.014*Math.sin(s.t*2.1)+.15*reach,0,.035*strike],[0,0,.85*reach]);
- const head=multiply(torso,pivot([2,15.5,9.6],[s.pitch*.68+.18*reach,s.headYaw*.90,s.roll*.83],[Math.sin(s.headYaw)*reach,-.2*strike-1.0*reach,.5*strike+3.2*reach]));
+ const torso=pivot([0,8,0],[s.lean+.014*Math.sin(s.t*2.1)+.21*reach,0,.035*strike],[0,0,1.1*reach]);
+ const head=multiply(torso,pivot([2,15.5,9.6],[s.pitch*.68+.29*reach,s.headYaw*.90,s.roll*.83],[Math.sin(s.headYaw)*reach*1.4,-.2*strike-1.65*reach,.5*strike+4.6*reach]));
  const a=smoothArmPose(s,attack,dt,2);
  const left=multiply(torso,pivot([-7.6,17.0,0],a.left));
  const right=multiply(torso,pivot([7.6,17.0,0],a.right));
