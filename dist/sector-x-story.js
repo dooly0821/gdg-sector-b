@@ -31,6 +31,16 @@ export const STORY=Object.freeze({
   {who:'GDG / 야간 관제',line:'일흔 개 확인했습니다. 출입문 개방합니다. ...나오시는 분들은 한 분씩 얼굴을 보여 주세요.',seconds:5.6}
  ]
 });
+export const THREAT_LINES=Object.freeze({
+ 1:['눈 마주쳤지. 이제 네 얼굴 기억했어.','가만히 있어. 얼굴 좀 보게.','살려 달라고 하던 사람도 있었어.'],
+ 2:['눈 감지 마. 죽을 때 어떤 표정을 짓는지 보고 싶어.','심장 뛰는 소리가 들려.','이번에는 네 목소리를 기억해 둘게.']
+});
+export function cueThreatLine(s,form,count,time){
+ if(!count||s.current||s.queue.length||time<(s.threatLineNext??0))return false;
+ const key='threat-'+form+'-'+count;if(s.seen.has(key))return false;
+ s.seen.add(key);s.threatLineNext=time+19;
+ const lines=THREAT_LINES[form];s.queue.push({key:String(form===2?50:20),who:form===2?'■■■ / 수신 불명':'검수관',line:lines[(count-1)%lines.length],seconds:3.8});return true;
+}
 export function newStory(){return {seen:new Set(),queue:[],current:null,age:0};}
 export function cueStory(s,key,priority=false){
  key=String(key);if(s.seen.has(key)||!STORY[key])return false;
