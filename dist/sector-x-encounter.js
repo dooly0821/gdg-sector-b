@@ -35,9 +35,10 @@ export function attackHit(a,p,oldProgress,progress){
 export const attackDamage=(id,phase)=> (phase>=3?[40,30,45,40,35]:phase>=2?[35,25,40,35,30]:[30,20,35,30,25])[id-1]??0;
 export function makeImpact(id,phase,p,a){
  const strong=phase>=2,scale=strong?1:.65;
- const specs={1:[strong?2:.8,.38,.15,.7,0],2:[0,0,strong?.30:.15,strong?1.2:.7,0],3:[0,0,strong?.30:.15,.5,0],4:[strong?1.2:.5,.30,.25,.30,0],5:[0,0,strong?.30:.15,strong?1.2:.7,strong?.8:0]};
+ const specs={1:[strong?2:.8,.38,.15,.7,0],2:[strong?1.25:.65,.32,strong?.30:.15,strong?1.2:.7,0],3:[strong?1.8:1.0,.36,strong?.30:.15,.5,0],4:[strong?1.65:.85,.35,.25,.30,0],5:[strong?1.5:.75,.34,strong?.30:.15,strong?1.2:.7,strong?.8:0]};
  const [distance,knockTime,slow,slowTime,sprintTime]=specs[id]??[0,0,0,0,0];
  let dx=p.x-C[0],dz=p.z-C[1],len=Math.hypot(dx,dz);
+ if(id===3&&Number.isFinite(a.x)&&Number.isFinite(a.z)){const centers=[[a.x,a.z],[a.x+5,a.z+3],[a.x-5,a.z-3]].sort((v,w)=>Math.hypot(p.x-v[0],p.z-v[1])-Math.hypot(p.x-w[0],p.z-w[1]));dx=p.x-centers[0][0];dz=p.z-centers[0][1];len=Math.hypot(dx,dz);}
  if(id===4){[dx,dz]=[dz,-dx];}
  if(len<.001){dx=Math.sin(a.angle);dz=Math.cos(a.angle);len=1;}
  return {age:0,distance,knockTime,dx:dx/len,dz:dz/len,slow:slow*(id===1||id===4?scale:1),slowTime,sprintTime,flash:.23,damage:attackDamage(id,phase),name:a.name};
@@ -61,7 +62,7 @@ export function stepBodyContact(s,dt,p,touching,delivered,enabled=true){
  s.contactCooldown=Math.max(0,s.contactCooldown-dt);s.hitGrace=Math.max(0,s.hitGrace-dt);
  const phase=phaseFor(delivered);
  if(!enabled||!touching||p.hidden||p.dead||s.hp<=0||s.finished||phase<0||phase>=4||s.contactCooldown>0||s.hitGrace>0)return false;
- const hit={...makeImpact(1,phase,p,{angle:0,name:'보스 몸체 접촉'}),damage:phase>=3?20:phase>=2?15:10,distance:0,knockTime:0,slow:.12,slowTime:.35};
+ const hit={...makeImpact(1,phase,p,{angle:0,name:'보스 몸체 접촉'}),damage:phase>=3?20:phase>=2?15:10,distance:phase>=2?1.1:.65,knockTime:.30,slow:.12,slowTime:.35};
  s.contactCooldown=1.25;return applyHit(s,hit);
 }
 export function stepEncounter(s,dt,p,delivered){
