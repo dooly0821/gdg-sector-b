@@ -33,14 +33,14 @@ body.introMode #hud,body.introMode #healthHUD,body.introMode #map,body.introMode
 #hitNotice[hidden]{display:none}#hitTitle{font-size:clamp(18px,2.5vw,28px);font-weight:900;letter-spacing:.06em}#hitDetail{font-size:12px;margin-top:3px;color:#f3d9cc}
 @media(max-width:760px){#dodgeBox{width:46vw}#dodgeName{font-size:15px}}
 #storyBox.chant{background:linear-gradient(90deg,transparent,#16070be8 12%,#16070be8 88%,transparent)}#storyBox.chant #storyLine{color:#ff716b;font-weight:850;letter-spacing:.045em;overflow-wrap:anywhere;word-break:break-all;max-height:4.4em;overflow:hidden;font-size:clamp(12px,1.25vw,16px)}#storyBox.chant #storyWho{color:#d27476}</style></head><body>
-<canvas id="view" tabindex="0"></canvas><section id="intro" hidden><div id="introInner"><div id="introKicker">GRAVEYARD DELIVERY GROUP / NIGHT SHIFT</div><div id="introTitle">SECTOR X</div><div id="introWho">야간 관제 · 수신 중</div><div id="introLine"></div><div id="introProgress"><div id="introProgressFill"></div></div><div id="introCounter"></div><div id="introStatus">무전 수신 중 · 조작 대기</div><button id="introEnter" hidden>근무 시작</button></div></section><div id="aim"></div><div id="hitFX"></div><section id="hitNotice" hidden><div id="hitTitle"></div><div id="hitDetail"></div></section><section id="healthHUD"><div id="healthLine"><span>생존 체력 / HP</span><span id="healthValue">100 / 100</span></div><div id="healthTrack"><div id="healthFill"></div></div></section><div id="evolveNotice" hidden>⚠ SECOND AWAKENING · 접근 금지</div><section id="deadPanel" hidden><h2>임무 실패</h2><p id="deathReason"></p><button id="retry">입구 복귀 / 재시작</button></section><section id="hud"><h1>GDG / SECTOR X</h1><p>3층 맵 · 이동 및 은신 검수 전용</p><p id="load">리소스 준비 중</p><p id="status"></p><button id="start" disabled>마우스 시점 시작</button><button id="red">적색 조명 전환</button><button id="reset">입구 복귀</button><p><label><input id="reduceAlarm" type="checkbox"> 경고등 점멸 감소</label></p><p><label>보스 GLB 선택 <input id="bossFile" type="file" accept=".glb" disabled></label></p><p><label>2차 각성 GLB 선택 <input id="secondFile" type="file" accept=".glb" disabled></label></p><p id="secondStatus">2차 모델 준비 중</p><button id="wake" disabled>보스 등장 (20개 상황)</button><button id="rage" disabled>다음 분노 단계</button><p id="bossStatus">보스 모델 준비 중</p><p id="combat" aria-live="polite">공격 대기</p><p id="impactText"></p><p id="cargoStatus">배송 0 / 70 · 1F A / 3F B</p><p>오프라인 맵 프로토타입 · 본섭 및 실제 멀티 미연결</p></section><canvas id="map" width="190" height="245"></canvas><section id="floorWarnings"><div id="floor0">1F · 대기</div><div id="floor1">2F · 대기</div><div id="floor2">3F · 대기</div></section><section id="dodgeBox" hidden><div id="dodgeKind"></div><div id="dodgeName"></div><div id="dodgeLine"></div><div id="dodgeMeter"><div id="dodgeMeterFill"></div></div></section><section id="storyBox" hidden><div id="storyWho"></div><div id="storyLine"></div></section><div id="prompt"></div><div id="help">WASD 이동 · Shift 달리기 · C 앉기 · Space 점프 · V 슬라이딩 · F 뒤돌기 · E 화물 집기/배송/캐비넷 · Esc 마우스 해제</div>
+<canvas id="view" tabindex="0"></canvas><section id="intro" hidden><div id="introInner"><div id="introKicker">GRAVEYARD DELIVERY GROUP / NIGHT SHIFT</div><div id="introTitle">SECTOR X</div><div id="introWho">야간 관제 · 수신 중</div><div id="introLine"></div><div id="introProgress"><div id="introProgressFill"></div></div><div id="introCounter"></div><div id="introStatus">무전 수신 중 · 조작 대기</div><button id="introEnter" hidden>근무 시작</button></div></section><div id="aim"></div><div id="hitFX"></div><section id="hitNotice" hidden><div id="hitTitle"></div><div id="hitDetail"></div></section><section id="healthHUD"><div id="healthLine"><span>생존 체력 / HP</span><span id="healthValue">100 / 100</span></div><div id="healthTrack"><div id="healthFill"></div></div></section><div id="evolveNotice" hidden>⚠ SECOND AWAKENING · 접근 금지</div><section id="deadPanel" hidden><h2>임무 실패</h2><p id="deathReason"></p><button id="retry">입구 복귀 / 재시작</button></section><section id="hud"><h1>GDG / SECTOR X</h1><p>3층 맵 · 이동 및 은신 검수 전용</p><p id="load">리소스 준비 중</p><p id="status"></p><button id="start" disabled>마우스 시점 시작</button><button id="red">적색 조명 전환</button><button id="reset">입구 복귀</button><p><label><input id="reduceAlarm" type="checkbox"> 경고등 점멸 감소</label></p><p><label>보스 GLB 선택 <input id="bossFile" type="file" accept=".glb" disabled></label></p><p><label>2차 각성 GLB 선택 <input id="secondFile" type="file" accept=".glb" disabled></label></p><p id="secondStatus">2차 모델 준비 중</p><button id="wake" disabled>보스 등장 (20개 상황)</button><button id="rage" disabled>다음 분노 단계</button><p id="bossStatus">보스 모델 준비 중</p><p id="combat" aria-live="polite">공격 대기</p><p id="impactText"></p><p id="cargoStatus">배송 0 / 70 · 전층 모서리 A–D</p><p>오프라인 맵 프로토타입 · 본섭 및 실제 멀티 미연결</p></section><canvas id="map" width="190" height="245"></canvas><section id="floorWarnings"><div id="floor0">1F · 대기</div><div id="floor1">2F · 대기</div><div id="floor2">3F · 대기</div></section><section id="dodgeBox" hidden><div id="dodgeKind"></div><div id="dodgeName"></div><div id="dodgeLine"></div><div id="dodgeMeter"><div id="dodgeMeterFill"></div></div></section><section id="storyBox" hidden><div id="storyWho"></div><div id="storyLine"></div></section><div id="prompt"></div><div id="help">WASD 이동 · Shift 달리기 · C 앉기 · Space 점프 · V 슬라이딩 · F 뒤돌기 · E 화물 집기/배송/캐비넷 · Esc 마우스 해제</div>
 <script type="module">
 import {Renderer} from './renderer.js';
 import {STORY,newStory,stepStory,cueThreatLine} from './sector-x-story.js';
 import {SectorXEyes,eyeFrame,horrorTremor} from './sector-x-horror-fx.js';
 import {SectorXStrikeFX,strikeSegments} from './sector-x-strike-fx.js';
 import {SectorXSmoke,smokeFrame,alarmStrength,alarmLamp} from './sector-x-smoke.js';
-import {newEncounter,stepEncounter,attackVisual,fallingCargo,tickImpact,stepBodyContact,floorWarning,floorIndex,dodgeTip} from './sector-x-encounter.js';
+import {newEncounter,stepEncounter,attackVisual,fallingCargo,tickImpact,stepBodyContact,floorWarning,floorIndex,dodgeTip,behindLocker} from './sector-x-encounter.js';
 import {SectorXBoss,BOSS_ASSET,BOSS_SECOND_ASSET,awakenBoss,updateBossMotion,updateAwakenedMotion,newEvolution,stepEvolution,newBossMotion,EVOLUTION_SECONDS} from './sector-x-boss.js';
 import {nearbyBodyCells,solidBodyCells,touchingBody} from './sector-x-body.js';
 import {move,PHYSICS} from './movement.js';
@@ -70,7 +70,7 @@ function cargoAction(){
  if(xLockerHidden(s,states)||xShelfHidden(s,world.blocks))return false;
  const bay=xDeliveryTarget(s),pickup=cargoTarget();
  if(carrying&&bay){carrying=null;s.carried=-1;advanceDeliveries(delivered+1);notice='배송 완료 · '+bay.label+' · '+delivered+'/70';return true;}
- if(!carrying&&pickup){carrying=pickup.id;pickup.ready=s.elapsed+8;s.carried=-1;notice='화물 집기 완료 · 1F A / 3F B';return true;}
+ if(!carrying&&pickup){carrying=pickup.id;pickup.ready=s.elapsed+8;s.carried=-1;notice='화물 집기 완료 · 전층 모서리 A–D';return true;}
  return false;
 }
 function cargoLayers(){
@@ -91,7 +91,7 @@ function map(){
  g.strokeStyle='#eb6251';g.beginPath();g.ellipse(tx(X_CENTER[0]),tz(X_CENTER[2]),8*166/58,8*216/76,0,0,Math.PI*2);g.stroke();
  for(const l of X_LOCKERS.filter(l=>l.y===y)){g.fillStyle='#b2c5b9';g.fillRect(tx(l.x)-2,tz(l.z)-2,4,4);}
  for(const l of X_SHELTERS.filter(l=>l.y===y)){g.fillStyle='#658aab';g.fillRect(tx(l.x)-4,tz(l.z)-2,8,4);}
- for(const l of X_BAYS.filter(l=>l.y===y)){g.fillStyle='#69eb9c';g.fillRect(tx(l.x)-5,tz(l.z)-4,10,8);g.font='bold 10px system-ui';g.fillText(l.id===1?'A':'B',tx(l.x)+7,tz(l.z)+3);}
+ for(const l of X_BAYS.filter(l=>l.y===y)){g.fillStyle='#69eb9c';g.fillRect(tx(l.x)-5,tz(l.z)-4,10,8);g.font='bold 10px system-ui';g.fillText(l.letter,tx(l.x)+7,tz(l.z)+3);}
  for(const l of cargoStock.filter(l=>l.y===y&&l.ready<=s.elapsed)){g.fillStyle='#e0b954';g.fillRect(tx(l.x)-2,tz(l.z)-2,4,4);}
  g.strokeStyle='#d2a66d';for(const l of X_FLIGHTS.filter(l=>l.base===y||l.base+4.5===y)){g.strokeRect(tx(l.x)-4,tz(Math.min(l.start,l.end)),8,Math.abs(tz(l.start)-tz(l.end)));}
  g.fillStyle='#ffdd9b';g.beginPath();g.arc(tx(s.x),tz(s.z),4,0,Math.PI*2);g.fill();g.strokeStyle='#ffdd9b';g.beginPath();g.moveTo(tx(s.x),tz(s.z));g.lineTo(tx(s.x)-Math.sin(s.yaw)*10,tz(s.z)-Math.cos(s.yaw)*10);g.stroke();g.fillStyle='#eee';g.font='11px system-ui';g.fillText((f+1)+'F  ·  SECTOR X',12,242);
@@ -113,7 +113,7 @@ function updateDodge(){
  el.className=tip.safe?'safe':tip.active?'active':'';
  $('#dodgeKind').textContent=tip.safe?'타층 공격 안내':(tip.active?'공격 진행 중 · ':'공격 임박 · ')+(tip.label??'');
  $('#dodgeName').textContent=(f+1)+'F · '+tip.name+(tip.safe||tip.active?'':' · '+tip.remaining.toFixed(1)+'초');
- $('#dodgeLine').textContent=tip.text;$('#dodgeMeterFill').style.width=(tip.active?100:Math.max(0,Math.min(100,100*tip.remaining/(encounter.attack?.warn??1))))+'%';
+ const covered=behindLocker(s,world.blocks);$('#dodgeLine').textContent=covered&&[2,4,5].includes(tip.id)?'엄폐 성공 · 현재 위치에서 해당 공격 차단':tip.text;$('#dodgeMeterFill').style.width=(tip.active?100:Math.max(0,Math.min(100,100*tip.remaining/(encounter.attack?.warn??1))))+'%';
 }
 function frame(now){
  const raw=Math.max(0,now-last),d=Math.min(.05,raw/1000||0);last=now;updateIntro(d);if(introState==='done')acc+=d;else acc=0;
@@ -142,7 +142,7 @@ function frame(now){
  renderer.lights=stageLights;
  canvas.style.filter='sepia('+tint*.23+') saturate('+(1+tint*.40)+') brightness('+(1-tint*.20)+')';
  if(boss?.motion.active){
-  const hidden=!!(xLockerHidden(s,states)||xShelfHidden(s,world.blocks)),player={id:'local',x:s.x,y:s.y,z:s.z,bodyHeight:s.bodyHeight,grounded:s.grounded,hidden};
+  const hidden=!!(xLockerHidden(s,states)||xShelfHidden(s,world.blocks)),player={id:'local',x:s.x,y:s.y,z:s.z,bodyHeight:s.bodyHeight,grounded:s.grounded,hidden,covered:behindLocker(s,world.blocks)};
   const dt=active?d:0,was=evolution.active;
   const v=stepEvolution(evolution,dt,delivered,!!second?.parts.length&&encounter.hp>0);
   if(evolution.active&&!was){encounter.attack=null;encounter.impact=null;encounter.combo=false;awakenBoss(second.motion);second.motion.yaw=boss.motion.yaw;}
@@ -164,11 +164,11 @@ function frame(now){
  if(strikeFX&&!evolution.active)strikeFX.draw(strikeSegments(encounter),renderer.vp);
  if(smoke&&encounter.hp>0)smoke.draw(smokeFrame(boss?.motion,evolution,[s.x,s.y+s.bodyHeight-.12,s.z],renderer.quality,f),renderer.vp,f);
  if(eyeFX&&encounter.hp>0&&!encounter.finished)eyeFX.draw(eyeFrame(displayBoss,{...s,hidden:!!(xLockerHidden(s,states)||xShelfHidden(s,world.blocks))},evolution),renderer.vp,f);
- if(now-mapAt>100){mapAt=now;map();updateDodge();for(let i=0;i<3;i++){const w=floorWarning(encounter,i),el=$('#floor'+i);el.textContent=(i+1)+'F'+(floorIndex(s.y)===i?' [현재]':'')+' · '+w.text;el.className=w.danger?(w.active?'active':'danger'):'';}const hidden=xLockerHidden(s,states)||xShelfHidden(s,world.blocks);$('#status').textContent=(hidden?'은신 판정 성공 · ':'')+'높이 '+s.y.toFixed(2)+'m · '+Math.hypot(s.vx,s.vz).toFixed(1)+'m/s';
+ if(now-mapAt>100){mapAt=now;map();updateDodge();for(let i=0;i<3;i++){const w=floorWarning(encounter,i),el=$('#floor'+i);el.textContent=(i+1)+'F'+(floorIndex(s.y)===i?' [현재]':'')+' · '+w.text;el.className=w.danger?(w.active?'active':'danger'):'';}const hidden=xLockerHidden(s,states)||xShelfHidden(s,world.blocks);$('#status').textContent=(hidden?'은신 판정 성공 · ':behindLocker(s,world.blocks)?'캐비넷 엄폐 · ':'')+'높이 '+s.y.toFixed(2)+'m · '+Math.hypot(s.vx,s.vz).toFixed(1)+'m/s';
  if(boss?.motion.active)$('#bossStatus').textContent='집하 '+delivered+'/70 · '+(evolution.active?'2차 각성 진행 '+Math.round(evolution.age/EVOLUTION_SECONDS*100)+'%':evolution.completed?'29m 진화체 · '+second.motion.gesture:boss.motion.gesture)+' · '+(displayBoss?.motion.target?'주시 중':'감시 중');
  $('#healthFill').style.width=encounter.hp+'%';$('#healthFill').style.background=encounter.hp>60?'#60bc83':encounter.hp>30?'#dfb85b':'#df5b54';$('#healthValue').textContent=encounter.hp+' / 100';$('#evolveNotice').hidden=!evolution.active;$('#impactText').textContent=effect?effect.name+' · '+(effect.age<effect.knockTime?'충격 / ':'')+(effect.age<effect.slowTime?'이동 둔화 ':'')+(effect.age<effect.sprintTime?'달리기 제한':'') : '';
  const a=encounter.attack;$('#combat').textContent='HP '+encounter.hp+' / 100 · '+(encounter.hp<=0?'임무 실패 — 입구 복귀로 재시작':encounter.finished?'배송 완료 · 생존 성공':evolution.active?'2차 각성 중 — 공격 중지':a?(a.stage==='warn'?'⚠ 경고: ':a.stage==='active'?'공격 중: ':'회복: ')+a.name+(a.stage==='warn'?' · '+Math.max(0,a.warn-(encounter.time-a.start)).toFixed(1)+'초':''):'다음 공격 대기')+(encounter.hits?' · 최근 피격: '+encounter.lastHit:'');
- const target=xLockerTarget(s),bay=xDeliveryTarget(s),pickup=cargoTarget();$('#cargoStatus').textContent='배송 '+delivered+'/70 · '+(carrying?'운반 중 · 1F A / 3F B':'빈손 · 황색 화물 표시');$('#prompt').textContent=now<noticeUntil?notice:carrying&&bay?'E · 화물 배송 '+bay.label:!carrying&&pickup&&!hidden?'E · 화물 집기':target?'E · 캐비넷 '+target.id+'번':hidden?'은신 중':'';}
+ const target=xLockerTarget(s),bay=xDeliveryTarget(s),pickup=cargoTarget();$('#cargoStatus').textContent='배송 '+delivered+'/70 · '+(carrying?'운반 중 · 전층 모서리 A–D':'빈손 · 황색 화물 표시');$('#prompt').textContent=now<noticeUntil?notice:carrying&&bay?'E · 화물 배송 '+bay.label:!carrying&&pickup&&!hidden?'E · 화물 집기':target?'E · 캐비넷 '+target.id+'번':hidden?'은신 중':'';}
  requestAnimationFrame(frame);
 }
 
