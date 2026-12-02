@@ -94,9 +94,45 @@ async function refreshServers(){
 function difficultyChoices(level,mode,locked=false){
  return '<div class="difficulty-options">'+Object.entries(DIFFICULTIES).map(([id,p])=>'<button class="difficulty-choice '+(id===level?'selected':'')+'" data-level="'+id+'" data-action="'+mode+'-difficulty-'+id+'" aria-pressed="'+(id===level)+'" '+(locked?'disabled':'')+'><b>'+p.label+'</b><small>'+p.description+'</small></button>').join('')+'</div>';
 }
+let accessProfile=null;
+function accessSection(multiplayer=false,isHost=true){
+ return '<section class="gdg-section sector-access"><h3>SECTOR X · 기밀 구역</h3><p data-access-state role="status">접근 권한 확인 중…</p>'+(isHost?'<button class="secondary" data-action="sector-code">🔒 보스 모드 · 접근 코드 입력</button>':'<small>방장만 접근 권한을 인증할 수 있습니다.</small>')+(multiplayer&&isHost?'<button class="secondary" data-action="sector-authorize">방장 권한 인증</button>':'')+'<small>보스 모드 정식 입장 준비 중</small></section>';
+}
+function refreshAccess(multiplayer=false){
+ const node=$('#paneBody [data-access-state]');if(!node)return;
+ const snap=coop?.snapshot,token=coop?.token;
+ const job=multiplayer&&snap&&token?progressRequest('roomStatus',{room:snap.room,token}):progressRequest('status');
+ job.then(v=>{if(!node.isConnected)return;if(multiplayer&&snap){node.textContent=v.hostAuthorized?'ACCESS GRANTED · 방장 인증 완료 · 팀원 입장 권한 준비':'ACCESS DENIED · 방장 인증 필요';}else{accessProfile=v;node.textContent=v.hellUnlocked?'ACCESS GRANTED · 개인 해금 저장됨':'ACCESS DENIED · 헬 클리어 코드 필요';}}).catch(()=>{if(node.isConnected)node.textContent='권한 확인 불가 · 일반 근무 이용 가능';});
+}
+function openAccessCode(){
+ const inRoom=!!coop?.snapshot;
+ if(inRoom&&coop.snapshot.host!==coop.snapshot.you)return;
+ const parent=$('#paneBody .sector-access');if(!parent)return;
+ if(parent.querySelector('#sector-code-input')){parent.querySelector('#sector-code-input').focus();return;}
+ const form=document.createElement('div');form.className='sector-code-form';form.innerHTML='<label for="sector-code-input">접근 코드를 입력하십시오</label><input id="sector-code-input" type="text" maxlength="64" autocomplete="off" spellcheck="false" placeholder="X-XXXXXXXX-XXXXXXXX-XXXXXXXX-XXXXXXXX"><button type="button" class="primary" data-action="sector-redeem">접근 권한 인증</button><p id="sector-code-note" role="status"></p>';parent.append(form);form.querySelector('input').focus();
+}
+async function redeemAccess(button){
+ const input=$('#sector-code-input'),note=$('#sector-code-note');if(!input||!note||button.disabled)return;
+ button.disabled=true;note.textContent='코드 확인 중…';
+ try{const v=await progressRequest('redeem',{code:input.value});accessProfile=v;if(!note.isConnected)return;note.textContent=v.hellUnlocked?'ACCESS GRANTED · 개인 권한 저장 완료':'인증 실패';input.value='';const snap=coop?.snapshot;if(snap&&snap.host===snap.you&&coop?.token){await progressRequest('authorizeRoom',{room:snap.room,token:coop.token});if(note.isConnected)note.textContent='ACCESS GRANTED · 방장 인증 완료';}refreshAccess(!!snap);}
+ catch(e){if(note.isConnected)note.textContent=e.message||'인증 실패';}finally{button.disabled=false;}
+}
+async function authorizeAccess(button){
+ const snap=coop?.snapshot,token=coop?.token,node=$('#paneBody [data-access-state]');if(!snap||snap.host!==snap.you||!token||button.disabled)return;
+ button.disabled=true;
+ try{await progressRequest('authorizeRoom',{room:snap.room,token});refreshAccess(true);}
+ catch(e){if(node?.isConnected)node.textContent=e.message;openAccessCode();}finally{button.disabled=false;}
+}
+function showClearCode(snap){
+ const room=snap.room,token=coop?.token,leave=$('#modal [data-action="coop-leave"]');if(!token||!leave)return;
+ const box=document.createElement('section');box.className='gdg-section sector-access';box.innerHTML='<h3>HELL CLEAR · CLASSIFIED ACCESS</h3><p role="status">접근 코드 발급 중…</p><input readonly aria-label="SECTOR X 접근 코드" hidden><button class="secondary" type="button" hidden>접근 코드 복사</button><button class="secondary" type="button" hidden>코드 다시 발급</button><small>코드를 보관하고 잠긴 SECTOR X 메뉴에서 입력하세요.</small>';
+ leave.parentElement.before(box);const [copy,retry]=box.querySelectorAll('button'),field=box.querySelector('input'),note=box.querySelector('p');
+ copy.onclick=async()=>{try{await navigator.clipboard.writeText(field.value);note.textContent='접근 코드 복사 완료';}catch{field.focus();field.select();note.textContent='선택된 코드를 직접 복사하세요.';}};
+ let busy=false;const issue=async()=>{if(busy)return;busy=true;retry.hidden=true;leave.disabled=true;note.textContent='접근 코드 발급 중…';try{const result=await progressRequest('claim',{room,token});if(!result.code)throw Error('코드 발급 확인 실패');field.value=result.code;field.hidden=false;copy.hidden=false;note.textContent='기밀 구역 접근 코드 발급 완료';}catch(e){note.textContent=e.message||'코드 발급 실패';retry.hidden=false;}finally{busy=false;leave.disabled=false;}};retry.onclick=issue;void issue();
+}
 function soloDifficulty(){
  const continuing=session&&!session.failed&&deliveryCount(session)<missionTotal(session);
- panel('difficulty','<p>싱글 배송 목표 30개 · 근무 난이도를 선택하세요.</p>'+difficultyChoices(settings.difficulty,'solo')+'<div class="shift-guide-links">'+action('cargo','특수 화물 안내')+action('anomalies','이상 현상 안내')+'</div><div class="panel-actions">'+action('solo-confirm','새 근무 시작',true)+(continuing?action('solo-continue','이전 근무 이어서'):'')+action('back','뒤로')+'</div>','근무 난이도','GDG / SOLO SHIFT');
+ panel('difficulty','<p>싱글 배송 목표 30개 · 근무 난이도를 선택하세요.</p>'+difficultyChoices(settings.difficulty,'solo')+accessSection(false)+'<div class="shift-guide-links">'+action('cargo','특수 화물 안내')+action('anomalies','이상 현상 안내')+'</div><div class="panel-actions">'+action('solo-confirm','새 근무 시작',true)+(continuing?action('solo-continue','이전 근무 이어서'):'')+action('back','뒤로')+'</div>','근무 난이도','GDG / SOLO SHIFT');refreshAccess(false);
 }
 function coopLobby(){
  stopServerList();
@@ -104,10 +140,10 @@ function coopLobby(){
  if(!snap){
   panel('coop','<p class="coop-intro">닉네임을 입력하고 공개 서버에 참가하세요</p><label class="coop-label nickname-label" for="coop-nickname"><span class="nickname-title">닉네임</span><input id="coop-nickname" autocomplete="nickname" maxlength="24" placeholder="닉네임 입력 (2~12자)" value="'+escapeNickname(coopNickname)+'"><small>한글·영문·숫자, 공백, _ 및 - 사용 가능</small></label><div class="server-grid"><section class="gdg-section coop-server-section"><div class="coop-server-head"><h3><span class="coop-heading-icon" aria-hidden="true">▤</span>공개 서버 목록</h3>'+action('coop-refresh','↻ 새로고침')+'</div><div id="coop-servers" class="public-server-list"><p>서버 목록 연결 중…</p></div></section><section id="server-preview" class="gdg-section"><h3>현재 서버 정보</h3><p>서버 선택 대기 중</p></section></div>'+note+'<div class="panel-actions"><button id="server-quick" class="primary" data-action="coop-quick" disabled>빠른 참가</button><button id="server-join" class="secondary" data-action="coop-join-selected" disabled>서버 참가</button>'+action('back','뒤로')+'</div>','멀티플레이','GDG / ONLINE SHIFT');
   refreshServers();
-  const info=document.createElement('p');info.id='hell-progress';info.textContent='헬 클리어 기록 확인 중…';$('#coop-notice')?.after(info);progressRequest('status').then(v=>{if(info.isConnected)info.textContent=v.hellUnlocked?'HELL CLEAR · 클리어 기록 저장됨 / 보스 모드 준비 중':'HELL CLEAR · 미해금';}).catch(()=>{if(info.isConnected)info.textContent='헬 기록 확인 불가 · 일반 근무에는 영향 없음';});
+
  }else{
   const isHost=snap.host===snap.you,roster='<section class="gdg-section coop-lobby-roster"><h3>현재 팀 정보</h3>'+coopSlots(snap.players.length,snap.players,snap.you,snap.host)+'</section>';
-  panel('coop','<div class="coop-code">'+serverName(snap.room)+'</div><p>접속 작업자 '+snap.players.length+' / 4</p>'+roster+teamGoals(snap.players.length)+'<section class="gdg-section shift-lobby-difficulty"><h3>근무 난이도 · 화물 '+(snap.quota??cargoQuota(snap.players.length))+'개</h3>'+difficultyChoices(isHost?coop.chosenDifficulty??snap.difficulty?.level??'normal':snap.difficulty?.level??'normal','coop',!isHost)+'<small>'+(isHost?'방장이 난이도를 선택합니다.':'방장이 난이도를 선택 중입니다.')+'</small></section>'+note+'<div class="panel-actions">'+(isHost?'<button class="primary" data-action="coop-start" '+(snap.players.length<2?'disabled':'')+'>협동 근무 시작</button>':'')+action('coop-leave','서버 목록으로')+'</div>','협동 대기실','GDG / ONLINE SHIFT');
+  panel('coop','<div class="coop-code">'+serverName(snap.room)+'</div><p>접속 작업자 '+snap.players.length+' / 4</p>'+roster+teamGoals(snap.players.length)+'<section class="gdg-section shift-lobby-difficulty"><h3>근무 난이도 · 화물 '+(snap.quota??cargoQuota(snap.players.length))+'개</h3>'+difficultyChoices(isHost?coop.chosenDifficulty??snap.difficulty?.level??'normal':snap.difficulty?.level??'normal','coop',!isHost)+'<small>'+(isHost?'방장이 난이도를 선택합니다.':'방장이 난이도를 선택 중입니다.')+'</small></section>'+accessSection(true,isHost)+note+'<div class="panel-actions">'+(isHost?'<button class="primary" data-action="coop-start" '+(snap.players.length<2?'disabled':'')+'>협동 근무 시작</button>':'')+action('coop-leave','서버 목록으로')+'</div>','협동 대기실','GDG / ONLINE SHIFT');refreshAccess(true);
  }
  if($('#coop-notice'))$('#coop-notice').textContent=coopError||(snap?'방장만 시작 가능 · 최소 2명':'공개 서버 상태를 확인합니다.');
 }
@@ -131,7 +167,7 @@ function teamResult(snap){
  if(coopEnding&&pane==='coopresult')return;coopEnding=true;if(mode==='game')pauseShift(false);
  const won=snap.phase==='complete',done=snap.states.filter(x=>x==='DELIVERED').length;
  panel('coopresult',resultMarkup(snap,won,snap.players.filter(p=>!p.failed).length)+'<div class="panel-actions">'+action('coop-leave','메인으로',true)+'</div>',won?'팀 근무 완료':'팀 근무 실패','GDG / COOPERATIVE RESULT');
- if(won&&snap.difficulty?.level==='hell'&&coop?.token){const room=snap.room,token=coop.token,info=document.createElement('p'),retry=document.createElement('button'),leave=$('#modal [data-action="coop-leave"]');info.id='hell-result';retry.textContent='기록 다시 저장';retry.hidden=true;leave?.parentElement.before(info,retry);let busy=false;const save=async()=>{if(busy)return;busy=true;retry.hidden=true;info.textContent='헬 클리어 기록 저장 중…';if(leave)leave.disabled=true;try{const v=await progressRequest('claim',{room,token});info.textContent=v.hellUnlocked?'HELL CLEAR · 클리어 기록 저장 완료':'기록 저장 확인 실패';}catch(e){info.textContent='기록 저장 실패 · '+e.message;retry.hidden=false;}finally{busy=false;if(leave)leave.disabled=false;}};retry.onclick=save;void save();}
+ if(won&&snap.difficulty?.level==='hell'&&coop?.token)showClearCode(snap);
 }
 function returnCoopLobby(){
  resetTeamChat();clearSpectator();cancelAnimationFrame(raf);mode='menu';releaseGameInput();if(document.pointerLockElement===canvas)document.exitPointerLock();session=soloSession;soloSession=null;coopStarting=false;coopEnding=false;coopEventSeq=0;finishAt=null;$('#loading').hidden=true;$('#play').hidden=true;$('#briefing').hidden=false;$('#coop-team').hidden=true;coopError='팀원 이탈로 근무 준비가 취소되었습니다. 다시 시작하세요.';coopLobby();
@@ -343,7 +379,7 @@ function failShift(name){
  session=null;$('#play').hidden=true;
  panel('failed','<div class="failure-art-stage"><img class="failure-art-image" src="assets/interface/shift-art/failure-art.webp" alt="임무 실패 · 작업자 신호가 소실되었습니다."><div class="failure-value fv1">'+delivered+' / '+total+'</div><div class="failure-value fv2">'+Math.floor(elapsed/60)+'분 '+Math.floor(elapsed%60)+'초</div><div class="failure-value fv3">'+sector+'</div><div class="failure-value fv4">'+escapeNickname(name)+'에게 포획됨</div><button class="failure-hit retry-hit" data-action="retry" aria-label="다시 시도"></button><button class="failure-hit home-hit" data-action="brief" aria-label="메인 메뉴"></button><button class="failure-hit close-hit" data-action="brief" aria-label="닫기"></button></div>','임무 실패','GDG / GAME OVER');
 }
-function complete(){pauseShift(false);beep(630,.3);panel('complete',resultMarkup(session,true,1)+'<div class="panel-actions">'+action('retry','다음 근무',true)+action('brief','메인으로')+action('resume','창고 둘러보기')+'</div>','근무 완료','GDG / SHIFT RESULT');}
+function complete(){pauseShift(false);beep(630,.3);panel('complete',resultMarkup(session,true,1)+(session.difficultyLevel==='hell'?'<section class="gdg-section sector-access"><h3>HELL CLEAR</h3><p>싱글 클리어 코드 발급은 서버 검증 준비 중입니다. 현재는 협동 헬 클리어에서 코드를 받을 수 있습니다.</p></section>':'')+'<div class="panel-actions">'+action('retry','다음 근무',true)+action('brief','메인으로')+action('resume','창고 둘러보기')+'</div>','근무 완료','GDG / SHIFT RESULT');}
 let receiptUntil=0;
 function use(target=null,locked=false){
  if(coopStarting&&coop){const blocks=nearbyBlocks(worlds[0].blocks,session.x,session.z).concat(lockerDoorBlocks(session)),t=handlingTarget(session,blocks);const index=t&&!t.drop&&!t.dock&&canUse(session,t,blocks)?t.index:null;coop.command('use',{cargoIndex:index,yaw:session.yaw,pitch:session.pitch});return;}
@@ -561,7 +597,7 @@ document.addEventListener('keydown',e=>{
 document.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;if(b.dataset.pane)openPane(b.dataset.pane);if(b.classList.contains('audio')){settings.audio=!settings.audio;persist();audioOn();if(settings.audio)beep(325,.1);}
  if(b.dataset.quality){settings.quality=b.dataset.quality;renderer?.setQuality(settings.quality);persist();openPane('settings');}
  if(b.dataset.toggle){const k=b.dataset.toggle;settings[k]=!settings[k];persist();audioOn();openPane('settings');}
- const a=b.dataset.action;if(a==='spectate-prev'||a==='spectate-next'){switchSpectator(a==='spectate-prev'?-1:1);return;}if(a?.startsWith('solo-difficulty-')){settings.difficulty=normalizeDifficulty(a.slice(16));persist();soloDifficulty();return;}if(a?.startsWith('coop-difficulty-')){if(coop){coop.chosenDifficulty=normalizeDifficulty(a.slice(16));coop.action('difficulty',{level:coop.chosenDifficulty});}return;}if(a==='solo-confirm'||a==='solo-continue'){if(a==='solo-confirm')session=null;soloConfirmed=true;$('#modal').hidden=true;$('#start').click();return;}if(a?.startsWith('coop-select-')){selectedServer=a.slice(12);drawServerList(visibleServers);return;}if(a==='coop-join-selected'){if(selectedServer)coopConnect(selectedServer);return;}if(a==='coop-quick'){const s=visibleServers.filter(v=>v.joinable).sort((a,b)=>b.count-a.count)[0];if(s)coopConnect(s.id);return;}if(a==='back'){closePane();return;}if(a==='solo-start'){disconnectCoop();$('#modal').hidden=true;pane='';$('#start').click();return;}if(a==='coop-refresh'){refreshServers();return;}if(a==='coop-start'){coop?.action('start',{level:coop.chosenDifficulty??coop.snapshot?.requestedDifficulty??'normal'});return;}if(a==='coop-leave'){const was=coopStarting;disconnectCoop();if(was)toMenu();else coopLobby();return;}if(a==='quit')clockOut();else if(a==='retry'){toMenu();$('#start').click();}else if(a==='reload')location.reload();else if(a==='resume'){resume();}else if(a==='brief')toMenu();else if(a)openPane(a);
+ const a=b.dataset.action;if(a==='sector-code'){openAccessCode();return;}if(a==='sector-redeem'){void redeemAccess(b);return;}if(a==='sector-authorize'){void authorizeAccess(b);return;}if(a==='spectate-prev'||a==='spectate-next'){switchSpectator(a==='spectate-prev'?-1:1);return;}if(a?.startsWith('solo-difficulty-')){settings.difficulty=normalizeDifficulty(a.slice(16));persist();soloDifficulty();return;}if(a?.startsWith('coop-difficulty-')){if(coop){coop.chosenDifficulty=normalizeDifficulty(a.slice(16));coop.action('difficulty',{level:coop.chosenDifficulty});}return;}if(a==='solo-confirm'||a==='solo-continue'){if(a==='solo-confirm')session=null;soloConfirmed=true;$('#modal').hidden=true;$('#start').click();return;}if(a?.startsWith('coop-select-')){selectedServer=a.slice(12);drawServerList(visibleServers);return;}if(a==='coop-join-selected'){if(selectedServer)coopConnect(selectedServer);return;}if(a==='coop-quick'){const s=visibleServers.filter(v=>v.joinable).sort((a,b)=>b.count-a.count)[0];if(s)coopConnect(s.id);return;}if(a==='back'){closePane();return;}if(a==='solo-start'){disconnectCoop();$('#modal').hidden=true;pane='';$('#start').click();return;}if(a==='coop-refresh'){refreshServers();return;}if(a==='coop-start'){coop?.action('start',{level:coop.chosenDifficulty??coop.snapshot?.requestedDifficulty??'normal'});return;}if(a==='coop-leave'){const was=coopStarting;disconnectCoop();if(was)toMenu();else coopLobby();return;}if(a==='quit')clockOut();else if(a==='retry'){toMenu();$('#start').click();}else if(a==='reload')location.reload();else if(a==='resume'){resume();}else if(a==='brief')toMenu();else if(a)openPane(a);
 });
 $('#modal').addEventListener('input',e=>{if(e.target.id==='coop-nickname'){coopNickname=e.target.value;return;}if(e.target.id==='brightness'||e.target.id==='volume'){settings[e.target.id]=Number(e.target.value);$('#'+e.target.id+'Val').textContent=Math.round(settings[e.target.id]*100)+'%';audioOn();}else if(e.target.id==='scale'){settings.scale=Number(e.target.value);$('#scaleVal').textContent=Math.round(settings.scale*100)+'%';}else if(e.target.id==='sens'){settings.sensitivity=Number(e.target.value);$('#sensVal').textContent=settings.sensitivity.toFixed(1)+'×';}persist();});
 
