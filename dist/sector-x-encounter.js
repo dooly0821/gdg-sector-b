@@ -82,7 +82,7 @@ export function stepEncounter(s,dt,p,delivered){
   a.stage='active';a.warningProgress=1;a.progress=clamp((age-a.warn)/a.active);
   if(!a.hit&&attackHit(a,p,old,a.progress)){a.hit=true;if(s.hitGrace<=0)applyHit(s,makeImpact(a.id,phase,p,a));}
  }else{
-  a.stage='recover';a.progress=1;
+  a.stage='recover';a.progress=1;a.recoveryProgress=clamp((age-a.warn-a.active)/a.recover);
   if(age>=a.warn+a.active+a.recover){
    s.attack=null;
    if(phase===3&&!s.combo){s.combo=true;s.next=s.time+1.5;}
