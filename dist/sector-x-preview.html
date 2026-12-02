@@ -3,14 +3,18 @@
 <canvas id="view" tabindex="0"></canvas><div id="aim"></div><section id="hud"><h1>GDG / SECTOR X</h1><p>3층 맵 · 이동 및 은신 검수 전용</p><p id="load">리소스 준비 중</p><p id="status"></p><button id="start" disabled>마우스 시점 시작</button><button id="red">적색 조명 전환</button><button id="reset">입구 복귀</button><p><label>보스 GLB 선택 <input id="bossFile" type="file" accept=".glb" disabled></label></p><button id="wake" disabled>보스 등장 (20개 상황)</button><button id="rage" disabled>다음 분노 단계</button><p id="bossStatus">보스 모델 준비 중</p><p id="combat" aria-live="polite">공격 대기</p><p>오프라인 맵 프로토타입 · 본섭 및 실제 멀티 미연결</p></section><canvas id="map" width="190" height="245"></canvas><div id="prompt"></div><div id="help">WASD 이동 · Shift 달리기 · C 앉기 · Space 점프 · V 슬라이딩 · F 뒤돌기 · E 캐비넷 · Esc 마우스 해제</div>
 <script type="module">
 import {Renderer} from './renderer.js';
-import {newEncounter,stepEncounter,attackVisual} from './sector-x-encounter.js';
+import {newEncounter,stepEncounter,attackVisual,fallingCargo} from './sector-x-encounter.js';
 import {SectorXBoss,BOSS_ASSET,awakenBoss,updateBossMotion} from './sector-x-boss.js';
 import {move,PHYSICS} from './movement.js';
+import {World,basis} from './world.js';
 import {createSectorX,buildXDoor,X_BOUNDS,X_CENTER,X_SPAWN,X_LOCKERS,X_SHELTERS,X_BAYS,X_FLIGHTS,createXLockerState,xDoorBlocks,xDoorLayers,xLockerTarget,useXLocker,advanceXLockers,xLockerHidden,xShelfHidden} from './sector-x-map.js';
 const $=s=>document.querySelector(s),canvas=$('#view'),keys=new Set(),world=createSectorX(),states=createXLockerState();
 const fresh=()=>({x:X_SPAWN[0],y:0,z:X_SPAWN[2],yaw:0,pitch:0,vx:0,vy:0,vz:0,grounded:true,bodyHeight:1.70,elapsed:0,steps:0,carried:-1});
 let s=fresh(),renderer,acc=0,last=0,jump=false,redTarget=0,tint=0,notice='',noticeUntil=0,lookSince=0,mapAt=0;
 let boss=null,bossLoading=false,delivered=0,encounter=newEncounter();
+const freightFX=new World(),fxCarton=freightFX.mat('x-falling-freight','#a17a50','carton'),fxTape=freightFX.mat('x-falling-tape','#c9ab76','paint');
+freightFX.box(0,0,0,1.45,1.45,1.45,fxCarton);freightFX.box(0,.734,0,.18,.018,1.45,fxTape);
+function fxLayers(){return fallingCargo(encounter).filter(p=>p.x>-42&&p.x<14&&p.z>26&&p.z<100).map(p=>({group:2,prop:true,root:[p.x,p.y,p.z],matrix:new Float32Array([...basis(0,p.yaw,0).flatMap(v=>[...v,0]),p.x,p.y,p.z,1])}));}
 const baseLights=world.lights.map(l=>l.slice());let appliedTint=-1;
 function map(){
  const c=$('#map'),g=c.getContext('2d'),tx=x=>12+(x-X_BOUNDS.west)*166/58,tz=z=>14+(z-X_BOUNDS.north)*216/76;
@@ -36,7 +40,7 @@ function frame(now){
  canvas.style.filter='sepia('+tint*.23+') saturate('+(1+tint*.40)+') brightness('+(1-tint*.20)+')';
  if(boss?.motion.active){const hidden=!!(xLockerHidden(s,states)||xShelfHidden(s,world.blocks));const player={id:'local',x:s.x,y:s.y,z:s.z,bodyHeight:s.bodyHeight,hidden};if(active)stepEncounter(encounter,d,player,delivered);updateBossMotion(boss.motion,active?d:0,[player],delivered,encounter.attack);}
  const cp=Math.cos(s.pitch),f=[-Math.sin(s.yaw)*cp,Math.sin(s.pitch),-Math.cos(s.yaw)*cp];
- renderer.render([s.x,s.y+s.bodyHeight-.12,s.z],f,[],{spectating:true,actors:xDoorLayers(states),clock:s.elapsed,gridPower:1,ambientBoost:1.9+tint*.2,sectorXNoFog:true,sectorXBoss:boss,sectorXVisual:attackVisual(encounter),lowCostShadow:true},1);
+ renderer.render([s.x,s.y+s.bodyHeight-.12,s.z],f,[],{spectating:true,actors:[...xDoorLayers(states),...fxLayers()],clock:s.elapsed,gridPower:1,ambientBoost:1.9+tint*.2,sectorXNoFog:true,sectorXBoss:boss,sectorXVisual:attackVisual(encounter),lowCostShadow:true},1);
  if(now-mapAt>100){mapAt=now;map();const hidden=xLockerHidden(s,states)||xShelfHidden(s,world.blocks);$('#status').textContent=(hidden?'은신 판정 성공 · ':'')+'높이 '+s.y.toFixed(2)+'m · '+Math.hypot(s.vx,s.vz).toFixed(1)+'m/s';
  if(boss?.motion.active)$('#bossStatus').textContent='집하 시뮬레이션 '+delivered+'/70 · '+boss.motion.gesture+' · '+(boss.motion.target?'주시 중':'감시 중');
  const a=encounter.attack;$('#combat').textContent='HP '+encounter.hp+' / 100 · '+(encounter.hp<=0?'임무 실패 — 입구 복귀로 재시작':a?(a.stage==='warn'?'⚠ 경고: ':a.stage==='active'?'공격 중: ':'회복: ')+a.name+(a.stage==='warn'?' · '+Math.max(0,a.warn-(encounter.time-a.start)).toFixed(1)+'초':''):'다음 공격 대기')+(encounter.hits?' · 최근 피격: '+encounter.lastHit:'');
@@ -56,5 +60,5 @@ window.addEventListener('blur',()=>{keys.clear();jump=false;});
 document.addEventListener('mousemove',e=>{if(document.pointerLockElement!==canvas||performance.now()-lookSince<150||Math.abs(e.movementX)>500||Math.abs(e.movementY)>500)return;s.yaw-=e.movementX*.0021;s.pitch=Math.max(-1.3,Math.min(1.3,s.pitch-e.movementY*.0021));});
 document.addEventListener('keydown',e=>{if(document.pointerLockElement!==canvas)return;if(['Space','KeyW','KeyA','KeyS','KeyD','KeyC','KeyV','ShiftLeft','ShiftRight','KeyE','KeyF'].includes(e.code))e.preventDefault();keys.add(e.code);if(!e.repeat&&e.code==='Space')jump=true;if(!e.repeat&&e.code==='KeyF')s.yaw+=Math.PI;if(!e.repeat&&e.code==='KeyE'){notice=useXLocker(s,states);noticeUntil=performance.now()+1800;}});
 document.addEventListener('keyup',e=>keys.delete(e.code));
-try{renderer=new Renderer(canvas);await renderer.prepare([world,buildXDoor()],(p,label)=>{$('#load').textContent=Math.round(p*100)+'% · '+label;});renderer.setQuality('BALANCED');boss=new SectorXBoss(renderer.gl);$('#bossFile').disabled=false;fetch(new URL(BOSS_ASSET,location.href)).then(r=>{if(!r.ok)throw Error('HTTP '+r.status);return r.arrayBuffer();}).then(data=>{if(!boss.parts.length&&!bossLoading)return loadBoss(data);}).catch(()=>{if(!boss.parts.length&&!bossLoading)$('#bossStatus').textContent='보스 GLB 선택 필요 (승인된 14m 파일)';});$('#load').textContent='준비 완료 · '+world.parts.length+'개 정적 메시 인스턴스';$('#start').disabled=false;last=performance.now();requestAnimationFrame(frame);}catch(e){renderer=null;$('#load').textContent='검수 페이지 초기화 실패: '+e.message;}
+try{renderer=new Renderer(canvas);await renderer.prepare([world,buildXDoor(),freightFX],(p,label)=>{$('#load').textContent=Math.round(p*100)+'% · '+label;});renderer.setQuality('BALANCED');boss=new SectorXBoss(renderer.gl);$('#bossFile').disabled=false;fetch(new URL(BOSS_ASSET,location.href)).then(r=>{if(!r.ok)throw Error('HTTP '+r.status);return r.arrayBuffer();}).then(data=>{if(!boss.parts.length&&!bossLoading)return loadBoss(data);}).catch(()=>{if(!boss.parts.length&&!bossLoading)$('#bossStatus').textContent='보스 GLB 선택 필요 (승인된 14m 파일)';});$('#load').textContent='준비 완료 · '+world.parts.length+'개 정적 메시 인스턴스';$('#start').disabled=false;last=performance.now();requestAnimationFrame(frame);}catch(e){renderer=null;$('#load').textContent='검수 페이지 초기화 실패: '+e.message;}
 </script></body></html>
