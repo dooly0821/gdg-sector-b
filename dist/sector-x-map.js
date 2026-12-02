@@ -258,6 +258,90 @@ export function createSectorX(){
   w.sign(x,y+2.75,25.22,3.5,.48,'GDG / FREIGHT','#353638','#e4c48c');
   w.sign(x,y+2.75,100.78,3.5,.48,'NO ACCESS AFTER SHIFT','#552a29','#f2c4a2',Math.PI);
  }
+ // SECTOR X V3: dense static freight clusters. Compact primitive assets use
+ // the existing instanced renderer/material atlas; no network state or rigid bodies.
+ const densityStats={wallStacks:0,endStacks:0,freightRacks:0,cartons:0,wrapped:0,crates:0,drums:0};
+ const spare=(x,y,z,a,h,d)=>{
+  const pad=.07;
+  return !w.blocks.some(b=>b[4]<y+h-.025&&b[5]>y+.025&&b[0]<x+a/2+pad&&b[2]>x-a/2-pad&&b[1]<z+d/2+pad&&b[3]>z-d/2-pad);
+ };
+ const palletLite=(x,y,z,a,d)=>{
+  for(const dx of [-.37,0,.37])w.box(x+dx*a,y+.055,z,.12,.11,d,wood);
+  w.box(x,y+.13,z,a,.05,d,wood);
+  w.block(x-a/2,z-d/2,x+a/2,z+d/2,y,y+.155,'climb');
+  return y+.155;
+ };
+ const cargoColumn=(x,y,z,a,d,heights,style)=>{
+  const height=heights.reduce((sum,v)=>sum+v,0);
+  w.block(x-a/2,z-d/2,x+a/2,z+d/2,y,y+height,'climb');
+  for(const h of heights){
+   const m=style==='wrap'?wrap:style==='crate'?crateWood:pick(cartons);
+   w.box(x,y+h/2,z,a,h-.008,d,m);
+   if(style==='wrap'){
+    w.box(x,y+h*.48,z,a+.01,.035,d+.01,rubber);
+    w.box(x,y+h+.004,z,a*.08,.008,d,tape);
+    densityStats.wrapped++;
+   }else if(style==='crate'){
+    for(const q of [-1,1])w.box(x+q*a*.39,y+h/2,z,.075,h,d+.012,wood);
+    w.box(x,y+h*.18,z-d/2-.008,a,.075,.016,wood);
+    densityStats.crates++;
+   }else{
+    w.box(x,y+h+.004,z,a*.12,.008,d,tape);
+    w.box(x,y+h*.64,z-d/2-.006,a*.23,h*.18,.012,galv);
+    densityStats.cartons++;
+   }y+=h;
+  }
+ };
+ const freightStack=(x,y,z,a,d,style)=>{
+  if(!spare(x,y,z,a,2.2,d))return false;
+  const base=palletLite(x,y,z,a,d);
+  const cw=(a-.055)/2;
+  for(const q of [-1,1]){
+   const heights=q<0?[.48,.52,.49]:[.56,.55,...(rand()<.65?[.38]:[])];
+   cargoColumn(x+q*(cw/2+.0275),base,z,cw,d-.05,heights,q<0?style:'carton');
+  }return true;
+ };
+ // Side wall gaps: stay outside the tested upper-floor sprint loop.
+ for(const y of X_LEVELS)for(const x of [-41.6,13.6])for(const z of [52.8,68.8,88]){
+  if(freightStack(x,y,z,1.35,2.35,z===68.8?'wrap':'crate'))densityStats.wallStacks++;
+ }
+ // Back walls: leave each locker door swing, entry and exit untouched.
+ for(const y of X_LEVELS)for(const z of [26.7,99.6])for(const x of [-34,-14,-4,6]){
+  if(freightStack(x,y,z,2.55,1.30,x===-14?'wrap':'carton'))densityStats.endStacks++;
+ }
+ // Tall ground-floor storage banks create a real warehouse silhouette.
+ // The central 16m boss disk and the approach from spawn remain open.
+ for(const x of [-28,0])for(const z of [35,58,68,91]){
+  const a=2.45,d=3.35,h=5.1;
+  if(!spare(x,0,z,a,h,d))continue;
+  for(const dx of [-1.16,1.16])for(const dz of [-1.60,1.60]){
+   solid(x+dx,0,z+dz,.12,h,.12,blue,'rack-post');
+   w.box(x+dx,.23,z+dz,.18,.46,.18,rail);
+  }
+  for(const y of [.16,1.83,3.50]){
+   solid(x,y-.12,z,a,.12,d,deck,'shelf');
+   for(const dx of [-1.19,1.19])w.box(x+dx,y-.065,z,.10,.16,d,orange);
+   for(const dz of [-.83,.83]){
+    const base=palletLite(x,y,z+dz,2.08,1.38);
+    cargoColumn(x,base,z+dz,1.98,1.26,y===3.50?[.62]:[.56,.56],y===1.83?'wrap':y===.16&&dz<0?'crate':'carton');
+   }
+  }
+  w.beam([x-1.16,.35,z-1.6],[x-1.16,h-.15,z+1.6],.065,.065,steel);
+  densityStats.freightRacks++;
+ }
+ // Low industrial drums in small groups, using a single conservative collider
+ // per drum. No live machinery, particles or additional lights.
+ for(const x of [-22,-6])for(const z of [31.5,94.4]){
+  if(!spare(x,0,z,1.65,1.15,1.1))continue;
+  for(const dx of [-.40,.40]){
+   w.cyl(x+dx,.49,z,.35,.98,.35,dim);
+   for(const y of [.22,.74])w.cyl(x+dx,y,z,.365,.035,.365,galv);
+   w.cyl(x+dx,.995,z,.35,.035,.35,rust);
+   w.block(x+dx-.35,z-.35,x+dx+.35,z+.35,0,1.013,'climb');
+   densityStats.drums++;
+  }
+ }
+ w.sectorXDensity=Object.freeze(densityStats);
  return w;
 }
 // Floor-aware locker interaction; doors rotate visually, collision uses a
