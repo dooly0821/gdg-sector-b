@@ -135,6 +135,129 @@ export function createSectorX(){
  }
  // The open ground floor has extra low racks only as far as the side decks;
  // no center obstacles, no procedurally simulated rigid bodies.
+ // SECTOR X art pass: fixed warehouse dressing, shared material atlas.
+ const rust=mat('rust','#72503e','metal'),galv=mat('galvanized','#a0a29a'),rubber=mat('rubber','#292b2d','rubber'),tape=mat('tape','#bda56b','paint'),wrap=mat('wrapped-load','#777d83','rubber'),crateWood=mat('crate-wood','#80654b','wood'),dim=mat('dirty-panel','#343b43','metal'),stripe=mat('stripe','#25282b','paint');
+ const cartons=['#b98e5d','#c7a477','#9e7b59','#b3a087'].map((c,i)=>mat('carton-'+i,c,'carton'));
+ let seed=40391;const rand=()=>((seed=(Math.imul(seed,1664525)+1013904223)>>>0)/4294967296);
+ const pick=a=>a[Math.floor(rand()*a.length)];
+ const pallet=(x,y,z,a,d)=>{
+  for(const dx of [-.38,0,.38])w.box(x+dx*a,y+.055,z,.12,.11,d-.04,wood);
+  for(let i=0;i<5;i++)w.box(x,y+.135,z+(i-2)*d/5,a,.05,d*.17,wood);
+  w.block(x-a/2,z-d/2,x+a/2,z+d/2,y,y+.16,'climb');
+  return y+.16;
+ };
+ const load=(x,y,z,a,h,d,kind='carton')=>{
+  const material=kind==='crate'?crateWood:kind==='wrap'?wrap:pick(cartons);
+  solid(x,y,z,a,h,d,material,'climb');
+  if(kind==='crate'){
+   for(const k of [-1,1]){
+    w.box(x+k*(a/2-.045),y+h/2,z,.09,h+.008,d+.025,wood);
+    w.box(x,y+h*.15,z+k*(d/2+.009),a,.09,.02,wood);
+    w.box(x,y+h*.85,z+k*(d/2+.009),a,.09,.02,wood);
+   }
+  }else if(kind==='wrap'){
+   for(const q of [.23,.48,.73])w.box(x,y+h*q,z,a+.012,.032,d+.012,rubber);
+   for(const k of [-1,1])w.box(x+k*a*.3,y+h/2,z,.035,h+.018,d+.017,tape);
+  }else{
+   w.box(x,y+h+.003,z,a*.11,.006,d,tape);
+   w.box(x,y+h*.72,z-d/2-.006,a*.25,h*.18,.012,galv);
+  }
+ };
+ // Heavy freight racks hug the outer walls; the aisle, stair exits and
+ // all existing refuge approaches remain clear on the inside of each deck.
+ for(const y of X_LEVELS)for(const x of [-41.6,13.6])for(const z of [45,60,75]){
+  for(const dx of [-.65,.65])for(const dz of [-1.65,1.65]){
+   solid(x+dx,y,z+dz,.11,3.24,.11,blue,'rack-post');
+   w.box(x+dx,y+.20,z+dz,.18,.40,.18,rail);
+  }
+  for(const h of [.16,1.35,2.48]){
+   solid(x,y+h-.09,z,1.48,.09,3.45,deck,'shelf');
+   for(const dx of [-.74,.74])w.box(x+dx,y+h-.05,z,.09,.16,3.48,orange);
+   for(const [j,dz] of [-.99,0,.99].entries()){
+    const height=h===2.48?.48:.64+rand()*.26;
+    const base=pallet(x,y+h,z+dz,1.18,.9);
+    load(x,base,z+dz,1.04,height,.82,(j===0&&h===1.35)?'wrap':(j===2&&h===.16)?'crate':'carton');
+   }
+  }
+  // Diagonal ties are attached to the back of the rack, not the walking aisle.
+  const back=x+(x<0?-.65:.65);
+  w.beam([back,y+.3,z-1.6],[back,y+3.1,z+1.6],.065,.065,galv);
+ }
+ // Add cargo to existing low shelters ABOVE their verified 1.18 m crawl bay.
+ for(const {x,y,z} of X_SHELTERS){
+  for(const dx of [-.83,.67]){
+   const base=pallet(x+dx,y+2.61,z,1.15,1.25);
+   load(x+dx,base,z,1.04,.48+rand()*.18,1.1,rand()<.35?'wrap':'carton');
+  }
+  for(const dx of [-1.38,1.38])w.box(x+dx,y+.22,z-.8,.18,.44,.18,rail);
+ }
+ // Freestanding cargo islands flank the atrium but preserve a broad
+ // four-way central run lane. Every walkable load has a cheap box collider.
+ for(const x of [-25,-3])for(const z of [42,52,74,84]){
+  const base=pallet(x,0,z,2.35,1.85);
+  load(x-.57,base,z,1.05,.67,1.58,'crate');
+  load(x+.57,base,z,1.04,.59,1.52,'carton');
+  load(x+.57,base+.59,z,1.04,.53,1.52,'wrap');
+  if(z===42||z===84)load(x-.57,base+.67,z,.92,.56,1.25,'carton');
+ }
+ // Deck fascia, fixed supports and cable runs supply architectural depth.
+ // Posts occupy the very outside edge, away from lockers and rack entrances.
+ for(const y of [4.5,9]){
+  for(const x of [-35,7])w.box(x,y-.42,63,.24,.40,60,steel);
+  for(const z of [33,93])w.box(-14,y-.42,z,42,.40,.24,steel);
+  for(const x of [-42.25,14.25])for(const z of [36,51,66,81,96]){
+   solid(x,y-4.5,z,.30,4.08,.30,steel,'column');
+   w.box(x,y-.32,z,.53,.15,.53,galv);
+  }
+ }
+ for(const x of [-42.6,14.6])for(let z=29;z<101;z+=8){
+  w.box(x,20,z,.19,23,.23,steel);
+  w.box(x,13.4,z,.12,.65,5.2,dim);
+ }
+ for(const z of [37,89]){
+  for(const h of [15.5,19.5]){
+   w.beam([-42.5,h,z],[14.5,h,z],.32,.32,steel);
+   for(const x of [-35,-21,-7,7])w.beam([x,h,z],[x+3.5,h+2.5,z],.12,.12,rust);
+  }
+ }
+ // High ventilation pipes and fixed exhaust fans: visual only, no simulation.
+ for(const x of [-28,0]){
+  w.beam([x,23,28],[x,23,98],.62,.62,dim);
+  for(let z=30;z<100;z+=10)w.box(x,23,z,.84,.84,.16,galv);
+ }
+ for(const x of [-31,3]){
+  w.cyl(x,18,100.65,2.25,.24,2.25,steel,Math.PI/2);
+  w.cyl(x,18,100.46,1.96,.12,1.96,dark,Math.PI/2);
+  for(let i=0;i<5;i++){const a=i*2*Math.PI/5;w.box(x+.83*Math.cos(a),18+.83*Math.sin(a),100.35,1.55,.38,.12,galv,0,0,a);}
+  w.cyl(x,18,100.2,.36,.18,.36,steel,Math.PI/2);
+ }
+ // Central machine: layered grating, segmented hazard ring and overhead
+ // cable housing. Thin surface decoration never creates movement bumps.
+ for(const r of [3.4,5.6,7.35])for(let i=0;i<24;i++){
+  const a=i*Math.PI/12,b=(i+1)*Math.PI/12;
+  w.beam([-14+r*Math.cos(a),.079,63+r*Math.sin(a)],[-14+r*Math.cos(b),.079,63+r*Math.sin(b)],.037,.085,i%4===0?galv:dark);
+ }
+ for(let i=0;i<24;i++){
+  const a=i*Math.PI/12,x=-14+7.6*Math.cos(a),z=63+7.6*Math.sin(a);
+  w.box(x,.082,z,.56,.018,.35,i%2?rail:stripe,0,-a,0);
+  if(i%3===0)w.box(-14+4.1*Math.cos(a),25.2,63+4.1*Math.sin(a),.35,.19,.76,red,0,-a,0);
+ }
+ for(let i=0;i<8;i++){
+  const a=i*Math.PI/4,x=-14+5.3*Math.cos(a),z=63+5.3*Math.sin(a);
+  w.beam([x,31,z],[-14+3.4*Math.cos(a),26,z-1.9*Math.sin(a)],.15,.15,rubber);
+ }
+ // Floor wear / caution markings and local pools of light. Only a bounded
+ // nearest-eight set is shaded by the renderer, no extra light passes.
+ for(const x of [-28,-0.5])for(const z of [38,48,78,88]){
+  w.box(x,.012,z,3.4,.015,.07,rail);
+  for(let i=0;i<5;i++)w.box(x-1.4+i*.7,.015,z+.32,.42,.012,.12,stripe,0,.43,0);
+ }
+ for(const x of [-25,-3])for(const z of [45,81])w.lamp(x,5.7,z);
+ // Reused sign textures only; no dozens of unique atlas pages.
+ for(const y of X_LEVELS)for(const x of [-39,11]){
+  w.sign(x,y+2.75,25.22,3.5,.48,'GDG / FREIGHT','#353638','#e4c48c');
+  w.sign(x,y+2.75,100.78,3.5,.48,'NO ACCESS AFTER SHIFT','#552a29','#f2c4a2',Math.PI);
+ }
  return w;
 }
 // Floor-aware locker interaction; doors rotate visually, collision uses a
