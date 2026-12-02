@@ -131,6 +131,20 @@ export function attackVisual(s){
  }
  return {info,target};
 }
+// Tips are derived from the exact damage rule, not the animation name.
+export const DODGE_TIPS=Object.freeze({
+ 1:'충격파가 발밑을 지나기 직전 Space로 점프하거나 은신하세요.',
+ 2:'황색 부채꼴 범위 밖으로 달리거나 은신하세요. 앉기만 해서는 피할 수 없습니다.',
+ 3:'표시된 세 원 밖으로 이동하세요. 낙하가 끝날 때까지 다시 들어가지 마세요.',
+ 4:'C로 몸을 낮춰 절단선을 피하세요. 또는 황색 범위 밖으로 이동하세요.',
+ 5:'부채꼴 위험 구역의 옆으로 벗어나거나 은신하세요.'
+});
+export function dodgeTip(s,f){
+ const a=s.attack;if(!a||a.stage==='recover'||s.hp<=0||s.finished)return null;
+ const z=(a.zones??[a]).find(z=>floorIndex(z.floor)===f);
+ if(!z||a.stage==='active'&&a.progress*a.active>=z.active)return {safe:true,name:'현재 층 스킬 피해 없음',text:'다른 층 공격 중입니다. 몸체 접촉에는 주의하세요.',active:false};
+ return {safe:false,name:z.name,text:DODGE_TIPS[z.id],active:a.stage==='active',remaining:Math.max(0,a.warn-(s.time-a.start))};
+}
 export function floorWarning(s,f){
  const a=s.attack;if(!a||a.stage==='recover'||s.hp<=0||s.finished)return {danger:false,text:'대기'};
  const z=(a.zones??[a]).find(z=>floorIndex(z.floor)===f);
