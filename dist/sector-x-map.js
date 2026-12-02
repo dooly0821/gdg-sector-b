@@ -24,7 +24,7 @@ export function createSectorX(){
  // Renderer.prepare expects the existing floor texture slot.
  const atlasFloor=w.imageMat('x-floor-atlas','assets/floor-deck.webp');
  w.face(-14,32.5,63,.1,.1,atlasFloor);
- const floorTex=w.mat('building-slab','#898781','concrete');
+ const floorTex=w.mat('x-ground','#898781','concrete');
  const solid=(x,y,z,a,b,c,m,kind='solid')=>{w.box(x,y+b/2,z,a,b,c,m);w.block(x-a/2,z-c/2,x+a/2,z+c/2,y,y+b,kind);};
  const plate=(x0,x1,z0,z1,y)=>solid((x0+x1)/2,y-.24,(z0+z1)/2,x1-x0,.24,z1-z0,deck,'deck');
  solid(-14,-.24,63,58,.24,76,floorTex,'floor');
@@ -67,7 +67,7 @@ export function createSectorX(){
    const a=start+i*step,b=a+step,z=(a+b)/2,y=base+(i+1)*4.5/n;
    w.box(x,y-.085,z,width,.17,Math.abs(step)+.008,deck);
    w.block(x-width/2,Math.min(a,b),x+width/2,Math.max(a,b),y-.17,y,'stair',null,meta);
-   w.box(x,y+.004,z-dir*.18,width,.008,.06,rail);
+   w.box(x,y+.020,z-dir*.18,width,.012,.06,rail);
   }
   for(const side of [-1,1]){
    const xx=x+side*width/2;
@@ -89,11 +89,10 @@ export function createSectorX(){
   for(const z of [33,93])railSeg(-35,z,7,z,y);
  }
  // Thin fixed central platform, with a free approach on every side.
- w.cyl(-14,.025,63,8,.05,8,dark);
- w.cyl(-14,.057,63,7.6,.014,7.6,deck);
+ w.cyl(-14,.035,63,8,.07,8,deck);
  for(let i=0;i<32;i++){
   const a=i*Math.PI/16,x=-14+7.78*Math.cos(a),z=63+7.78*Math.sin(a);
-  w.box(x,.065,z,.55,.03,.20,i%2?rail:red,0,-a,0);
+  w.box(x,.105,z,.55,.018,.20,i%2?rail:red,0,-a,0);
  }
  w.cyl(-14,25.7,63,4.2,.48,4.2,steel);w.cyl(-14,25.4,63,3.85,.16,3.85,red);
  for(let i=0;i<8;i++){
@@ -235,11 +234,11 @@ export function createSectorX(){
  // cable housing. Thin surface decoration never creates movement bumps.
  for(const r of [3.4,5.6,7.35])for(let i=0;i<24;i++){
   const a=i*Math.PI/12,b=(i+1)*Math.PI/12;
-  w.beam([-14+r*Math.cos(a),.079,63+r*Math.sin(a)],[-14+r*Math.cos(b),.079,63+r*Math.sin(b)],.037,.085,i%4===0?galv:dark);
+  w.beam([-14+r*Math.cos(a),.125,63+r*Math.sin(a)],[-14+r*Math.cos(b),.125,63+r*Math.sin(b)],.037,.085,i%4===0?galv:dark);
  }
  for(let i=0;i<24;i++){
   const a=i*Math.PI/12,x=-14+7.6*Math.cos(a),z=63+7.6*Math.sin(a);
-  w.box(x,.082,z,.56,.018,.35,i%2?rail:stripe,0,-a,0);
+  w.box(x,.145,z,.56,.018,.35,i%2?rail:stripe,0,-a,0);
   if(i%3===0)w.box(-14+4.1*Math.cos(a),25.2,63+4.1*Math.sin(a),.35,.19,.76,red,0,-a,0);
  }
  for(let i=0;i<8;i++){
