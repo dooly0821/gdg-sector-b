@@ -1,4 +1,4 @@
-// Independent local boss encounter. No network, physics impulses, or camera writes.
+// Independent local boss encounter. No network or camera writes. Hit effects are consumed by the fixed-step movement controller.
 // All attacks have explicit warning, active and recovery windows.
 export const ATTACKS=Object.freeze([
  {id:1,name:'광역 충격파',warn:3.5,active:4.2,recover:4},
@@ -9,7 +9,7 @@ export const ATTACKS=Object.freeze([
 ]);
 const C=[-14,63],clamp=(x,a=0,b=1)=>Math.max(a,Math.min(b,x)),wrap=a=>Math.atan2(Math.sin(a),Math.cos(a));
 export const phaseFor=n=>n<20?-1:n<35?0:n<50?1:n<60?2:n<70?3:4;
-export function newEncounter(){return {time:0,phase:-1,next:Infinity,attack:null,seq:0,hp:100,hits:0,combo:false,lastHit:'',finished:false,lastVisible:null};}
+export function newEncounter(){return {time:0,phase:-1,next:Infinity,attack:null,seq:0,hp:100,hits:0,combo:false,lastHit:'',finished:false,lastVisible:null,impact:null,death:null};}
 function start(s,p,id){
  const def=ATTACKS[id-1],a=Math.atan2(p.x-C[0],p.z-C[1]);
  const sweep=(id===2||id===4)?a-1.25:a;
@@ -31,11 +31,30 @@ export function attackHit(a,p,oldProgress,progress){
  if(a.id===3)return Math.abs(p.y-a.floor)<2.1&&Math.min(Math.hypot(p.x-a.x,p.z-a.z),Math.hypot(p.x-a.x-5,p.z-a.z-3),Math.hypot(p.x-a.x+5,p.z-a.z+3))<2.9;
  return Math.abs(wrap(theta-a.angle))<.43;
 }
+// Bounded horizontal impulses and brief input modifiers; no teleports, camera writes or Y impulses.
+export function makeImpact(id,phase,p,a){
+ const strong=phase>=2,scale=strong?1:.65;
+ const specs={1:[strong?2:.8,.38,.15,.7,0],2:[0,0,strong?.30:.15,strong?1.2:.7,0],3:[0,0,strong?.30:.15,.5,0],4:[strong?1.2:.5,.30,.25,.30,0],5:[0,0,strong?.30:.15,strong?1.2:.7,strong?.8:0]};
+ const [distance,knockTime,slow,slowTime,sprintTime]=specs[id]??[0,0,0,0,0];
+ let dx=p.x-C[0],dz=p.z-C[1],len=Math.hypot(dx,dz);
+ if(id===4){[dx,dz]=[dz,-dx];}
+ if(len<.001){dx=Math.sin(a.angle);dz=Math.cos(a.angle);len=1;}
+ return {age:0,distance,knockTime,dx:dx/len,dz:dz/len,slow:slow*(id===1||id===4?scale:1),slowTime,sprintTime,flash:.23,damage:phase===3?45:phase===2?35:30,name:a.name};
+}
+export function tickImpact(s,dt,hidden=false){
+ const e=s.impact;if(!e||s.hp<=0||hidden){if(hidden||s.hp<=0)s.impact=null;return null;}
+ const from=e.age,to=from+dt;e.age=to;
+ // Exact integral of a linear-decay impulse over each physics tick.
+ const f=t=>{const q=e.knockTime?clamp(t/e.knockTime):1;return e.distance*(2*q-q*q);};
+ const v=(f(to)-f(from))/Math.max(dt,1e-6);
+ if(to>=Math.max(e.knockTime,e.slowTime,e.sprintTime,e.flash))s.impact=null;
+ return {knockX:e.dx*v,knockZ:e.dz*v,speedScale:from<e.slowTime?1-e.slow:1,sprintBlocked:from<e.sprintTime};
+}
 export function stepEncounter(s,dt,p,delivered){
- const phase=phaseFor(delivered);if(phase<0||s.finished)return s;
+ const phase=phaseFor(delivered);if(phase<0||s.finished||s.hp<=0)return s;
  s.time+=clamp(dt,0,.05);
  if(!p.hidden&&!p.dead)s.lastVisible={x:p.x,y:p.y,z:p.z};
- if(phase===4){s.finished=true;s.attack=null;return s;}
+ if(phase===4){s.finished=true;s.attack=null;s.impact=null;return s;}
  if(phase!==s.phase){s.phase=phase;if(!Number.isFinite(s.next))s.next=s.time+8;else if(!s.attack)s.next=Math.min(s.next,s.time+4);}
  if(s.hp<=0)return s;
  if(!s.attack&&s.time>=s.next){
@@ -47,7 +66,7 @@ export function stepEncounter(s,dt,p,delivered){
  if(age<a.warn){a.stage='warn';a.progress=0;a.warningProgress=clamp(age/a.warn);}
  else if(age<a.warn+a.active){
   a.stage='active';a.warningProgress=1;a.progress=clamp((age-a.warn)/a.active);
-  if(!a.hit&&attackHit(a,p,old,a.progress)){a.hit=true;s.hp=Math.max(0,s.hp-(phase===3?45:phase===2?35:30));s.hits++;s.lastHit=a.name;}
+  if(!a.hit&&attackHit(a,p,old,a.progress)){a.hit=true;const hit=makeImpact(a.id,phase,p,a);s.hp=Math.max(0,s.hp-hit.damage);s.hits++;s.lastHit=a.name;if(s.hp===0){s.death={cause:a.name,time:s.time,hits:s.hits};s.attack=null;s.impact=null;}else s.impact=hit;}
  }else{
   a.stage='recover';a.progress=1;
   if(age>=a.warn+a.active+a.recover){
