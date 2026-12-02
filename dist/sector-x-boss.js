@@ -1,6 +1,7 @@
 // Sector X only. Six meshes from the approved 14m GLB, rendered in the
 // existing WebGL pass. Cosmetic motion, never a player collider or camera input.
 import {basis,multiply} from './world.js';
+import {buildBodyCells} from './sector-x-body.js';
 const clamp=(x,a=0,b=1)=>Math.max(a,Math.min(b,x));
 const smooth=(a,b,v)=>{const x=clamp((v-a)/(b-a));return x*x*(3-2*x);};
 const angle=(a,b)=>Math.atan2(Math.sin(b-a),Math.cos(b-a));
@@ -169,7 +170,7 @@ export function updateAwakenedMotion(s,dt,players,delivered=50,attack=null,growt
 export class SectorXBoss{
  constructor(gl,form=1){this.gl=gl;this.form=form;this.parts=[];this.motion=newBossMotion();this.opacity=1;}
  async load(data){
-  const gl=this.gl,decoded=decodeBoss(data,this.form),parts=[];
+  const gl=this.gl,decoded=decodeBoss(data,this.form),parts=[],bodyCells=buildBodyCells(decoded);
   try{for(const p of decoded){
    if(this.form===2)await stabilizeAwakenedColors(p);
    const vao=gl.createVertexArray(),buffers=[];gl.bindVertexArray(vao);
@@ -182,7 +183,7 @@ export class SectorXBoss{
    part.base=await texture(gl,p.base,[255,255,255,255],p.repeat,tiled?(max>=3200?3200:1600):2048,tiled?(max>=3200?1:0):null);
    if(p.emissive)part.emissive=await texture(gl,p.emissive,[0,0,0,255],p.repeat,tiled?1600:1024,tiled?0:null);
   }}catch(e){this.disposeParts(parts);throw e;}
-  this.disposeParts(this.parts);this.parts=parts;
+  this.disposeParts(this.parts);this.parts=parts;this.bodyCells=bodyCells;
   if(!this.black)this.black=await texture(gl,null,[0,0,0,255]);
   this.motion=newBossMotion();
  }
