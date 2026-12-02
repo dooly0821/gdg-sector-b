@@ -36,7 +36,7 @@ body.introMode #hud,body.introMode #healthHUD,body.introMode #map,body.introMode
 <canvas id="view" tabindex="0"></canvas><section id="intro" hidden><div id="introInner"><div id="introKicker">GRAVEYARD DELIVERY GROUP / NIGHT SHIFT</div><div id="introTitle">SECTOR X</div><div id="introWho">야간 관제 · 수신 중</div><div id="introLine"></div><div id="introProgress"><div id="introProgressFill"></div></div><div id="introCounter"></div><div id="introStatus">무전 수신 중 · 조작 대기</div><button id="introEnter" hidden>근무 시작</button></div></section><div id="aim"></div><div id="hitFX"></div><section id="hitNotice" hidden><div id="hitTitle"></div><div id="hitDetail"></div></section><section id="healthHUD"><div id="healthLine"><span>생존 체력 / HP</span><span id="healthValue">100 / 100</span></div><div id="healthTrack"><div id="healthFill"></div></div></section><div id="evolveNotice" hidden>⚠ SECOND AWAKENING · 접근 금지</div><section id="deadPanel" hidden><h2>임무 실패</h2><p id="deathReason"></p><button id="retry">입구 복귀 / 재시작</button></section><section id="hud"><h1>GDG / SECTOR X</h1><p>3층 맵 · 이동 및 은신 검수 전용</p><p id="load">리소스 준비 중</p><p id="status"></p><button id="start" disabled>마우스 시점 시작</button><button id="red">적색 조명 전환</button><button id="reset">입구 복귀</button><p><label><input id="reduceAlarm" type="checkbox"> 경고등 점멸 감소</label></p><p><label>보스 GLB 선택 <input id="bossFile" type="file" accept=".glb" disabled></label></p><p><label>2차 각성 GLB 선택 <input id="secondFile" type="file" accept=".glb" disabled></label></p><p id="secondStatus">2차 모델 준비 중</p><button id="wake" disabled>보스 등장 (20개 상황)</button><button id="rage" disabled>다음 분노 단계</button><p id="bossStatus">보스 모델 준비 중</p><p id="combat" aria-live="polite">공격 대기</p><p id="impactText"></p><p id="cargoStatus">배송 0 / 70 · 1F A / 3F B</p><p>오프라인 맵 프로토타입 · 본섭 및 실제 멀티 미연결</p></section><canvas id="map" width="190" height="245"></canvas><section id="floorWarnings"><div id="floor0">1F · 대기</div><div id="floor1">2F · 대기</div><div id="floor2">3F · 대기</div></section><section id="dodgeBox" hidden><div id="dodgeKind"></div><div id="dodgeName"></div><div id="dodgeLine"></div><div id="dodgeMeter"><div id="dodgeMeterFill"></div></div></section><section id="storyBox" hidden><div id="storyWho"></div><div id="storyLine"></div></section><div id="prompt"></div><div id="help">WASD 이동 · Shift 달리기 · C 앉기 · Space 점프 · V 슬라이딩 · F 뒤돌기 · E 화물 집기/배송/캐비넷 · Esc 마우스 해제</div>
 <script type="module">
 import {Renderer} from './renderer.js';
-import {STORY,newStory,stepStory} from './sector-x-story.js';
+import {STORY,newStory,stepStory,cueThreatLine} from './sector-x-story.js';
 import {SectorXEyes,eyeFrame,horrorTremor} from './sector-x-horror-fx.js';
 import {SectorXStrikeFX,strikeSegments} from './sector-x-strike-fx.js';
 import {SectorXSmoke,smokeFrame,alarmStrength,alarmLamp} from './sector-x-smoke.js';
@@ -105,7 +105,7 @@ function updateStory(dt,active){
  const key=line.key+'|'+line.who+'|'+line.line;
  const chars=Math.min(line.line.length,Math.max(1,Math.floor(line.age*(line.rate??29))));
  if(key!==storyRow){storyRow=key;storyChars=-1;$('#storyWho').textContent=line.who;el.className=+line.key>=50&&+line.key<70?'awakened':+line.key>=20&&+line.key<50?'boss':'';}
- el.classList.toggle('chant',!!line.burst);if(chars!==storyChars){storyChars=chars;$('#storyLine').textContent=line.line.slice(0,chars);}
+ el.classList.toggle('chant',!!line.burst);if(chars!==storyChars){storyChars=chars;const text=$('#storyLine');text.textContent=line.line.slice(0,chars);if(line.burst)text.scrollTop=text.scrollHeight;else text.scrollTop=0;}
 }
 function updateDodge(){
  const f=floorIndex(s.y),tip=evolution.active?null:dodgeTip(encounter,f),el=$('#dodgeBox');
@@ -154,6 +154,7 @@ function frame(now){
   else{displayBoss=second;second.opacity=v.opacity;second.reveal=evolution.active?evolution.age:-1;updateAwakenedMotion(second.motion,dt,[player],delivered,evolution.active?null:encounter.attack,v.scale,evolution.active);}
   $('#rage').disabled=evolution.active||encounter.hp<=0||delivered>=60||(delivered===35&&!second?.parts.length);
  }else displayBoss=null;
+ if(active&&!evolution.active&&!encounter.finished&&displayBoss?.motion.reach>.92)cueThreatLine(story,displayBoss.form,displayBoss.motion.threatCount,encounter.time);
  updateStory(d,active);
  const effect=encounter.impact;$('#hitFX').style.opacity=effect?String(.84*Math.max(0,1-effect.age/effect.flash)):'0';
  const hitVisible=!!effect&&effect.age<Math.max(.75,effect.staggerTime??0)&&encounter.hp>0;
