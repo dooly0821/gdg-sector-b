@@ -38,15 +38,19 @@ export function decodeBoss(data,form=1){
     // the original UVs and exact height; its plinth and lower limbs stay anchored.
     const head=smooth(6.6,12.8,z)*smooth(8.2,15.0,y)*(1-smooth(3.4,10.0,Math.abs(x-2.5)));
     const upper=smooth(4.5,15,y)*(1-head);
-    const arm=upper*smooth(7,16,Math.abs(x-2.5))*.58;
-    joints.set([0,1,2,x<2.5?3:4],o);weights.set([1-head-upper,upper-arm,head,arm],o);
+    // Keep the fused plinth fixed. Weight arm extremities independently of torso height.
+    const arm=(1-head)*smooth(7,14.5,Math.abs(x-1.5))*smooth(5.0,7.8,y)*.94;
+    const trunk=upper*(1-arm/(Math.max(.0001,1-head)));
+    joints.set([0,1,2,x<1.5?3:4],o);weights.set([Math.max(0,1-head-trunk-arm),trunk,head,arm],o);
     positions[k*3]*=.80;positions[k*3+2]*=.80;
     const nx=normals[k*3]/.80,ny=normals[k*3+1],nz=normals[k*3+2]/.80,len=Math.hypot(nx,ny,nz)||1;
     normals.set([nx/len,ny/len,nz/len],k*3);
    }else if(i===0){
     const head=smooth(4.6,6.8,z)*smooth(5.3,7.3,y)*(1-smooth(2.3,4.5,Math.abs(x-.8)));
     const upper=smooth(3.3,8.5,y)*(1-head);
-    joints.set([0,1,2,0],o);weights.set([1-head-upper,upper,head,0],o);
+    const arm=(1-head)*smooth(4.8,8.1,Math.abs(x-.5))*.96;
+    const trunk=upper*(1-arm/Math.max(.0001,1-head));
+    joints.set([0,1,2,x<.5?3:4],o);weights.set([Math.max(0,1-head-trunk-arm),trunk,head,arm],o);
    }else{joints.set([2,0,0,0],o);weights.set([1,0,0,0],o);}
   }
   return {positions,indices,uv,normals,colors,joints,weights,base:image(mat.baseColorTexture?.index),mr:image(mat.metallicRoughnessTexture?.index),rough:mat.roughnessFactor??1,metal:mat.metallicFactor??0,emissive:image(j.materials[p.material].emissiveTexture?.index),emit:form===1&&i===2?.65:0,repeat:form===1&&i===0,doubleSided:!!j.materials[p.material].doubleSided};
@@ -82,6 +86,21 @@ async function texture(gl,blob,color,repeat=false,limit=2048,atlasLevels=null){
  gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,atlasLevels===0?gl.LINEAR:gl.LINEAR_MIPMAP_LINEAR);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);
  if(atlasLevels!==null)gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAX_LEVEL,atlasLevels);
  if(atlasLevels!==0)gl.generateMipmap(gl.TEXTURE_2D);return t;
+}
+// Distinct attack silhouettes with staged windup, strike and recovery.
+export function armPose(attack,t,form=1){
+ const k=form===2?1.20:1,phase=attack?.stage,progress=clamp(attack?.progress??0),w=phase==='warn'?smooth(0,1,attack.warningProgress??0):0;
+ const hit=phase==='active'?Math.sin(Math.PI*progress):0,r=phase==='recover'?Math.max(0,1-(attack.recoveryProgress??0)):0;
+ const prep=phase==='active'?1-progress:phase==='warn'?w:0;
+ const idle=.028*Math.sin(t*1.8),a=attack?.id??0;
+ let l=[idle,0,.025],rr=[-idle,0,-.025];
+ if(a===1){l=[-.58*prep+.32*hit,0,-.30*prep+.14*hit];rr=[-.58*prep+.32*hit,0,.30*prep-.14*hit];}
+ if(a===2){l=[-.26*prep-.22*hit,-.38*hit,-.14*prep];rr=[.08*hit,.22*hit,.06];}
+ if(a===3){l=[-.66*prep+.24*hit,-.15*hit,-.24*prep];rr=[-.49*prep+.30*hit,.18*hit,.20*prep];}
+ if(a===4){l=[-.13*prep,-.34*prep+.62*hit,-.30*hit];rr=[-.20*prep,.28*prep-.62*hit,.30*hit];}
+ if(a===5){l=[-.34*prep-.35*hit,-.22*hit,-.16*hit];rr=[-.34*prep-.35*hit,.22*hit,.16*hit];}
+ if(phase==='recover'){l=[.035*r,0,-.045*r];rr=[.035*r,0,.045*r];}
+ return {left:l.map(v=>v*k),right:rr.map(v=>v*k)};
 }
 export function newBossMotion(){return {active:false,t:0,yaw:0,headYaw:0,pitch:0,gesture:'dormant',gestureAge:0,wait:2.5,target:null,anger:0,lean:0,roll:0,root:null,bones:null};}
 export function awakenBoss(s){if(s.active)return;s.active=true;s.t=0;s.gesture='emerge';s.gestureAge=0;s.wait=3;}
@@ -123,7 +142,8 @@ export function updateBossMotion(s,dt,players,delivered=20,attack=null){
  s.root=trs([BOSS_CENTER[0],BOSS_CENTER[1]-(1-emergence)*14,BOSS_CENTER[2]],[0,s.yaw,0]);
  const torso=pivot([0,4.8,0],[.018*Math.sin(s.t*1.6)+s.lean*.12,0,0],[0,.045*Math.sin(s.t*1.6),0]);
  const head=multiply(torso,pivot([.8,7.8,6.5],[s.pitch*.50,s.headYaw,s.roll],[0,-s.lean*.30,s.lean*.65]));
- const bones=new Float32Array(15*16);for(let i=0;i<15;i++)bones.set(i===1?torso:i===2?head:trs([0,0,0]),i*16);
+ const a=armPose(attack,s.t,1),left=multiply(torso,pivot([-5.9,10.3,0],a.left)),right=multiply(torso,pivot([6.1,10.5,0],a.right));
+ const bones=new Float32Array(15*16);for(let i=0;i<15;i++)bones.set(i===1?torso:i===2?head:i===3?left:i===4?right:trs([0,0,0]),i*16);
  s.bones=bones;return s;
 }
 export const EVOLUTION_SECONDS=5.5;
@@ -162,8 +182,9 @@ export function updateAwakenedMotion(s,dt,players,delivered=50,attack=null,growt
  s.root=trs(BOSS_CENTER,[0,s.yaw,0]);for(let i=0;i<12;i++)s.root[i]*=growth;
  const torso=pivot([0,8,0],[s.lean+.014*Math.sin(s.t*2.1),0,.035*strike]);
  const head=multiply(torso,pivot([2,15.5,9.6],[s.pitch*.52,s.headYaw*.78,s.roll*.83],[0,-.2*strike,.5*strike]));
- const left=multiply(torso,pivot([-8,15,1],[.10*wind-.19*strike,0,.09*strike]));
- const right=multiply(torso,pivot([8,15,1],[-.10*wind+.19*strike,0,-.09*strike]));
+ const a=armPose(attack,s.t,2);
+ const left=multiply(torso,pivot([-7.6,17.0,0],a.left));
+ const right=multiply(torso,pivot([7.6,17.0,0],a.right));
  const bones=new Float32Array(15*16);for(let i=0;i<15;i++)bones.set(i===1?torso:i===2?head:i===3?left:i===4?right:trs([0,0,0]),i*16);
  s.bones=bones;return s;
 }
