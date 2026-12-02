@@ -64,7 +64,7 @@ void main(){
 const fs=`#version 300 es
 precision highp float;precision highp sampler2DArray;
 in vec3 P,N;in vec2 UV,tile;in vec4 C,Q,shadowPos;
-uniform sampler2DArray atlas;uniform sampler2D shadowMap,floorTex,skinBase,skinEmission;uniform bool skinActive,fpActive;uniform vec2 fpFactors;uniform vec3 eye,lamps[8];uniform float lampRed[8];uniform float shadowStep,hand,clock,torchPower,clay,character,actorOpacity,gridPower,ambientBoost,lowCostShadow;uniform vec3 torchPos,torchDir,core;uniform vec2 torchRainbow;uniform vec4 footprints[2],cargoGlow;uniform float rescueGlow;uniform float zonePowers[8];uniform float renderLite;
+uniform sampler2DArray atlas;uniform sampler2D shadowMap,floorTex,skinBase,skinEmission;uniform bool skinActive,fpActive;uniform vec2 fpFactors;uniform vec3 eye,lamps[8];uniform float lampRed[8],sectorXLampPulse[8];uniform float shadowStep,hand,clock,torchPower,clay,character,actorOpacity,gridPower,ambientBoost,lowCostShadow;uniform vec3 torchPos,torchDir,core;uniform vec2 torchRainbow;uniform vec4 footprints[2],cargoGlow;uniform float rescueGlow;uniform float zonePowers[8];uniform float renderLite;
 // Negative = legacy Sector B rendering; zero = Sector X, no fog.
 uniform float sectorXFog,sectorXBossMaterial;
 uniform vec4 sectorXAttack[3],sectorXTarget[3];
@@ -121,7 +121,7 @@ void main(){
    vec3 toLamp=lamps[i]-eye;float along=dot(toLamp,-v);float gap=length(toLamp+along*v);
    float supply=mix(gridPower*zonePowers[zoneAt(lamps[i])],1.,lampRed[i]);
    if(sectorXFog<0.&&renderLite<.5&&along>0.&&along<distance(eye,P)+.14)mist+=supply*(.075*exp(-2.8*gap*gap)+.13*exp(-18.*gap*gap));
-   float beam=smoothstep(-.05,.89,l.y);float red=lampRed[i];float pulse=sectorXFog>=0.?1.:1.-red*.12*(.5+.5*sin(clock*2.2+float(i)*1.7));float falloff=mix(14.,32.,red)/(ds+8.)*beam*pulse*supply;
+   float beam=smoothstep(-.05,.89,l.y);float red=lampRed[i];float pulse=sectorXFog>=0.?sectorXLampPulse[i]:1.-red*.12*(.5+.5*sin(clock*2.2+float(i)*1.7));float falloff=mix(14.,32.,red)/(ds+8.)*beam*pulse*supply;
    lit+=mix(vec3(1.,.72,.44),vec3(1.,.075,.035),red)*falloff*(.14+.86*max(dot(n,l),0.))*(.35+.65*shade);
    if(renderLite<.5)sheen+=pow(max(0.,dot(n,normalize(v+l))),mix(13.,29.,grit))*falloff*Q.y*.13;
   }
@@ -228,7 +228,7 @@ export class Renderer{
  constructor(canvas){
   this.canvas=canvas;this.gl=canvas.getContext('webgl2',{alpha:false,antialias:true,powerPreference:'high-performance'});if(!this.gl)throw Error('WebGL 2 is unavailable. Enable graphics acceleration in desktop Chrome, then reload.');
   const gl=this.gl;this.program=compile(gl,vs,fs);this.depthProgram=compile(gl,vs,depthFS);
-  this.loc={};for(let p of [this.program,this.depthProgram]){let u={};for(let k of ['VP','offset','lightVP','worldObject','objectMatrix','clock','core','clay','character','actorOpacity','atlas','shadowMap','floorTex','eye','lamps','lampRed[0]','shadowStep','hand','torchPower','torchPos','torchDir','torchRainbow','flexPivot','flexForward','flexNormal','flexWidth','flexAmount','digitWidths','knuckles','digitLengths','fingerAmounts','footprints[0]','skinActive','skinBones[0]','skinBase','skinEmission','fpActive','fpFactors','gridPower','ambientBoost','zonePowers[0]','lowCostShadow','renderLite','sectorXFog','sectorXBossMaterial','sectorXAttack[0]','sectorXTarget[0]','cargoGlow','rescueGlow'])u[k]=gl.getUniformLocation(p,k);u.skinBones=u['skinBones[0]'];this.loc[p===this.program?'main':'depth']=u;}
+  this.loc={};for(let p of [this.program,this.depthProgram]){let u={};for(let k of ['VP','offset','lightVP','worldObject','objectMatrix','clock','core','clay','character','actorOpacity','atlas','shadowMap','floorTex','eye','lamps','lampRed[0]','sectorXLampPulse[0]','shadowStep','hand','torchPower','torchPos','torchDir','torchRainbow','flexPivot','flexForward','flexNormal','flexWidth','flexAmount','digitWidths','knuckles','digitLengths','fingerAmounts','footprints[0]','skinActive','skinBones[0]','skinBase','skinEmission','fpActive','fpFactors','gridPower','ambientBoost','zonePowers[0]','lowCostShadow','renderLite','sectorXFog','sectorXBossMaterial','sectorXAttack[0]','sectorXTarget[0]','cargoGlow','rescueGlow'])u[k]=gl.getUniformLocation(p,k);u.skinBones=u['skinBones[0]'];this.loc[p===this.program?'main':'depth']=u;}
   this.buffers={};
   const lv=cameraView([-8,88,25],[-10,-88,5]);const ortho=new Float32Array([1/50,0,0,0,0,1/70,0,0,0,0,-2/180,0,0,0,-1,1]);this.lightVP=multiply(ortho,lv);
  }
@@ -349,7 +349,7 @@ export class Renderer{
   const torch=eye.map((v,i)=>v+right[i]*(local[0]+off[0])+up[i]*(local[1]+off[1])-forward[i]*(local[2]+off[2]));
   gl.uniform3fv(u.torchPos,torch);gl.uniform3fv(u.torchDir,unit(forward.map((v,i)=>v*(-dir[2])+right[i]*dir[0]+up[i]*dir[1])));gl.uniform1f(u.torchPower,pose.flashlight||0);gl.uniform2fv(u.torchRainbow,pose.torchRainbow??[0,0]);const lampScore=l=>Math.hypot(l[0]-eye[0],l[2]-eye[2])+(1-(pose.gridPower??1))*(l[3]?0:16);const lights=this.lights.map(l=>({l,score:lampScore(l)})).sort((a,b)=>a.score-b.score).slice(0,8).map(v=>v.l);
   while(lights.length<8)lights.push([0,10000,0,0]);
-  gl.uniform3fv(u.lamps,new Float32Array(lights.flatMap(l=>l.slice(0,3))));gl.uniform1fv(u['lampRed[0]'],new Float32Array(lights.map(l=>l[3]??0)));
+  gl.uniform3fv(u.lamps,new Float32Array(lights.flatMap(l=>l.slice(0,3))));gl.uniform1fv(u['lampRed[0]'],new Float32Array(lights.map(l=>l[3]??0)));gl.uniform1fv(u['sectorXLampPulse[0]'],new Float32Array(lights.map(l=>l[4]??1)));
   const footprints=(pose.actors??[]).flatMap(actor=>actor.footprint?[actor.footprint]:[]).slice(0,2);
   while(footprints.length<2)footprints.push([0,0,1,0]);
   gl.uniform4fv(u['footprints[0]'],footprints.flat());
