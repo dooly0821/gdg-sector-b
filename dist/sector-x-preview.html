@@ -36,6 +36,7 @@ body.introMode #hud,body.introMode #healthHUD,body.introMode #map,body.introMode
 <canvas id="view" tabindex="0"></canvas><section id="intro" hidden><div id="introInner"><div id="introKicker">GRAVEYARD DELIVERY GROUP / NIGHT SHIFT</div><div id="introTitle">SECTOR X</div><div id="introWho">야간 관제 · 수신 중</div><div id="introLine"></div><div id="introProgress"><div id="introProgressFill"></div></div><div id="introCounter"></div><div id="introStatus">무전 수신 중 · 조작 대기</div><button id="introEnter" hidden>근무 시작</button></div></section><div id="aim"></div><div id="hitFX"></div><section id="hitNotice" hidden><div id="hitTitle"></div><div id="hitDetail"></div></section><section id="healthHUD"><div id="healthLine"><span>생존 체력 / HP</span><span id="healthValue">100 / 100</span></div><div id="healthTrack"><div id="healthFill"></div></div></section><section id="deliveryHUD" aria-label="집하 진행도"><div id="deliveryValue">0 / 70</div><div id="deliveryTrack"><div id="deliveryFill"></div></div><div id="deliveryState">전층 A–D 배송</div></section><section id="bossHUD" hidden aria-label="보스 분노 단계"><div id="rageTrack"><div id="rageFill"></div></div><div id="rageLabel">분노 단계 I</div></section><div id="evolveNotice" role="status" aria-label="2차 각성 경고" hidden>⚠ SECOND AWAKENING · 접근 금지</div><section id="deadPanel" hidden><h2>임무 실패</h2><p id="deathReason"></p><button id="retry">입구 복귀 / 재시작</button></section><section id="hud"><h1>GDG / SECTOR X</h1><p>3층 맵 · 이동 및 은신 검수 전용</p><p id="load">리소스 준비 중</p><p id="status"></p><button id="start" disabled>마우스 시점 시작</button><button id="red">적색 조명 전환</button><button id="reset">입구 복귀</button><p><label><input id="reduceAlarm" type="checkbox"> 경고등 점멸 감소</label></p><p><label>보스 GLB 선택 <input id="bossFile" type="file" accept=".glb" disabled></label></p><p><label>2차 각성 GLB 선택 <input id="secondFile" type="file" accept=".glb" disabled></label></p><p id="secondStatus">2차 모델 준비 중</p><button id="wake" disabled>보스 등장 (20개 상황)</button><button id="rage" disabled>다음 분노 단계</button><p id="bossStatus">보스 모델 준비 중</p><p id="combat" aria-live="polite">공격 대기</p><p id="impactText"></p><p id="cargoStatus">배송 0 / 70 · 전층 모서리 A–D</p><p>오프라인 맵 프로토타입 · 본섭 및 실제 멀티 미연결</p></section><canvas id="map" width="190" height="245"></canvas><section id="floorWarnings"><div id="floor0">1F · 대기</div><div id="floor1">2F · 대기</div><div id="floor2">3F · 대기</div></section><section id="dodgeBox" hidden><img id="dodgeArt" src="./assets/sector-x-ui/attack.webp" alt="공격 임박"><div id="dodgeKind"></div><div id="dodgeName"></div><div id="dodgeLine"></div><div id="dodgeMeter"><div id="dodgeMeterFill"></div></div></section><section id="storyBox" hidden><div id="storyWho"></div><div id="storyLine"></div></section><div id="prompt"></div><div id="help">WASD 이동 · Shift 달리기 · C 앉기 · Space 점프 · V 슬라이딩 · F 뒤돌기 · E 화물 집기/배송/캐비넷 · Esc 마우스 해제</div>
 <script type="module">
 import {Renderer} from './renderer.js';
+import {adaptiveFrame,frameBudget,newLookGuard,guardedLookDelta,posePoint,renderPosition,blockGameplayShortcut} from './frame-pacing.js';
 import {STORY,newStory,stepStory,cueThreatLine} from './sector-x-story.js';
 import {SectorXEyes,eyeFrame,horrorTremor} from './sector-x-horror-fx.js';
 import {SectorXStrikeFX,strikeSegments} from './sector-x-strike-fx.js';
@@ -49,6 +50,8 @@ import {createSectorX,buildXDoor,X_BOUNDS,X_CENTER,X_SPAWN,X_LOCKERS,X_SHELTERS,
 const $=s=>document.querySelector(s),canvas=$('#view'),keys=new Set(),world=createSectorX(),states=createXLockerState(),coverWalls=world.blocks.filter(b=>b[6]==='locker-shell');
 const fresh=()=>({x:X_SPAWN[0],y:0,z:X_SPAWN[2],yaw:0,pitch:0,vx:0,vy:0,vz:0,grounded:true,bodyHeight:1.70,elapsed:0,steps:0,carried:-1});
 let s=fresh(),renderer,smoke=null,strikeFX=null,eyeFX=null,rumbleAudio=null,rumbleGain=null,acc=0,last=0,jump=false,redTarget=0,tint=0,notice='',noticeUntil=0,lookSince=0,mapAt=0;
+const lookGuard=newLookGuard();let previousPose=null,perfState={},lastFilter='';
+const clearLook=()=>Object.assign(lookGuard,newLookGuard());
 let story=newStory(),storyStarted=false,storyRow=null,storyChars=-1,introState='loading',introAge=0,introIndex=-1;
 function startRumble(){if(rumbleAudio){rumbleAudio.resume().catch(()=>{});return;}try{const AC=window.AudioContext||window.webkitAudioContext;if(!AC)return;rumbleAudio=new AC();const osc=rumbleAudio.createOscillator(),sub=rumbleAudio.createOscillator(),mix=rumbleAudio.createGain();rumbleGain=rumbleAudio.createGain();osc.type='sine';osc.frequency.value=43;sub.type='triangle';sub.frequency.value=58;mix.gain.value=.18;rumbleGain.gain.value=0;osc.connect(rumbleGain);sub.connect(mix);mix.connect(rumbleGain);rumbleGain.connect(rumbleAudio.destination);osc.start();sub.start();rumbleAudio.resume().catch(()=>{});}catch(e){console.warn('Rumble audio unavailable',e);rumbleAudio=null;rumbleGain=null;}}
 const introTotal=STORY.intro.reduce((sum,row)=>sum+row.seconds,0);
@@ -116,13 +119,20 @@ function updateDodge(){
  const covered=behindLocker(s,coverWalls);el.classList.toggle('covered',!tip.safe&&covered&&[2,4,5].includes(tip.id));$('#dodgeLine').textContent=covered&&[2,4,5].includes(tip.id)?'엄폐 성공 · 현재 위치에서 해당 공격 차단':tip.text;$('#dodgeMeterFill').style.width=(tip.active?100:Math.max(0,Math.min(100,100*tip.remaining/(encounter.attack?.warn??1))))+'%';
 }
 function frame(now){
- const raw=Math.max(0,now-last),d=Math.min(.05,raw/1000||0);last=now;updateIntro(d);if(introState==='done')acc+=d;else acc=0;
- const active=introState==='done'&&document.pointerLockElement===canvas&&encounter.hp>0;
+ const raw=Math.max(0,now-last);last=now;
+ if(document.hidden){keys.clear();jump=false;acc=0;previousPose=null;clearLook();if(rumbleGain&&rumbleAudio)rumbleGain.gain.setTargetAtTime(0,rumbleAudio.currentTime,.07);requestAnimationFrame(frame);return;}
+ if(raw>120){clearLook();lookSince=now;}
+ const activeTime=introState==='done'&&document.pointerLockElement===canvas&&encounter.hp>0&&!encounter.finished;
+ const tick=1/PHYSICS.hz,budget=frameBudget(raw/1000,activeTime?acc:0,tick),d=activeTime?budget.steps*tick:0;
+ if(introState==='playing')updateIntro(Math.min(.10,raw/1000));acc=activeTime?budget.steps*tick:0;
+ adaptiveFrame(perfState,raw,now,true);const renderScale=perfState.adaptiveScale??1;
+ const active=activeTime;
  document.body.classList.toggle('playingX',active);
  // Use the last rendered pose; generate nearby proxies once per frame, not per 120Hz tick.
  const bodyLive=!!displayBoss?.motion.root&&boss.motion.t>=5.5&&!evolution.active&&!encounter.finished&&encounter.hp>0;
  const body=bodyLive?nearbyBodyCells(displayBoss.bodyCells,{...displayBoss.motion,bones:displayBoss.motion.contactBones??displayBoss.motion.bones},s):[];
- while(acc>=1/PHYSICS.hz){const dt=1/PHYSICS.hz;if(encounter.hp>0){
+ for(let i=0;i<(active?budget.steps:0);i++){const dt=tick;if(encounter.hp>0){
+  previousPose=posePoint(s);
   advanceXLockers(states,dt,[s]);const hidden=!!(xLockerHidden(s,states)||xShelfHidden(s,world.blocks));
   const impact=active?tickImpact(encounter,dt,hidden):null;
   const staggered=!!impact?.staggered;
@@ -130,8 +140,8 @@ function frame(now){
   const movementKeys=active?(staggered?(keys.has('KeyC')?new Set(['KeyC']):new Set()):keys):new Set();
   move(s,movementKeys,world.blocks,dt,active&&!staggered&&jump,()=>0,[...xDoorBlocks(states,s),...solidBodyCells(s,body)],s.carried,impact);
   if(active)stepBodyContact(encounter,dt,{...s,hidden:!!(xLockerHidden(s,states)||xShelfHidden(s,world.blocks))},touchingBody(s,body),delivered,bodyLive);
- }jump=false;acc-=dt;}
- if(introState==='done'&&s.y<-.5&&encounter.hp>0){const elapsed=s.elapsed;s=fresh();s.elapsed=elapsed;carrying=null;}
+ }jump=false;}acc=active?budget.remainder:0;
+ if(introState==='done'&&s.y<-.5&&encounter.hp>0){const elapsed=s.elapsed;s=fresh();s.elapsed=elapsed;previousPose=null;carrying=null;}
  tint+=Math.sign(redTarget-tint)*Math.min(Math.abs(redTarget-tint),d*.22);
  const alarm=delivered<50&&redTarget?boss?.motion:null,reduced=$('#reduceAlarm').checked;
  const pulse=alarmStrength(alarm,reduced),red=Math.max(tint,pulse*.90);
@@ -141,7 +151,7 @@ function frame(now){
  for(const l of stageLights){l[3]=red;const wave=.5+.5*Math.sin(s.elapsed*9+l[0]*.13+l[2]*.07);l[4]=alarmLamp(alarm,l,reduced)*(reduced?1:1-Math.min(.38,tremor*.27+warning*.20)*wave);}
  if(rumbleGain&&rumbleAudio)rumbleGain.gain.setTargetAtTime(active?Math.min(.055,tremor*.065):0,rumbleAudio.currentTime,.07);
  renderer.lights=stageLights;
- canvas.style.filter='sepia('+tint*.23+') saturate('+(1+tint*.40)+') brightness('+(1-tint*.20)+')';
+ const filter='sepia('+Math.round(tint*23)/100+') saturate('+(1+Math.round(tint*40)/100)+') brightness('+(1-Math.round(tint*20)/100)+')';if(filter!==lastFilter){lastFilter=filter;canvas.style.filter=filter;}
  if(boss?.motion.active){
   const hidden=!!(xLockerHidden(s,states)||xShelfHidden(s,world.blocks)),player={id:'local',x:s.x,y:s.y,z:s.z,bodyHeight:s.bodyHeight,grounded:s.grounded,hidden,covered:behindLocker(s,coverWalls)};
   const dt=active?d:0,was=evolution.active;
@@ -161,11 +171,12 @@ function frame(now){
  const hitVisible=!!effect&&effect.age<Math.max(.75,effect.staggerTime??0)&&encounter.hp>0;
  $('#hitNotice').hidden=!hitVisible;if(hitVisible){$('#hitTitle').textContent=(effect.age<(effect.staggerTime??0)?'경직 · ':'피격 · ')+'HP −'+effect.damage;$('#hitDetail').textContent=effect.name+(effect.age<(effect.staggerTime??0)?' / 이동 제한':' / 회복 중');}
  const cp=Math.cos(s.pitch),f=[-Math.sin(s.yaw)*cp,Math.sin(s.pitch),-Math.cos(s.yaw)*cp];
- renderer.render([s.x,s.y+s.bodyHeight-.12,s.z],f,[],{spectating:true,actors:[...xDoorLayers(states),...fxLayers(),...cargoLayers()],clock:s.elapsed,gridPower:1,ambientBoost:1.9+tint*.2,sectorXNoFog:true,sectorXTremor:reduced?0:tremor,sectorXBoss:displayBoss,sectorXVisual:evolution.active?null:attackVisual(encounter),lowCostShadow:renderer.quality!=='HIGH'},1);
+ const pos=renderPosition(s,previousPose,active?acc/tick:1),eye=[pos[0],pos[1]+s.bodyHeight-.12,pos[2]];
+ renderer.render(eye,f,[],{spectating:true,actors:[...xDoorLayers(states),...fxLayers(),...cargoLayers()],clock:s.elapsed,gridPower:1,ambientBoost:1.9+tint*.2,sectorXNoFog:true,sectorXTremor:reduced?0:tremor,sectorXBoss:displayBoss,sectorXVisual:evolution.active?null:attackVisual(encounter),lowCostShadow:true,adaptiveLite:renderScale<=.70},renderScale);
  if(strikeFX&&!evolution.active)strikeFX.draw(strikeSegments(encounter),renderer.vp);
- if(smoke&&encounter.hp>0)smoke.draw(smokeFrame(boss?.motion,evolution,[s.x,s.y+s.bodyHeight-.12,s.z],renderer.quality,f),renderer.vp,f);
+ if(smoke&&encounter.hp>0)smoke.draw(smokeFrame(boss?.motion,evolution,eye,renderer.quality,f,renderScale),renderer.vp,f);
  if(eyeFX&&encounter.hp>0&&!encounter.finished)eyeFX.draw(eyeFrame(displayBoss,{...s,hidden:!!(xLockerHidden(s,states)||xShelfHidden(s,world.blocks))},evolution),renderer.vp,f);
- if(now-mapAt>100){mapAt=now;map();updateDodge();for(let i=0;i<3;i++){const w=floorWarning(encounter,i),el=$('#floor'+i);el.textContent=(i+1)+'F'+(floorIndex(s.y)===i?' [현재]':'')+' · '+w.text;el.className=w.danger?(w.active?'active':'danger'):'';}const hidden=xLockerHidden(s,states)||xShelfHidden(s,world.blocks);$('#status').textContent=(hidden?'은신 판정 성공 · ':behindLocker(s,coverWalls)?'캐비넷 엄폐 · ':'')+'높이 '+s.y.toFixed(2)+'m · '+Math.hypot(s.vx,s.vz).toFixed(1)+'m/s';
+ if(now-mapAt>100){mapAt=now;map();updateDodge();for(let i=0;i<3;i++){const w=floorWarning(encounter,i),el=$('#floor'+i);el.textContent=(i+1)+'F'+(floorIndex(s.y)===i?' [현재]':'')+' · '+w.text;el.className=w.danger?(w.active?'active':'danger'):'';}const hidden=xLockerHidden(s,states)||xShelfHidden(s,world.blocks);$('#status').textContent=(hidden?'은신 판정 성공 · ':behindLocker(s,coverWalls)?'캐비넷 엄폐 · ':'')+'높이 '+s.y.toFixed(2)+'m · '+Math.hypot(s.vx,s.vz).toFixed(1)+'m/s · FPS '+Math.round(1000/Math.max(1,perfState.frameAverage??16.7))+' · 해상도 '+Math.round(renderScale*100)+'%';
  if(boss?.motion.active)$('#bossStatus').textContent='집하 '+delivered+'/70 · '+(evolution.active?'2차 각성 진행 '+Math.round(evolution.age/EVOLUTION_SECONDS*100)+'%':evolution.completed?'29m 진화체 · '+second.motion.gesture:boss.motion.gesture)+' · '+(displayBoss?.motion.target?'주시 중':'감시 중');
  $('#healthFill').style.width=encounter.hp+'%';$('#healthFill').style.filter=encounter.hp<=30?'brightness(.78)':'none';$('#healthValue').textContent=encounter.hp+' / 100';$('#evolveNotice').hidden=!evolution.active||evolution.age>3.2;
  const phase=delivered<20?0:delivered<35?1:delivered<50?2:delivered<60?3:4;
@@ -179,7 +190,7 @@ function frame(now){
 $('#start').onclick=()=>{if(introState!=='done'||encounter.hp<=0)return;canvas.requestPointerLock();canvas.focus();};
 canvas.onclick=()=>{if(introState==='done'&&renderer&&encounter.hp>0&&document.pointerLockElement!==canvas)canvas.requestPointerLock();};
 $('#red').onclick=()=>{redTarget=1-redTarget;$('#red').textContent=redTarget?'정상 조명 전환':'적색 조명 전환';};
-$('#reset').onclick=()=>{$('#deadPanel').hidden=true;$('#hitFX').style.opacity='0';$('#hitNotice').hidden=true;$('#evolveNotice').hidden=true;$('#healthFill').style.width='100%';$('#healthValue').textContent='100 / 100';story=newStory();storyStarted=false;storyRow=null;storyChars=-1;$('#storyBox').hidden=true;$('#dodgeBox').hidden=true;s=fresh();Object.assign(states,createXLockerState());cargoStock=X_CARGO_PICKUPS.map(p=>({...p,ready:0}));carrying=null;keys.clear();jump=false;acc=0;encounter=newEncounter();evolution=newEvolution();delivered=0;redTarget=0;displayBoss=null;if(boss){boss.motion=newBossMotion();boss.opacity=1;boss.reveal=-1;}if(second){second.motion=newBossMotion();second.opacity=1;second.reveal=-1;}$('#wake').disabled=!boss?.parts.length||!second?.parts.length;$('#rage').disabled=true;$('#red').textContent='적색 조명 전환';beginIntro();};
+$('#reset').onclick=()=>{$('#deadPanel').hidden=true;$('#hitFX').style.opacity='0';$('#hitNotice').hidden=true;$('#evolveNotice').hidden=true;$('#healthFill').style.width='100%';$('#healthValue').textContent='100 / 100';story=newStory();storyStarted=false;storyRow=null;storyChars=-1;$('#storyBox').hidden=true;$('#dodgeBox').hidden=true;s=fresh();previousPose=null;perfState={};clearLook();Object.assign(states,createXLockerState());cargoStock=X_CARGO_PICKUPS.map(p=>({...p,ready:0}));carrying=null;keys.clear();jump=false;acc=0;encounter=newEncounter();evolution=newEvolution();delivered=0;redTarget=0;displayBoss=null;if(boss){boss.motion=newBossMotion();boss.opacity=1;boss.reveal=-1;}if(second){second.motion=newBossMotion();second.opacity=1;second.reveal=-1;}$('#wake').disabled=!boss?.parts.length||!second?.parts.length;$('#rage').disabled=true;$('#red').textContent='적색 조명 전환';beginIntro();};
 $('#retry').onclick=()=>$('#reset').click();
 async function loadBoss(data){if(bossLoading||boss?.motion.active)return;bossLoading=true;$('#wake').disabled=true;$('#rage').disabled=true;try{await boss.load(data);delivered=0;encounter=newEncounter();evolution=newEvolution();$('#wake').disabled=!second?.parts.length||secondLoading;$('#bossStatus').textContent='14m 보스 모델 로드 완료';}catch(e){$('#bossStatus').textContent='보스 모델 로드 실패: '+e.message;}finally{bossLoading=false;}}
 $('#bossFile').onchange=async e=>{const file=e.target.files[0];if(file&&file.size<20*1024*1024)await loadBoss(await file.arrayBuffer());e.target.value='';};
@@ -189,7 +200,9 @@ $('#wake').onclick=()=>{if(introState!=='done'||!boss?.parts.length||!second?.pa
 $('#rage').onclick=()=>{if(introState==='done'&&!evolution.active&&encounter.hp>0&&delivered<60&&(delivered!==35||second?.parts.length)){delivered=delivered===20?35:delivered===35?50:60;if(delivered===50)$('#rage').disabled=true;}};
 document.addEventListener('pointerlockchange',()=>{keys.clear();jump=false;lookSince=performance.now();});
 window.addEventListener('blur',()=>{keys.clear();jump=false;});
-document.addEventListener('mousemove',e=>{if(introState!=='done'||encounter.hp<=0||document.pointerLockElement!==canvas||performance.now()-lookSince<150||Math.abs(e.movementX)>500||Math.abs(e.movementY)>500)return;s.yaw-=e.movementX*.0021;s.pitch=Math.max(-1.3,Math.min(1.3,s.pitch-e.movementY*.0021));});
+document.addEventListener('mousemove',e=>{const now=performance.now();if(introState!=='done'||encounter.hp<=0||document.pointerLockElement!==canvas||now-lookSince<150||document.hidden||!document.hasFocus()||e.isTrusted===false)return;const stamp=e.timeStamp>1e12?e.timeStamp-performance.timeOrigin:e.timeStamp;const [dx,dy]=guardedLookDelta(lookGuard,e.movementX,e.movementY,1,now,stamp,last);s.yaw=Math.atan2(Math.sin(s.yaw-dx),Math.cos(s.yaw-dx));s.pitch=Math.max(-1.3,Math.min(1.3,s.pitch-dy));});
+function releasePreviewInput(){keys.clear();jump=false;acc=0;previousPose=null;clearLook();lookSince=performance.now();}
+window.addEventListener('blur',releasePreviewInput);document.addEventListener('visibilitychange',releasePreviewInput);document.addEventListener('pointerlockchange',releasePreviewInput);
 document.addEventListener('keydown',e=>{if(introState!=='done'||encounter.hp<=0||document.pointerLockElement!==canvas)return;if(['Space','KeyW','KeyA','KeyS','KeyD','KeyC','KeyV','ShiftLeft','ShiftRight','KeyE','KeyF'].includes(e.code))e.preventDefault();keys.add(e.code);if(!e.repeat&&e.code==='Space')jump=true;if(!e.repeat&&e.code==='KeyF')s.yaw+=Math.PI;if(!e.repeat&&e.code==='KeyE'&&!(encounter.impact&&encounter.impact.age<(encounter.impact.staggerTime??0))){if(!cargoAction())notice=useXLocker(s,states);noticeUntil=performance.now()+1800;}});
 document.addEventListener('keyup',e=>keys.delete(e.code));
 try{renderer=new Renderer(canvas);await renderer.prepare([world,buildXDoor(),freightFX],(p,label)=>{$('#load').textContent=Math.round(p*100)+'% · '+label;});renderer.setQuality('BALANCED');try{smoke=new SectorXSmoke(renderer.gl);}catch(e){console.warn('Sector X smoke unavailable',e);}try{strikeFX=new SectorXStrikeFX(renderer.gl);}catch(e){console.warn('Sector X strike FX unavailable',e);}try{eyeFX=new SectorXEyes(renderer.gl);}catch(e){console.warn('Sector X eyes unavailable',e);}boss=new SectorXBoss(renderer.gl);second=new SectorXBoss(renderer.gl,2);$('#bossFile').disabled=false;$('#secondFile').disabled=false;
