@@ -114,11 +114,11 @@ function smoothArmPose(s,attack,dt,form){
 // Surprise lunge: hold a stare, snap toward target, track briefly, recoil.
 export function threatReach(s,dt,target,attack,form){
  const distance=target?Math.hypot(target.x-BOSS_CENTER[0],target.z-BOSS_CENTER[2]):Infinity;
- const limit=form===2?46:39,near=target?1-.78*smooth(form===2?28:21,limit,distance):0;
+ const limit=53,near=target&&distance<limit?1:0;
  const allowed=!!target&&distance<limit&&(!attack||attack.stage==='recover'||attack.stage==='warn'&&(attack.warningProgress??0)<.38);
- s.threatNext??=s.t+.15;
+ s.threatNext??=s.t+1.4;
  if(!allowed){s.threatStart=null;s.threatNext=Math.max(s.threatNext,s.t+.16);s.reach=Math.max(0,(s.reach??0)-dt*4);return s.reach;}
- if(s.threatStart==null&&s.t>=s.threatNext){s.threatStart=s.t;s.threatCount=(s.threatCount??0)+1;}
+ if(s.threatStart==null&&s.t>=s.threatNext){s.threatStart=s.t;s.threatNext=s.t+7;s.threatCount=(s.threatCount??0)+1;}
  let desired=0;
  if(s.threatStart!=null){
   const age=s.t-s.threatStart,hold=form===2?.18:.24,snap=form===2?.13:.17;
@@ -126,9 +126,36 @@ export function threatReach(s,dt,target,attack,form){
   else if(age<hold+snap)desired=smooth(0,snap,age-hold);
   else if(age<hold+snap+.64)desired=1;
   else if(age<hold+snap+1.08)desired=1-smooth(0,.44,age-hold-snap-.64);
-  else{s.threatStart=null;s.threatNext=s.t+(form===2?.42:.75)+.32*(.5+.5*Math.sin(s.threatCount*2.73));}
+  else{s.threatStart=null;s.threatNext=Math.max(s.threatNext,s.t+.2);}
  }
  s.reach=desired*near;return s.reach;
+}
+// Eye anchor points measured from the original GLBs (form 2 X/Z scaled .8).
+export const EYE_ANCHORS=Object.freeze({1:[[.09,9.75,8.36],[1.51,9.75,8.36]],2:[[-.373,19.24,10.39],[2.068,19.11,10.41]]});
+const point=(m,p)=>[m[0]*p[0]+m[4]*p[1]+m[8]*p[2]+m[12],m[1]*p[0]+m[5]*p[1]+m[9]*p[2]+m[13],m[2]*p[0]+m[6]*p[1]+m[10]*p[2]+m[14]];
+export function bossEyePoints(s,form){
+ if(!s?.root||!s.bones)return [];
+ const m=multiply(s.root,s.bones.subarray(32,48));return EYE_ANCHORS[form].map(p=>point(m,p));
+}
+// Cosmetic reach, not a teleport of the player or the collision root.
+// Move the eye midpoint to a standoff in front of the tracked player.
+// The huge fused second head has a larger safe standoff.
+function closeFace(s,head,target,reach,form){
+ if(!target||reach<=0)return head;
+ const anchors=EYE_ANCHORS[form],mid=anchors[0].map((v,i)=>(v+anchors[1][i])*.5);
+ const current=point(multiply(s.root,head),mid);
+ const dx=target.x-BOSS_CENTER[0],dz=target.z-BOSS_CENTER[2],len=Math.hypot(dx,dz)||1;
+ const gap=Math.min(form===2?3.4:2.2,Math.max(.65,len*.55));
+ const goal=[target.x-dx/len*gap,target.y+(target.bodyHeight??1.7)-.12,target.z-dz/len*gap];
+ const world=goal.map((v,i)=>(v-current[i])*reach),r=s.root;
+ const size=Math.hypot(r[0],r[1],r[2])||1;
+ const local=[(r[0]*world[0]+r[1]*world[1]+r[2]*world[2])/(size*size),(r[4]*world[0]+r[5]*world[1]+r[6]*world[2])/(size*size),(r[8]*world[0]+r[9]*world[1]+r[10]*world[2])/(size*size)];
+ const mag=Math.hypot(...local),limit=form===2?46:44,k=Math.min(1,limit/Math.max(.001,mag));
+ const out=new Float32Array(head);for(let i=0;i<3;i++)out[12+i]+=local[i]*k;return out;
+}
+function finishPose(s,bones,head,target,reach,form){
+ s.contactBones=bones;const visual=new Float32Array(bones);
+ visual.set(closeFace(s,head,target,reach,form),32);s.bones=visual;
 }
 export function newBossMotion(){return {active:false,t:0,yaw:0,headYaw:0,pitch:0,gesture:'dormant',gestureAge:0,wait:2.5,target:null,anger:0,lean:0,roll:0,root:null,bones:null};}
 export function awakenBoss(s){if(s.active)return;s.active=true;s.t=0;s.gesture='emerge';s.gestureAge=0;s.wait=3;}
@@ -174,15 +201,15 @@ export function updateBossMotion(s,dt,players,delivered=20,attack=null){
  const head=multiply(torso,pivot([.8,7.8,6.5],[s.pitch*.70+.30*reach,s.headYaw,s.roll],[Math.sin(s.headYaw)*reach*.9,-s.lean*.30-1.15*reach,s.lean*.65+3.1*reach]));
  const a=smoothArmPose(s,attack,dt,1),left=multiply(torso,pivot([-5.9,10.3,0],a.left)),right=multiply(torso,pivot([6.1,10.5,0],a.right));
  const bones=new Float32Array(15*16);for(let i=0;i<15;i++)bones.set(i===1?torso:i===2?head:i===3?left:i===4?right:trs([0,0,0]),i*16);
- s.bones=bones;return s;
+ finishPose(s,bones,head,target,reach,1);return s;
 }
-export const EVOLUTION_SECONDS=5.5;
+export const EVOLUTION_SECONDS=8;
 export function newEvolution(){return {stage:1,age:0,active:false,completed:false};}
 export function stepEvolution(e,dt,delivered,ready){
  if(e.stage===1&&delivered>=50&&ready){e.stage=2;e.active=true;e.age=0;}
  if(e.active){e.age=Math.min(EVOLUTION_SECONDS,e.age+clamp(dt,0,.05));if(e.age>=EVOLUTION_SECONDS){e.active=false;e.completed=true;}}
- const first=e.stage===1||e.active&&e.age<1.6;
- return {first,opacity:e.stage===1||e.completed?1:first?1-smooth(.2,1.6,e.age):smooth(1.6,2.6,e.age),scale:e.stage===1||e.completed?1:.48+.52*smooth(1.6,5.5,e.age)};
+ const first=e.stage===1||e.active&&e.age<1.25;
+ return {first,opacity:e.stage===1||e.completed?1:first?1-smooth(.15,1.25,e.age):1,scale:e.stage===1||e.completed?1:.80+.20*smooth(1.25,EVOLUTION_SECONDS,e.age)};
 }
 export function updateAwakenedMotion(s,dt,players,delivered=50,attack=null,growth=1,evolving=false){
  if(!s.active)return s;dt=clamp(dt,0,.05);s.t+=dt;s.anger=delivered>=60?3:2;
@@ -218,7 +245,7 @@ export function updateAwakenedMotion(s,dt,players,delivered=50,attack=null,growt
  const left=multiply(torso,pivot([-7.6,17.0,0],a.left));
  const right=multiply(torso,pivot([7.6,17.0,0],a.right));
  const bones=new Float32Array(15*16);for(let i=0;i<15;i++)bones.set(i===1?torso:i===2?head:i===3?left:i===4?right:trs([0,0,0]),i*16);
- s.bones=bones;return s;
+ finishPose(s,bones,head,p,reach,2);return s;
 }
 export class SectorXBoss{
  constructor(gl,form=1){this.gl=gl;this.form=form;this.parts=[];this.motion=newBossMotion();this.opacity=1;}
@@ -242,10 +269,10 @@ export class SectorXBoss{
  }
  disposeParts(parts){for(const p of parts){this.gl.deleteVertexArray(p.vao);for(const b of p.buffers)this.gl.deleteBuffer(b);if(p.base)this.gl.deleteTexture(p.base);if(p.emissive)this.gl.deleteTexture(p.emissive);}}
  draw(u){const gl=this.gl,s=this.motion;if(!this.parts.length||!s.active||!s.root||!s.bones)return;
-  gl.uniform1i(u.worldObject,1);gl.uniform1i(u.skinActive,1);gl.uniform1i(u.fpActive,0);gl.uniform1f(u.character,1);gl.uniform1f(u.clay,0);gl.uniform1f(u.actorOpacity,this.opacity);gl.uniform1f(u.sectorXBossMaterial,this.form===2?1:0);gl.uniform1f(u.flexAmount,0);gl.uniform3f(u.offset,0,0,0);gl.uniformMatrix4fv(u.objectMatrix,false,s.root);gl.uniformMatrix4fv(u.skinBones,false,s.bones);
+  gl.uniform1i(u.worldObject,1);gl.uniform1i(u.skinActive,1);gl.uniform1i(u.fpActive,0);gl.uniform1f(u.character,1);gl.uniform1f(u.clay,0);gl.uniform1f(u.actorOpacity,this.opacity);gl.uniform1f(u.sectorXBossMaterial,this.form===2?1:0);gl.uniform1f(u.sectorXReveal,this.reveal??-1);gl.uniform1f(u.flexAmount,0);gl.uniform3f(u.offset,0,0,0);gl.uniformMatrix4fv(u.objectMatrix,false,s.root);gl.uniformMatrix4fv(u.skinBones,false,s.bones);
   gl.activeTexture(gl.TEXTURE4);gl.bindTexture(gl.TEXTURE_2D,this.black);gl.uniform1i(u.skinEmission,4);
   gl.activeTexture(gl.TEXTURE3);gl.uniform1i(u.skinBase,3);
   for(const p of this.parts){gl.activeTexture(gl.TEXTURE4);gl.bindTexture(gl.TEXTURE_2D,p.emissive??this.black);gl.activeTexture(gl.TEXTURE3);gl.bindTexture(gl.TEXTURE_2D,p.base);if(p.doubleSided)gl.disable(gl.CULL_FACE);gl.bindVertexArray(p.vao);gl.vertexAttrib3f(3,0,0,0);gl.vertexAttrib3f(4,1,0,0);gl.vertexAttrib3f(5,0,1,0);gl.vertexAttrib3f(6,0,0,1);gl.vertexAttrib4f(8,p.emit,.18,1,2);gl.drawElements(gl.TRIANGLES,p.count,p.type,0);if(p.doubleSided)gl.enable(gl.CULL_FACE);}
-  gl.bindVertexArray(null);gl.uniform1f(u.sectorXBossMaterial,0);gl.uniform1i(u.skinActive,0);gl.uniform1i(u.worldObject,0);gl.uniform1f(u.character,0);gl.activeTexture(gl.TEXTURE0);
+  gl.bindVertexArray(null);gl.uniform1f(u.sectorXBossMaterial,0);gl.uniform1f(u.sectorXReveal,-1);gl.uniform1i(u.skinActive,0);gl.uniform1i(u.worldObject,0);gl.uniform1f(u.character,0);gl.activeTexture(gl.TEXTURE0);
  }
 }
