@@ -9,7 +9,7 @@ export const ATTACKS=Object.freeze([
 ]);
 const C=[-14,63],clamp=(x,a=0,b=1)=>Math.max(a,Math.min(b,x)),wrap=a=>Math.atan2(Math.sin(a),Math.cos(a));
 export const phaseFor=n=>n<20?-1:n<35?0:n<50?1:n<60?2:n<70?3:4;
-export function newEncounter(){return {time:0,phase:-1,next:Infinity,attack:null,seq:0,hp:100,hits:0,combo:false,lastHit:'',finished:false,lastVisible:null,impact:null,death:null,contactCooldown:0,hitGrace:0};}
+export function newEncounter(seed=(Math.random()*4294967296)>>>0){return {seed:seed>>>0,time:0,phase:-1,next:Infinity,attack:null,seq:0,hp:100,hits:0,combo:false,lastHit:'',finished:false,lastVisible:null,impact:null,death:null,contactCooldown:0,hitGrace:0};}
 // One floor index for both rendering and player damage. Stair transitions
 // are assigned to the nearest deck by foot height.
 export const floorIndex=y=>Math.max(0,Math.min(2,Math.round(y/4.5)));
@@ -24,25 +24,40 @@ function targetOnFloor(p,f){
  const x=Math.max(-39,Math.min(11,p.x)),z=Math.max(29,Math.min(97,p.z));
  return [{x:-39,z},{x:11,z},{x,z:29},{x,z:97}].sort((a,b)=>Math.hypot(x-a.x,z-a.z)-Math.hypot(x-b.x,z-b.z))[0];
 }
-export function buildAttack(p,phase,seq,time,combo=false){
- const here=floorIndex(p.y),off=1+Math.floor(seq/3)%2;
- const chosen=combo?(here+1+seq%2)%3:seq%3===2?(here+off)%3:here;
- const multi=phase>=2&&seq%4===3&&!combo;
- const floors=multi?[here,(here+1)%3,...(phase===3?[(here+2)%3]:[])]:[chosen];
+// Seeded, reproducible scheduling; never derive randomness from client frame rate.
+const randomFor=(seed,seq,salt=0)=>{let v=(seed^Math.imul(seq+1,0x9e3779b9)^Math.imul(salt+1,0x85ebca6b))>>>0;v=Math.imul(v^(v>>>16),0x7feb352d);v=Math.imul(v^(v>>>15),0x846ca68b);return ((v^(v>>>16))>>>0)/4294967296;};
+export function buildAttack(p,phase,seq,time,combo=false,seed=0,last=null){
+ const here=floorIndex(p.y),r=n=>randomFor(seed,seq,n),other=(here+1+Math.floor(r(1)*2))%3;
+ const chosen=r(2)<(combo?.42:.72)?here:other;
+ const multi=phase>=2&&r(3)<(phase===3?.36:.23);
+ const floors=multi?[here,other,...(phase===3&&r(4)<.55?[(3-here-other)]:[])]:[chosen];
  const zones=floors.map((f,i)=>{
-  const pool=FLOOR_PATTERNS[f],pat=pool[(Math.floor(seq/2)+i+(multi?f:0))%(phase>=2?3:2)],def=ATTACKS[pat.id-1],target=targetOnFloor(p,f),angle=Math.atan2(target.x-C[0],target.z-C[1]);
-  return {...def,...pat,...target,floor:f*4.5,floorIndex:f,angle:[2,4].includes(pat.id)?angle-1.25:angle};
+  let pool=FLOOR_PATTERNS[f].slice(0,phase>=2?3:2);
+  const prior=last?.find(z=>z.floorIndex===f);
+  if(prior&&pool.length>1)pool=pool.filter(z=>z.id!==prior.id);
+  const pat=pool[Math.floor(r(10+i)*pool.length)],def=ATTACKS[pat.id-1],target=targetOnFloor(p,f),angle=Math.atan2(target.x-C[0],target.z-C[1]);
+  return {...def,...pat,...target,floor:f*4.5,floorIndex:f,angle:[2,4].includes(pat.id)?angle-1.25:angle,warn:def.warn+r(20+i)*.65,recover:def.recover+r(30+i)*.6};
  });
- const first=zones[0];return {...first,zones,name:multi?(phase===3?'전층 동시 검수':'다층 동시 검수'):first.name,start:time,hit:false,progress:0,stage:'warn',warn:Math.max(...zones.map(z=>z.warn)),active:Math.max(...zones.map(z=>z.active)),recover:Math.max(...zones.map(z=>z.recover))};
+ const first=zones[0];return {...first,zones,name:multi?(floors.length===3?'전층 동시 검수':'다층 동시 검수'):first.name,start:time,hit:false,progress:0,stage:'warn',warn:Math.max(...zones.map(z=>z.warn)),active:Math.max(...zones.map(z=>z.active)),recover:Math.max(...zones.map(z=>z.recover))};
 }
-function start(s,p,phase){s.attack=buildAttack(p,phase,s.seq++,s.time,s.combo);}
+function start(s,p,phase){s.attack=buildAttack(p,phase,s.seq++,s.time,s.combo,s.seed,s.lastZones);s.lastZones=s.attack.zones.map(z=>({floorIndex:z.floorIndex,id:z.id}));}
 export function activeZone(a,p){return a?.zones?.find(z=>z.floorIndex===floorIndex(p.y))??(!a?.zones&&a&&floorIndex(a.floor??0)===floorIndex(p.y)?a:null);}
 export function zoneProgress(a,z,progress){return clamp(progress*a.active/z.active);}
 
+// Real directional cover: three torso-height rays must meet a cabinet wall.
+export function behindLocker(p,blocks){
+ if(!blocks?.length)return false;
+ const y=p.y+Math.min(1.28,(p.bodyHeight??1.7)*.72),dx=p.x-C[0],dz=p.z-C[1],r=Math.hypot(dx,dz);
+ if(r<.5)return false;
+ const walls=blocks.filter(b=>b[6]==='locker-shell'&&b[4]<=y&&b[5]>=y);
+ const blocked=(x,z)=>walls.some(b=>{let lo=0,hi=1;for(const [o,d,min,max] of [[C[0],x-C[0],b[0],b[2]],[C[1],z-C[1],b[1],b[3]]]){if(Math.abs(d)<1e-9){if(o<min||o>max)return false;continue;}let a=(min-o)/d,c=(max-o)/d;if(a>c)[a,c]=[c,a];lo=Math.max(lo,a);hi=Math.min(hi,c);if(hi<lo)return false;}return lo>=0&&hi>0&&lo<.999;});
+ return [-.19,0,.19].every(q=>blocked(p.x+dz/r*q,p.z-dx/r*q));
+}
 export function attackHit(a,p,oldProgress,progress){
  if(p.hidden||p.dead)return false;
  if(a.zones){const z=activeZone(a,p);if(!z||oldProgress*a.active>=z.active)return false;return attackHit(z,p,zoneProgress(a,z,oldProgress),zoneProgress(a,z,progress));}
  if(floorIndex(p.y)!==floorIndex(a.floor??0))return false;
+ if(p.covered&&[2,4,5].includes(a.id))return false;
  const dx=p.x-C[0],dz=p.z-C[1],r=Math.hypot(dx,dz),theta=Math.atan2(dx,dz);
  const f=floorIndex(p.y)*4.5,h=p.y-f;
  if(a.id===1){
@@ -107,13 +122,13 @@ export function stepEncounter(s,dt,p,delivered){
  if(age<a.warn){a.stage='warn';a.progress=0;a.warningProgress=clamp(age/a.warn);}
  else if(age<a.warn+a.active){
   a.stage='active';a.warningProgress=1;a.progress=clamp((age-a.warn)/a.active);
-  if(!a.hit&&attackHit(a,p,old,a.progress)){a.hit=true;const z=activeZone(a,p);if(z&&s.hitGrace<=0)applyHit(s,makeImpact(z.id,phase,p,{...z,name:(z.floorIndex+1)+'F '+z.name}));}
+  if(!a.hit&&s.hitGrace<=0&&attackHit(a,p,old,a.progress)){const z=activeZone(a,p);if(z){a.hit=true;applyHit(s,makeImpact(z.id,phase,p,{...z,name:(z.floorIndex+1)+'F '+z.name}));}}
  }else{
   a.stage='recover';a.progress=1;a.recoveryProgress=clamp((age-a.warn-a.active)/a.recover);
   if(age>=a.warn+a.active+a.recover){
    s.attack=null;
-   if(phase===3&&!s.combo){s.combo=true;s.next=s.time+1.5;}
-   else{s.combo=false;s.next=s.time+[19,13,8,5][phase];}
+   if(phase===3&&!s.combo&&randomFor(s.seed,s.seq,71)<.62){s.combo=true;s.next=s.time+1.5+randomFor(s.seed,s.seq,72)*1.5;}
+   else{s.combo=false;const min=[12,8,4.5,3][phase],spread=[12,9,6,5][phase];s.next=s.time+min+randomFor(s.seed,s.seq,73)*spread;}
   }
  }
  return s;
@@ -136,10 +151,10 @@ export function attackVisual(s){
 export const ATTACK_LABELS=Object.freeze({1:'충격파 · 점프',2:'휩쓸기 · 범위 이탈',3:'낙하 · 원 밖으로',4:'절단 · 앉기',5:'검수 · 부채꼴 이탈'});
 export const DODGE_TIPS=Object.freeze({
  1:'충격파가 발밑을 지나기 직전 Space로 점프하거나 은신하세요.',
- 2:'황색 부채꼴 범위 밖으로 달리거나 은신하세요. 앉기만 해서는 피할 수 없습니다.',
+ 2:'위험 범위 밖으로 달리거나 중앙 기준 캐비넷 뒤에 엄폐하세요. 앉기만으로는 피할 수 없습니다.',
  3:'표시된 세 원 밖으로 이동하세요. 낙하가 끝날 때까지 다시 들어가지 마세요.',
- 4:'C로 몸을 낮춰 절단선을 피하세요. 또는 황색 범위 밖으로 이동하세요.',
- 5:'부채꼴 위험 구역의 옆으로 벗어나거나 은신하세요.'
+ 4:'C로 앉거나 중앙 기준 캐비넷 뒤에 몸을 완전히 숨기세요. 위험 범위 밖도 안전합니다.',
+ 5:'부채꼴 옆으로 벗어나거나 중앙 기준 캐비넷 뒤로 엄폐하세요.'
 });
 export function dodgeTip(s,f){
  const a=s.attack;if(!a||a.stage==='recover'||s.hp<=0||s.finished)return null;
