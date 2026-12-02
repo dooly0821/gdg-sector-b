@@ -52,7 +52,7 @@ async function texture(gl,blob,color,repeat=false,limit=2048){
 }
 export function newBossMotion(){return {active:false,t:0,yaw:0,headYaw:0,pitch:0,gesture:'dormant',gestureAge:0,wait:2.5,target:null,anger:0,lean:0,roll:0,root:null,bones:null};}
 export function awakenBoss(s){if(s.active)return;s.active=true;s.t=0;s.gesture='emerge';s.gestureAge=0;s.wait=3;}
-export function updateBossMotion(s,dt,players,delivered=20){
+export function updateBossMotion(s,dt,players,delivered=20,attack=null){
  if(!s.active)return s;dt=clamp(dt,0,.05);s.t+=dt;s.gestureAge+=dt;s.anger=delivered>=60?3:delivered>=50?2:delivered>=35?1:0;
  const candidates=players.filter(p=>!p.hidden&&!p.dead&&Number.isFinite(p.x)&&Number.isFinite(p.y)&&Number.isFinite(p.z));
  const target=candidates.sort((a,b)=>Math.hypot(a.x+14,a.z-63)-Math.hypot(b.x+14,b.z-63))[0];
@@ -71,7 +71,8 @@ export function updateBossMotion(s,dt,players,delivered=20){
    else s.gesture=target?'stare':'idle';
   }
  }
- const yawSpeed=s.gesture==='twist'?1.3:.22+.07*s.anger;
+ if(attack&&attack.stage!=='recover')desired=attack.angle+(attack.id===2||attack.id===4?2.5*attack.progress:0);
+ const yawSpeed=attack?.stage==='active'?1.9:s.gesture==='twist'?1.3:.22+.07*s.anger;
  s.yaw+=clamp(angle(s.yaw,desired),-yawSpeed*dt,yawSpeed*dt);
  if(target){
   const hx=-14+Math.cos(s.yaw)*.8+Math.sin(s.yaw)*7.5,hz=63-Math.sin(s.yaw)*.8+Math.cos(s.yaw)*7.5;
@@ -79,11 +80,12 @@ export function updateBossMotion(s,dt,players,delivered=20){
   aimPitch=clamp(Math.atan2(9-(target.y+1.45),Math.max(2,Math.hypot(target.x-hx,target.z-hz))),-.30,.40);
  }
  const pulse=(d)=>Math.sin(Math.PI*clamp(s.gestureAge/d))**2;
- const lean=s.gesture==='lean'?pulse(2.4)*.85:0,roll=s.gesture==='twist'?pulse(1.5)*.31:Math.sin(s.t*.44)*.025;
+ const wind=attack?.stage==='warn'?Math.min(1,(s.t%4)/2):0, strike=attack?.stage==='active'?Math.sin(Math.PI*attack.progress):0;
+ const lean=attack?(.35*wind+(attack.id===1||attack.id===3?1.9:1.15)*strike):s.gesture==='lean'?pulse(2.4)*.85:0,roll=attack?(.13*wind+(attack.id===4?.48:.24)*strike):s.gesture==='twist'?pulse(1.5)*.31:Math.sin(s.t*.44)*.025;
  const roar=s.gesture==='roar'?pulse(2.8):0;
  const approach=(a,b,k)=>a+(b-a)*Math.min(1,k*dt);
  s.headYaw=approach(s.headYaw,local,s.gesture==='twist'?9:3.4);
- s.pitch=approach(s.pitch,aimPitch-roar*.22,3.2);
+ s.pitch=approach(s.pitch,aimPitch-roar*.22-.25*wind+.35*strike,3.2);
  s.lean=approach(s.lean,lean,4);s.roll=approach(s.roll,roll,5);
  s.root=trs([BOSS_CENTER[0],BOSS_CENTER[1]-(1-emergence)*14,BOSS_CENTER[2]],[0,s.yaw,0]);
  const torso=pivot([0,4.8,0],[.018*Math.sin(s.t*1.6)+s.lean*.12,0,0],[0,.045*Math.sin(s.t*1.6),0]);
