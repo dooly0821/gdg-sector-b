@@ -48,7 +48,7 @@ precision mediump float;
 in vec2 uv;in vec4 tint;out vec4 color;
 void main(){
  float base=1.-smoothstep(.0,1.,uv.y);
- float edge=exp(-pow((uv.y-.14)*7.,2.));
+ float core=(uv.y-.14)*7.;float edge=exp(-core*core);
  float alpha=tint.a*(base*.45+edge*.53);
  color=vec4(mix(tint.rgb,vec3(1.,.92,.78),edge*.75),alpha);
 }`;
