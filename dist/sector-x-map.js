@@ -94,10 +94,11 @@ export function createSectorX(){
   const a=i*Math.PI/16,x=-14+7.78*Math.cos(a),z=63+7.78*Math.sin(a);
   w.box(x,.105,z,.55,.018,.20,i%2?rail:red,0,-a,0);
  }
- w.cyl(-14,25.7,63,4.2,.48,4.2,steel);w.cyl(-14,25.4,63,3.85,.16,3.85,red);
+ // Raise fixed overhead machinery above the 29m awakened silhouette.
+ w.cyl(-14,31.05,63,4.2,.48,4.2,steel);w.cyl(-14,30.75,63,3.85,.16,3.85,red);
  for(let i=0;i<8;i++){
   const a=i*Math.PI/4,x=-14+3.7*Math.cos(a),z=63+3.7*Math.sin(a);
-  w.beam([x,26,z],[x,32,z],.14,.14,steel);
+  w.beam([x,31.29,z],[x,32,z],.14,.14,steel);
  }
  // 30 genuinely hollow, accessible personnel lockers. No solid center.
  for(const l of X_LOCKERS){
@@ -239,11 +240,11 @@ export function createSectorX(){
  for(let i=0;i<24;i++){
   const a=i*Math.PI/12,x=-14+7.6*Math.cos(a),z=63+7.6*Math.sin(a);
   w.box(x,.145,z,.56,.018,.35,i%2?rail:stripe,0,-a,0);
-  if(i%3===0)w.box(-14+4.1*Math.cos(a),25.2,63+4.1*Math.sin(a),.35,.19,.76,red,0,-a,0);
+  if(i%3===0)w.box(-14+4.1*Math.cos(a),30.53,63+4.1*Math.sin(a),.35,.19,.76,red,0,-a,0);
  }
  for(let i=0;i<8;i++){
   const a=i*Math.PI/4,x=-14+5.3*Math.cos(a),z=63+5.3*Math.sin(a);
-  w.beam([x,31,z],[-14+3.4*Math.cos(a),26,z-1.9*Math.sin(a)],.15,.15,rubber);
+  w.beam([x,31.8,z],[-14+3.4*Math.cos(a),31.1,z-1.9*Math.sin(a)],.15,.15,rubber);
  }
  // Floor wear / caution markings and local pools of light. Only a bounded
  // nearest-eight set is shaded by the renderer, no extra light passes.
