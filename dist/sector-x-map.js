@@ -22,7 +22,8 @@ export function createSectorX(){
  const w=new World(),mat=(n,c,t='metal',e=0)=>w.mat('x-'+n,c,t,e);
  const slab=mat('slab','#77777a','concrete'),wall=mat('wall','#444b51','metal'),steel=mat('steel','#454a50'),deck=mat('deck','#69717a','metal'),rail=mat('rail','#ce9a39','paint'),dark=mat('dark','#272c32'),card=mat('carton','#b28b5d','carton'),blue=mat('rack','#405a77','paint'),orange=mat('rack-edge','#c6813e','paint'),light=mat('light','#fff3d4','plain',1.2),red=mat('red','#f04438','plain',1.0),safe=mat('safe','#9bcbb0','plain',.38),inner=mat('locker-inner','#262d30'),shell=mat('locker','#65746e'),wood=mat('pallet','#83654b','wood');
  // Renderer.prepare expects the existing floor texture slot.
- w.imageMat('x-floor-atlas','assets/floor-deck.webp');
+ const atlasFloor=w.imageMat('x-floor-atlas','assets/floor-deck.webp');
+ w.face(-14,32.5,63,.1,.1,atlasFloor);
  const floorTex=w.mat('building-slab','#898781','concrete');
  const solid=(x,y,z,a,b,c,m,kind='solid')=>{w.box(x,y+b/2,z,a,b,c,m);w.block(x-a/2,z-c/2,x+a/2,z+c/2,y,y+b,kind);};
  const plate=(x0,x1,z0,z1,y)=>solid((x0+x1)/2,y-.24,(z0+z1)/2,x1-x0,.24,z1-z0,deck,'deck');
