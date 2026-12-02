@@ -6,8 +6,8 @@ const smooth=(a,b,v)=>{const x=clamp((v-a)/(b-a));return x*x*(3-2*x);};
 const angle=(a,b)=>Math.atan2(Math.sin(b-a),Math.cos(b-a));
 const trs=(p,a=[0,0,0])=>new Float32Array([...basis(...a).flatMap(v=>[...v,0]),...p,1]);
 const pivot=(p,a,t=[0,0,0])=>multiply(trs(p.map((v,i)=>v+t[i]),a),trs(p.map(v=>-v)));
-export const BOSS_ASSET='./assets/characters/sector-x-boss.glb';
-export const BOSS_SECOND_ASSET='./assets/characters/sector-x-boss-awakened.glb';
+export const BOSS_ASSET='./assets/characters/1차 보스.glb';
+export const BOSS_SECOND_ASSET='./assets/characters/2차 보스.glb';
 export const BOSS_CENTER=Object.freeze([-14,.08,63]);
 export function decodeBoss(data,form=1){
  const d=new DataView(data);
