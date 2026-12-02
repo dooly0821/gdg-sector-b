@@ -2,31 +2,31 @@
 const clamp=(x,a=0,b=1)=>Math.max(a,Math.min(b,x));
 const smooth=(a,b,x)=>{const t=clamp((x-a)/(b-a));return t*t*(3-2*t);};
 const hash=n=>{const v=Math.sin(n*127.1+311.7)*43758.5453;return v-Math.floor(v);};
-export const MAX_SMOKE=64;
+export const MAX_SMOKE=112;
 // Staggered radial plumes from the platform, torso and shoulders. Dense
 // during transformation, then peel away from the silhouette before combat.
 export function smokeFrame(first,evolution,eye,quality='BALANCED',forward=null){
  const black=!!evolution?.active,age=black?evolution.age:first?.active&&!evolution?.completed?first.t:-1;
- if(!Number.isFinite(age)||age<=0||age>=5.5)return [];
- const envelope=smooth(0,.24,age)*(1-smooth(4.15,5.5,age));
- const count=black?(quality==='PERFORMANCE'?40:64):(quality==='PERFORMANCE'?20:32),rows=[];
+ if(!Number.isFinite(age)||age<=0||age>=(black?8:5.5))return [];
+ const envelope=smooth(0,.18,age)*(1-smooth(black?5.3:4.15,black?8:5.5,age));
+ const count=black?(quality==='PERFORMANCE'?64:112):(quality==='PERFORMANCE'?20:32),rows=[];
  for(let i=0;i<count;i++){
   const tier=i%4,seed=i+(black?191:0);
-  const start=(i%8)*.085,life=(black?3.5:2.7)+hash(seed+41)*.85;
+  const start=(i%8)*.085,life=(black?4.4:2.7)+hash(seed+41)*.85;
   if(age<start)continue;
   const cycle=Math.floor((age-start)/life),t=((age-start)%life)/life;
   const k=seed+cycle*113,angle=i*2.399963+hash(k)*.68+t*(black?.94:.63);
-  const spread=smooth(0,.85,t),burst=smooth(2.65,4.65,age);
+  const spread=smooth(0,.85,t),burst=smooth(4.4,7.4,age);
   const radius=(black?[2.5,6.3,9.8,12.8][tier]:[1.1,2.8,4.8,6.5][tier])+spread*(black?7.4:5.2)+burst*(black?4.4:1.5)+hash(k+3)*1.7;
   const y=(black?[.6,4.8,10.0,16.5][tier]:[.5,2.1,4.2,6.5][tier])+t*(black?11:7.4)+Math.sin(t*5+i)*.65;
   const x=-14+Math.cos(angle)*radius,z=63+Math.sin(angle)*radius;
-  const size=(black?3.8:2.5)+spread*(black?3.6:2.4)+hash(k+11)*1.3;
+  const size=(black?4.4:2.5)+spread*(black?4.2:2.4)+hash(k+11)*1.3;
   const dx=x-eye[0],dy=y-eye[1],dz=z-eye[2],dist=Math.hypot(dx,dy,dz),depth=forward?dx*forward[0]+dy*forward[1]+dz*forward[2]:dist;
   if(forward&&depth < -size*1.65)continue;
   // Near-camera guard is based on the actual sprite radius. Never make a
   // full-screen black overlay, even if the player stands next to the boss.
   const near=smooth(size*.85,size*1.95,dist);
-  const alpha=(black?.78:.49)*envelope*smooth(0,.12,t)*(1-smooth(.69,1,t))*near;
+  const alpha=(black?.88:.49)*envelope*smooth(0,.12,t)*(1-smooth(.69,1,t))*near;
   if(alpha>.004)rows.push({x,y,z,size,alpha,angle:hash(k+17)*6.28+t*(i%2?.88:-.88),black,dist,depth});
  }
  return rows.sort((a,b)=>b.depth-a.depth);
