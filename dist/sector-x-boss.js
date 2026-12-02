@@ -80,7 +80,7 @@ export function updateBossMotion(s,dt,players,delivered=20,attack=null){
   aimPitch=clamp(Math.atan2(9-(target.y+1.45),Math.max(2,Math.hypot(target.x-hx,target.z-hz))),-.30,.40);
  }
  const pulse=(d)=>Math.sin(Math.PI*clamp(s.gestureAge/d))**2;
- const wind=attack?.stage==='warn'?Math.min(1,(s.t%4)/2):0, strike=attack?.stage==='active'?Math.sin(Math.PI*attack.progress):0;
+ const wind=attack?.stage==='warn'?Math.sin(Math.PI*.5*(attack.warningProgress??0)):0, strike=attack?.stage==='active'?Math.sin(Math.PI*attack.progress):0;
  const lean=attack?(.35*wind+(attack.id===1||attack.id===3?1.9:1.15)*strike):s.gesture==='lean'?pulse(2.4)*.85:0,roll=attack?(.13*wind+(attack.id===4?.48:.24)*strike):s.gesture==='twist'?pulse(1.5)*.31:Math.sin(s.t*.44)*.025;
  const roar=s.gesture==='roar'?pulse(2.8):0;
  const approach=(a,b,k)=>a+(b-a)*Math.min(1,k*dt);
