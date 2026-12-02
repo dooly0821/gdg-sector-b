@@ -90,13 +90,13 @@ async function texture(gl,blob,color,repeat=false,limit=2048,atlasLevels=null){
 // Distinct attack silhouettes with staged windup, strike and recovery.
 export function armPose(attack,t,form=1){
  const k=form===2?1.30:1.10,phase=attack?.stage,progress=clamp(attack?.progress??0),w=phase==='warn'?smooth(0,1,attack.warningProgress??0):0;
- const hit=phase==='active'?Math.sin(Math.PI*progress):0,r=phase==='recover'?Math.max(0,1-(attack.recoveryProgress??0)):0;
+ const hit=phase==='active'?Math.max(Math.exp(-progress*12),Math.sin(Math.PI*progress)):0,r=phase==='recover'?Math.max(0,1-(attack.recoveryProgress??0)):0;
  const prep=phase==='active'?1-progress:phase==='warn'?w:0;
  const idle=.028*Math.sin(t*1.8),a=attack?.id??0;
  let l=[idle,0,.025],rr=[-idle,0,-.025];
  if(!attack){const q=(Math.sin(t*1.45)+1)*.5,reach=Math.pow(q,3),side=Math.sin(t*.72)>0?1:-1;l=[-.10-.48*reach*(side>0?1:.30),.12*reach,-.11-.18*reach];rr=[-.10-.48*reach*(side<0?1:.30),-.12*reach,.11+.18*reach];}
  if(a===1){l=[-.90*prep+.48*hit,0,-.44*prep+.18*hit];rr=[-.90*prep+.48*hit,0,.44*prep-.18*hit];}
- if(a===2){l=[-.26*prep-.22*hit,-.38*hit,-.14*prep];rr=[.08*hit,.22*hit,.06];}
+ if(a===2){l=[-.55*prep-.42*hit,-.64*hit,-.30*prep];rr=[-.25*prep+.28*hit,.40*hit,.14];}
  if(a===3){l=[-.90*prep+.42*hit,-.24*hit,-.38*prep];rr=[-.74*prep+.45*hit,.25*hit,.30*prep];}
  if(a===4){l=[-.22*prep,-.55*prep+.82*hit,-.42*hit];rr=[-.30*prep,.43*prep-.82*hit,.42*hit];}
  if(a===5){l=[-.48*prep-.48*hit,-.34*hit,-.25*hit];rr=[-.48*prep-.48*hit,.34*hit,.25*hit];}
@@ -104,7 +104,7 @@ export function armPose(attack,t,form=1){
  return {left:l.map(v=>v*k),right:rr.map(v=>v*k)};
 }
 function smoothArmPose(s,attack,dt,form){
- const target=armPose(attack,s.t,form),rate=attack?.stage==='active'?12:7;
+ const target=armPose(attack,s.t,form),rate=attack?.stage==='active'?22:9;
  if(!attack||attack.stage==='recover'){const q=s.reach??0;target.left[0]-=.36*q;target.right[0]-=.36*q;target.left[2]-=.16*q;target.right[2]+=.16*q;}
  s.arms??={left:[0,0,.025],right:[0,0,-.025]};
  for(const side of ['left','right'])for(let i=0;i<3;i++)s.arms[side][i]+=(target[side][i]-s.arms[side][i])*Math.min(1,rate*dt);
@@ -114,19 +114,19 @@ function smoothArmPose(s,attack,dt,form){
 // Surprise lunge: hold a stare, snap toward target, track briefly, recoil.
 export function threatReach(s,dt,target,attack,form){
  const distance=target?Math.hypot(target.x-BOSS_CENTER[0],target.z-BOSS_CENTER[2]):Infinity;
- const limit=form===2?37:26,near=target?1-smooth(form===2?24:16,limit,distance):0;
- const allowed=!!target&&near>.04&&(!attack||attack.stage==='recover');
- s.threatNext??=s.t+.65;
- if(!allowed){s.threatStart=null;s.threatNext=Math.max(s.threatNext,s.t+.45);s.reach=Math.max(0,(s.reach??0)-dt*4);return s.reach;}
+ const limit=form===2?46:39,near=target?1-.78*smooth(form===2?28:21,limit,distance):0;
+ const allowed=!!target&&distance<limit&&(!attack||attack.stage==='recover'||attack.stage==='warn'&&(attack.warningProgress??0)<.38);
+ s.threatNext??=s.t+.15;
+ if(!allowed){s.threatStart=null;s.threatNext=Math.max(s.threatNext,s.t+.16);s.reach=Math.max(0,(s.reach??0)-dt*4);return s.reach;}
  if(s.threatStart==null&&s.t>=s.threatNext){s.threatStart=s.t;s.threatCount=(s.threatCount??0)+1;}
  let desired=0;
  if(s.threatStart!=null){
-  const age=s.t-s.threatStart,hold=form===2?.42:.55,snap=form===2?.16:.21;
+  const age=s.t-s.threatStart,hold=form===2?.18:.24,snap=form===2?.13:.17;
   if(age<hold)desired=.035;
   else if(age<hold+snap)desired=smooth(0,snap,age-hold);
-  else if(age<hold+snap+.48)desired=1;
-  else if(age<hold+snap+1.02)desired=1-smooth(0,.54,age-hold-snap-.48);
-  else{s.threatStart=null;s.threatNext=s.t+(form===2?1.65:2.6)+.65*(.5+.5*Math.sin(s.threatCount*2.73));}
+  else if(age<hold+snap+.64)desired=1;
+  else if(age<hold+snap+1.08)desired=1-smooth(0,.44,age-hold-snap-.64);
+  else{s.threatStart=null;s.threatNext=s.t+(form===2?.42:.75)+.32*(.5+.5*Math.sin(s.threatCount*2.73));}
  }
  s.reach=desired*near;return s.reach;
 }
@@ -152,7 +152,7 @@ export function updateBossMotion(s,dt,players,delivered=20,attack=null){
   }
  }
  if(attack&&attack.stage!=='recover')desired=attack.angle+(attack.id===2||attack.id===4?2.5*attack.progress:0);
- const yawSpeed=attack?.stage==='active'?1.9:s.gesture==='twist'?1.3:.80+.12*s.anger;
+ const yawSpeed=attack?.stage==='active'?1.9:s.gesture==='twist'?2.0:1.65+.12*s.anger;
  s.yaw+=clamp(angle(s.yaw,desired),-yawSpeed*dt,yawSpeed*dt);
  if(target){
   const hx=-14+Math.cos(s.yaw)*.8+Math.sin(s.yaw)*7.5,hz=63-Math.sin(s.yaw)*.8+Math.cos(s.yaw)*7.5;
@@ -168,6 +168,7 @@ export function updateBossMotion(s,dt,players,delivered=20,attack=null){
  s.pitch=approach(s.pitch,aimPitch-roar*.22-.25*wind+.35*strike,3.2);
  s.lean=approach(s.lean,lean,4);s.roll=approach(s.roll,roll,5);
  const reach=threatReach(s,dt,emergence>.98?target:null,attack,1);
+ if(reach>.45&&target){s.headYaw=approach(s.headYaw,local,13);s.pitch=approach(s.pitch,aimPitch,12);}
  s.root=trs([BOSS_CENTER[0],BOSS_CENTER[1]-(1-emergence)*14,BOSS_CENTER[2]],[0,s.yaw,0]);
  const torso=pivot([0,4.8,0],[.018*Math.sin(s.t*1.6)+s.lean*.12+.24*reach,0,0],[0,.045*Math.sin(s.t*1.6),.85*reach]);
  const head=multiply(torso,pivot([.8,7.8,6.5],[s.pitch*.70+.30*reach,s.headYaw,s.roll],[Math.sin(s.headYaw)*reach*.9,-s.lean*.30-1.15*reach,s.lean*.65+3.1*reach]));
@@ -195,7 +196,7 @@ export function updateAwakenedMotion(s,dt,players,delivered=50,attack=null,growt
  }
  const p=visible.find(p=>(p.id??'local')===s.target),aim=p?Math.atan2(p.x+14,p.z-63):s.yaw;
  const desired=attack&&attack.stage!=='recover'?attack.angle+([2,4].includes(attack.id)?2.5*attack.progress:0):aim;
- const turn=attack?.stage==='active'?1.65:1.0+.12*s.anger;s.yaw+=clamp(angle(s.yaw,desired),-turn*dt,turn*dt);
+ const turn=attack?.stage==='active'?1.65:1.85+.12*s.anger;s.yaw+=clamp(angle(s.yaw,desired),-turn*dt,turn*dt);
  const wind=attack?.stage==='warn'?smooth(0,1,attack.warningProgress??0):0;
  const strike=attack?.stage==='active'?Math.sin(Math.PI*attack.progress):0;
  const snap=beat%4===0?-.22:beat%4===1?.17:beat%4===2?-.09:.12;
@@ -207,6 +208,7 @@ export function updateAwakenedMotion(s,dt,players,delivered=50,attack=null,growt
  s.roll=follow(s.roll,(p?snap:0)+.10*strike,sub<.24?22:4);
  s.lean=follow(s.lean,(evolving?.12*Math.sin(s.t*3):0)+.12*wind+.22*strike,8);
  const reach=threatReach(s,dt,evolving?null:p,attack,2);
+ if(reach>.45&&p){s.headYaw=follow(s.headYaw,targetYaw,16);s.pitch=follow(s.pitch,targetPitch,14);}
  s.gesture=evolving?'2차 각성':attack?.stage==='warn'?'공격 준비':attack?.stage==='active'?'격노 공격':p?(reach>.48?'고개 들이밀기':'불규칙 응시'):'수색';
  // Root is uniformly scaled during the transition; no camera/physics writes.
  s.root=trs(BOSS_CENTER,[0,s.yaw,0]);for(let i=0;i<12;i++)s.root[i]*=growth;
