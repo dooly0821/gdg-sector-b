@@ -35,9 +35,9 @@ export function decodeBoss(data,form=1){
    if(form===2){
     // The fused 29m model includes a broad plinth. Narrow X/Z only and retain
     // the original UVs and exact height; its plinth and lower limbs stay anchored.
-    const head=smooth(7.8,11.9,z)*smooth(9.0,14.2,y)*(1-smooth(3.8,8.6,Math.abs(x-2.5)));
+    const head=smooth(6.6,12.8,z)*smooth(8.2,15.0,y)*(1-smooth(3.4,10.0,Math.abs(x-2.5)));
     const upper=smooth(4.5,15,y)*(1-head);
-    const arm=upper*smooth(7,14,Math.abs(x-2.5))*.74;
+    const arm=upper*smooth(7,16,Math.abs(x-2.5))*.58;
     joints.set([0,1,2,x<2.5?3:4],o);weights.set([1-head-upper,upper-arm,head,arm],o);
     positions[k*3]*=.80;positions[k*3+2]*=.80;
     const nx=normals[k*3]/.80,ny=normals[k*3+1],nz=normals[k*3+2]/.80,len=Math.hypot(nx,ny,nz)||1;
@@ -54,12 +54,16 @@ export function decodeBoss(data,form=1){
  if(Math.abs(box.max[1]-(form===2?29:14))>.1||Math.abs(box.min[1])>.1)throw Error('Unexpected boss scale');
  return parts;
 }
-async function texture(gl,blob,color,repeat=false,limit=2048){
+async function texture(gl,blob,color,repeat=false,limit=2048,atlasLevels=null){
  const t=gl.createTexture();gl.bindTexture(gl.TEXTURE_2D,t);gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL,false);
  if(blob){const b=await createImageBitmap(blob);let src=b;if(Math.max(b.width,b.height)>limit){const c=document.createElement('canvas'),s=limit/Math.max(b.width,b.height);c.width=Math.round(b.width*s);c.height=Math.round(b.height*s);c.getContext('2d').drawImage(b,0,0,c.width,c.height);src=c;}gl.bindTexture(gl.TEXTURE_2D,t);gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL,false);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,src);b.close();}
  else gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,1,1,0,gl.RGBA,gl.UNSIGNED_BYTE,new Uint8Array(color));
  gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,repeat?gl.REPEAT:gl.CLAMP_TO_EDGE);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,repeat?gl.REPEAT:gl.CLAMP_TO_EDGE);
- gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);gl.generateMipmap(gl.TEXTURE_2D);return t;
+ // The awakened asset is a 200x200 per-face atlas (16px cells at 3200px).
+ // Deep mip levels mix unrelated surfaces; preserve original pixel alignment.
+ gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,atlasLevels===0?gl.LINEAR:gl.LINEAR_MIPMAP_LINEAR);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);
+ if(atlasLevels!==null)gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAX_LEVEL,atlasLevels);
+ if(atlasLevels!==0)gl.generateMipmap(gl.TEXTURE_2D);return t;
 }
 export function newBossMotion(){return {active:false,t:0,yaw:0,headYaw:0,pitch:0,gesture:'dormant',gestureAge:0,wait:2.5,target:null,anger:0,lean:0,roll:0,root:null,bones:null};}
 export function awakenBoss(s){if(s.active)return;s.active=true;s.t=0;s.gesture='emerge';s.gestureAge=0;s.wait=3;}
@@ -139,9 +143,9 @@ export function updateAwakenedMotion(s,dt,players,delivered=50,attack=null,growt
  // Root is uniformly scaled during the transition; no camera/physics writes.
  s.root=trs(BOSS_CENTER,[0,s.yaw,0]);for(let i=0;i<12;i++)s.root[i]*=growth;
  const torso=pivot([0,8,0],[s.lean+.014*Math.sin(s.t*2.1),0,.035*strike]);
- const head=multiply(torso,pivot([2,15.5,9.6],[s.pitch*.62,s.headYaw,s.roll],[0,-.2*strike,.5*strike]));
- const left=multiply(torso,pivot([-8,15,1],[.12*wind-.28*strike,0,.12*strike]));
- const right=multiply(torso,pivot([8,15,1],[-.12*wind+.28*strike,0,-.12*strike]));
+ const head=multiply(torso,pivot([2,15.5,9.6],[s.pitch*.52,s.headYaw*.78,s.roll*.83],[0,-.2*strike,.5*strike]));
+ const left=multiply(torso,pivot([-8,15,1],[.10*wind-.19*strike,0,.09*strike]));
+ const right=multiply(torso,pivot([8,15,1],[-.10*wind+.19*strike,0,-.09*strike]));
  const bones=new Float32Array(15*16);for(let i=0;i<15;i++)bones.set(i===1?torso:i===2?head:i===3?left:i===4?right:trs([0,0,0]),i*16);
  s.bones=bones;return s;
 }
@@ -154,7 +158,11 @@ export class SectorXBoss{
    const attr=(i,v,n,type,normalized=false)=>{const b=gl.createBuffer();buffers.push(b);gl.bindBuffer(gl.ARRAY_BUFFER,b);gl.bufferData(gl.ARRAY_BUFFER,v,gl.STATIC_DRAW);gl.enableVertexAttribArray(i);gl.vertexAttribPointer(i,n,type,normalized,0,0);};
    attr(0,p.positions,3,gl.FLOAT);attr(1,p.normals,3,gl.FLOAT);attr(2,p.uv,2,gl.FLOAT);attr(7,p.colors,4,gl.FLOAT);attr(9,p.joints,4,gl.UNSIGNED_BYTE);attr(10,p.weights,4,gl.FLOAT);
    const ib=gl.createBuffer();buffers.push(ib);gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,ib);gl.bufferData(gl.ELEMENT_ARRAY_BUFFER,p.indices,gl.STATIC_DRAW);gl.bindVertexArray(null);
-   const part={vao,buffers,count:p.indices.length,type:p.indices instanceof Uint32Array?gl.UNSIGNED_INT:p.indices instanceof Uint16Array?gl.UNSIGNED_SHORT:gl.UNSIGNED_BYTE,emit:p.emit,base:null,emissive:null,doubleSided:p.doubleSided};parts.push(part);part.base=await texture(gl,p.base,[255,255,255,255],p.repeat);if(p.emissive)part.emissive=await texture(gl,p.emissive,[0,0,0,255],p.repeat,1024);
+   const part={vao,buffers,count:p.indices.length,type:p.indices instanceof Uint32Array?gl.UNSIGNED_INT:p.indices instanceof Uint16Array?gl.UNSIGNED_SHORT:gl.UNSIGNED_BYTE,emit:p.emit,base:null,emissive:null,doubleSided:p.doubleSided};parts.push(part);const tiled=this.form===2;const max=gl.getParameter(gl.MAX_TEXTURE_SIZE);
+   if(tiled&&max<1600)throw Error('2차 보스 텍스처 지원 한도 부족');
+   // Integer 2:1 fallback preserves atlas cell boundaries; never 2048 or 1024.
+   part.base=await texture(gl,p.base,[255,255,255,255],p.repeat,tiled?(max>=3200?3200:1600):2048,tiled?(max>=3200?1:0):null);
+   if(p.emissive)part.emissive=await texture(gl,p.emissive,[0,0,0,255],p.repeat,tiled?1600:1024,tiled?0:null);
   }}catch(e){this.disposeParts(parts);throw e;}
   this.disposeParts(this.parts);this.parts=parts;
   if(!this.black)this.black=await texture(gl,null,[0,0,0,255]);
