@@ -46,7 +46,7 @@ import {nearbyBodyCells,solidBodyCells,touchingBody} from './sector-x-body.js';
 import {move,PHYSICS} from './movement.js';
 import {World,basis} from './world.js';
 import {createSectorX,buildXDoor,X_BOUNDS,X_CENTER,X_SPAWN,X_LOCKERS,X_SHELTERS,X_BAYS,X_CARGO_PICKUPS,xDeliveryTarget,X_FLIGHTS,createXLockerState,xDoorBlocks,xDoorLayers,xLockerTarget,useXLocker,advanceXLockers,xLockerHidden,xShelfHidden} from './sector-x-map.js';
-const $=s=>document.querySelector(s),canvas=$('#view'),keys=new Set(),world=createSectorX(),states=createXLockerState();
+const $=s=>document.querySelector(s),canvas=$('#view'),keys=new Set(),world=createSectorX(),states=createXLockerState(),coverWalls=world.blocks.filter(b=>b[6]==='locker-shell');
 const fresh=()=>({x:X_SPAWN[0],y:0,z:X_SPAWN[2],yaw:0,pitch:0,vx:0,vy:0,vz:0,grounded:true,bodyHeight:1.70,elapsed:0,steps:0,carried:-1});
 let s=fresh(),renderer,smoke=null,strikeFX=null,eyeFX=null,rumbleAudio=null,rumbleGain=null,acc=0,last=0,jump=false,redTarget=0,tint=0,notice='',noticeUntil=0,lookSince=0,mapAt=0;
 let story=newStory(),storyStarted=false,storyRow=null,storyChars=-1,introState='loading',introAge=0,introIndex=-1;
@@ -69,7 +69,7 @@ function cargoAction(){
  if(introState!=='done'||encounter.hp<=0||encounter.finished||evolution.active)return false;
  if(xLockerHidden(s,states)||xShelfHidden(s,world.blocks))return false;
  const bay=xDeliveryTarget(s),pickup=cargoTarget();
- if(carrying&&bay){carrying=null;s.carried=-1;advanceDeliveries(delivered+1);notice='배송 완료 · '+bay.label+' · '+delivered+'/70';return true;}
+ if(carrying&&bay){if(delivered===19&&!boss?.parts.length||delivered===49&&!second?.parts.length){notice='보스 모델 로드 실패 · GLB 로드를 확인하세요.';return true;}carrying=null;s.carried=-1;advanceDeliveries(delivered+1);notice='배송 완료 · '+bay.label+' · '+delivered+'/70';return true;}
  if(!carrying&&pickup){carrying=pickup.id;pickup.ready=s.elapsed+8;s.carried=-1;notice='화물 집기 완료 · 전층 모서리 A–D';return true;}
  return false;
 }
@@ -113,7 +113,7 @@ function updateDodge(){
  el.className=tip.safe?'safe':tip.active?'active':'';
  $('#dodgeKind').textContent=tip.safe?'타층 공격 안내':(tip.active?'공격 진행 중 · ':'공격 임박 · ')+(tip.label??'');
  $('#dodgeName').textContent=(f+1)+'F · '+tip.name+(tip.safe||tip.active?'':' · '+tip.remaining.toFixed(1)+'초');
- const covered=behindLocker(s,world.blocks);$('#dodgeLine').textContent=covered&&[2,4,5].includes(tip.id)?'엄폐 성공 · 현재 위치에서 해당 공격 차단':tip.text;$('#dodgeMeterFill').style.width=(tip.active?100:Math.max(0,Math.min(100,100*tip.remaining/(encounter.attack?.warn??1))))+'%';
+ const covered=behindLocker(s,coverWalls);$('#dodgeLine').textContent=covered&&[2,4,5].includes(tip.id)?'엄폐 성공 · 현재 위치에서 해당 공격 차단':tip.text;$('#dodgeMeterFill').style.width=(tip.active?100:Math.max(0,Math.min(100,100*tip.remaining/(encounter.attack?.warn??1))))+'%';
 }
 function frame(now){
  const raw=Math.max(0,now-last),d=Math.min(.05,raw/1000||0);last=now;updateIntro(d);if(introState==='done')acc+=d;else acc=0;
@@ -130,7 +130,7 @@ function frame(now){
   move(s,movementKeys,world.blocks,dt,active&&!staggered&&jump,()=>0,[...xDoorBlocks(states,s),...solidBodyCells(s,body)],s.carried,impact);
   if(active)stepBodyContact(encounter,dt,{...s,hidden:!!(xLockerHidden(s,states)||xShelfHidden(s,world.blocks))},touchingBody(s,body),delivered,bodyLive);
  }jump=false;acc-=dt;}
- if(introState==='done'&&s.y<-.5&&encounter.hp>0){s=fresh();carrying=null;}
+ if(introState==='done'&&s.y<-.5&&encounter.hp>0){const elapsed=s.elapsed;s=fresh();s.elapsed=elapsed;carrying=null;}
  tint+=Math.sign(redTarget-tint)*Math.min(Math.abs(redTarget-tint),d*.22);
  const alarm=delivered<50&&redTarget?boss?.motion:null,reduced=$('#reduceAlarm').checked;
  const pulse=alarmStrength(alarm,reduced),red=Math.max(tint,pulse*.90);
@@ -142,7 +142,7 @@ function frame(now){
  renderer.lights=stageLights;
  canvas.style.filter='sepia('+tint*.23+') saturate('+(1+tint*.40)+') brightness('+(1-tint*.20)+')';
  if(boss?.motion.active){
-  const hidden=!!(xLockerHidden(s,states)||xShelfHidden(s,world.blocks)),player={id:'local',x:s.x,y:s.y,z:s.z,bodyHeight:s.bodyHeight,grounded:s.grounded,hidden,covered:behindLocker(s,world.blocks)};
+  const hidden=!!(xLockerHidden(s,states)||xShelfHidden(s,world.blocks)),player={id:'local',x:s.x,y:s.y,z:s.z,bodyHeight:s.bodyHeight,grounded:s.grounded,hidden,covered:behindLocker(s,coverWalls)};
   const dt=active?d:0,was=evolution.active;
   const v=stepEvolution(evolution,dt,delivered,!!second?.parts.length&&encounter.hp>0);
   if(evolution.active&&!was){encounter.attack=null;encounter.impact=null;encounter.combo=false;awakenBoss(second.motion);second.motion.yaw=boss.motion.yaw;}
@@ -164,7 +164,7 @@ function frame(now){
  if(strikeFX&&!evolution.active)strikeFX.draw(strikeSegments(encounter),renderer.vp);
  if(smoke&&encounter.hp>0)smoke.draw(smokeFrame(boss?.motion,evolution,[s.x,s.y+s.bodyHeight-.12,s.z],renderer.quality,f),renderer.vp,f);
  if(eyeFX&&encounter.hp>0&&!encounter.finished)eyeFX.draw(eyeFrame(displayBoss,{...s,hidden:!!(xLockerHidden(s,states)||xShelfHidden(s,world.blocks))},evolution),renderer.vp,f);
- if(now-mapAt>100){mapAt=now;map();updateDodge();for(let i=0;i<3;i++){const w=floorWarning(encounter,i),el=$('#floor'+i);el.textContent=(i+1)+'F'+(floorIndex(s.y)===i?' [현재]':'')+' · '+w.text;el.className=w.danger?(w.active?'active':'danger'):'';}const hidden=xLockerHidden(s,states)||xShelfHidden(s,world.blocks);$('#status').textContent=(hidden?'은신 판정 성공 · ':behindLocker(s,world.blocks)?'캐비넷 엄폐 · ':'')+'높이 '+s.y.toFixed(2)+'m · '+Math.hypot(s.vx,s.vz).toFixed(1)+'m/s';
+ if(now-mapAt>100){mapAt=now;map();updateDodge();for(let i=0;i<3;i++){const w=floorWarning(encounter,i),el=$('#floor'+i);el.textContent=(i+1)+'F'+(floorIndex(s.y)===i?' [현재]':'')+' · '+w.text;el.className=w.danger?(w.active?'active':'danger'):'';}const hidden=xLockerHidden(s,states)||xShelfHidden(s,world.blocks);$('#status').textContent=(hidden?'은신 판정 성공 · ':behindLocker(s,coverWalls)?'캐비넷 엄폐 · ':'')+'높이 '+s.y.toFixed(2)+'m · '+Math.hypot(s.vx,s.vz).toFixed(1)+'m/s';
  if(boss?.motion.active)$('#bossStatus').textContent='집하 '+delivered+'/70 · '+(evolution.active?'2차 각성 진행 '+Math.round(evolution.age/EVOLUTION_SECONDS*100)+'%':evolution.completed?'29m 진화체 · '+second.motion.gesture:boss.motion.gesture)+' · '+(displayBoss?.motion.target?'주시 중':'감시 중');
  $('#healthFill').style.width=encounter.hp+'%';$('#healthFill').style.background=encounter.hp>60?'#60bc83':encounter.hp>30?'#dfb85b':'#df5b54';$('#healthValue').textContent=encounter.hp+' / 100';$('#evolveNotice').hidden=!evolution.active;$('#impactText').textContent=effect?effect.name+' · '+(effect.age<effect.knockTime?'충격 / ':'')+(effect.age<effect.slowTime?'이동 둔화 ':'')+(effect.age<effect.sprintTime?'달리기 제한':'') : '';
  const a=encounter.attack;$('#combat').textContent='HP '+encounter.hp+' / 100 · '+(encounter.hp<=0?'임무 실패 — 입구 복귀로 재시작':encounter.finished?'배송 완료 · 생존 성공':evolution.active?'2차 각성 중 — 공격 중지':a?(a.stage==='warn'?'⚠ 경고: ':a.stage==='active'?'공격 중: ':'회복: ')+a.name+(a.stage==='warn'?' · '+Math.max(0,a.warn-(encounter.time-a.start)).toFixed(1)+'초':''):'다음 공격 대기')+(encounter.hits?' · 최근 피격: '+encounter.lastHit:'');
@@ -175,7 +175,7 @@ function frame(now){
 $('#start').onclick=()=>{if(introState!=='done'||encounter.hp<=0)return;canvas.requestPointerLock();canvas.focus();};
 canvas.onclick=()=>{if(introState==='done'&&renderer&&encounter.hp>0&&document.pointerLockElement!==canvas)canvas.requestPointerLock();};
 $('#red').onclick=()=>{redTarget=1-redTarget;$('#red').textContent=redTarget?'정상 조명 전환':'적색 조명 전환';};
-$('#reset').onclick=()=>{$('#deadPanel').hidden=true;$('#hitFX').style.opacity='0';$('#hitNotice').hidden=true;$('#evolveNotice').hidden=true;$('#healthFill').style.width='100%';$('#healthValue').textContent='100 / 100';story=newStory();storyStarted=false;storyRow=null;storyChars=-1;$('#storyBox').hidden=true;$('#dodgeBox').hidden=true;s=fresh();cargoStock=X_CARGO_PICKUPS.map(p=>({...p,ready:0}));carrying=null;keys.clear();jump=false;acc=0;encounter=newEncounter();evolution=newEvolution();delivered=0;redTarget=0;displayBoss=null;if(boss){boss.motion=newBossMotion();boss.opacity=1;boss.reveal=-1;}if(second){second.motion=newBossMotion();second.opacity=1;second.reveal=-1;}$('#wake').disabled=!boss?.parts.length||!second?.parts.length;$('#rage').disabled=true;$('#red').textContent='적색 조명 전환';beginIntro();};
+$('#reset').onclick=()=>{$('#deadPanel').hidden=true;$('#hitFX').style.opacity='0';$('#hitNotice').hidden=true;$('#evolveNotice').hidden=true;$('#healthFill').style.width='100%';$('#healthValue').textContent='100 / 100';story=newStory();storyStarted=false;storyRow=null;storyChars=-1;$('#storyBox').hidden=true;$('#dodgeBox').hidden=true;s=fresh();Object.assign(states,createXLockerState());cargoStock=X_CARGO_PICKUPS.map(p=>({...p,ready:0}));carrying=null;keys.clear();jump=false;acc=0;encounter=newEncounter();evolution=newEvolution();delivered=0;redTarget=0;displayBoss=null;if(boss){boss.motion=newBossMotion();boss.opacity=1;boss.reveal=-1;}if(second){second.motion=newBossMotion();second.opacity=1;second.reveal=-1;}$('#wake').disabled=!boss?.parts.length||!second?.parts.length;$('#rage').disabled=true;$('#red').textContent='적색 조명 전환';beginIntro();};
 $('#retry').onclick=()=>$('#reset').click();
 async function loadBoss(data){if(bossLoading||boss?.motion.active)return;bossLoading=true;$('#wake').disabled=true;$('#rage').disabled=true;try{await boss.load(data);delivered=0;encounter=newEncounter();evolution=newEvolution();$('#wake').disabled=!second?.parts.length||secondLoading;$('#bossStatus').textContent='14m 보스 모델 로드 완료';}catch(e){$('#bossStatus').textContent='보스 모델 로드 실패: '+e.message;}finally{bossLoading=false;}}
 $('#bossFile').onchange=async e=>{const file=e.target.files[0];if(file&&file.size<20*1024*1024)await loadBoss(await file.arrayBuffer());e.target.value='';};
