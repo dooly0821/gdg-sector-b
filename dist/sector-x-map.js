@@ -13,7 +13,7 @@ export const X_LOCKERS=Object.freeze(X_LEVELS.flatMap((y,f)=>[
 ].map((l,i)=>Object.freeze({...l,id:f*10+i+1}))));
 export const X_SHELTERS=Object.freeze(X_LEVELS.flatMap(y=>[-39,11].flatMap(x=>[40,55,70,85].map(z=>Object.freeze({x,y,z})))));
 export const X_BAYS=Object.freeze([{x:-39,y:0,z:35,id:1,label:'1F DELIVERY A'},{x:11,y:9,z:91,id:2,label:'3F DELIVERY B'}].map(Object.freeze));
-export const X_CARGO_PICKUPS=Object.freeze([{x:-14,y:0,z:94,id:1},{x:-39,y:0,z:33,id:2},{x:11,y:9,z:89,id:3}].map(Object.freeze));
+export const X_CARGO_PICKUPS=Object.freeze([{x:-14,y:0,z:94,id:1},{x:11,y:0,z:91,id:2},{x:-39,y:9,z:35,id:3}].map(Object.freeze));
 export function xDeliveryTarget(p){return X_BAYS.find(b=>Math.abs(p.y-b.y)<.65&&Math.hypot(p.x-b.x,p.z-b.z)<2.0)??null;}
 const flights=[];
 for(const x of [-32.8,4.8]){
