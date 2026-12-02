@@ -9,6 +9,7 @@ import {mapMarkup,mapMarkers} from './facility-map.js';
 import {tickShiftEvents,worldLighting,specialLabel} from './shift-events.js';
 import {sectorName,clock,telemetry,progressBar,decorateManual,updateHud} from './ui-art.js';
 import {normalizeNickname,escapeNickname} from './nickname.js';
+import {progressRequest} from './progress.js';
 import {PUBLIC_SERVERS,serverName} from './public-servers.js';
 import {CoopClient,peerLayers,applyCoopSnapshot,interpolateCoopHaunt,advanceCoopPrediction,coopRenderPosition} from './multiplayer.js';
 import {REVIVE_SECONDS,findReviveTarget,reviveGauge} from './revive.js';
@@ -103,6 +104,7 @@ function coopLobby(){
  if(!snap){
   panel('coop','<p class="coop-intro">닉네임을 입력하고 공개 서버에 참가하세요</p><label class="coop-label nickname-label" for="coop-nickname"><span class="nickname-title">닉네임</span><input id="coop-nickname" autocomplete="nickname" maxlength="24" placeholder="닉네임 입력 (2~12자)" value="'+escapeNickname(coopNickname)+'"><small>한글·영문·숫자, 공백, _ 및 - 사용 가능</small></label><div class="server-grid"><section class="gdg-section coop-server-section"><div class="coop-server-head"><h3><span class="coop-heading-icon" aria-hidden="true">▤</span>공개 서버 목록</h3>'+action('coop-refresh','↻ 새로고침')+'</div><div id="coop-servers" class="public-server-list"><p>서버 목록 연결 중…</p></div></section><section id="server-preview" class="gdg-section"><h3>현재 서버 정보</h3><p>서버 선택 대기 중</p></section></div>'+note+'<div class="panel-actions"><button id="server-quick" class="primary" data-action="coop-quick" disabled>빠른 참가</button><button id="server-join" class="secondary" data-action="coop-join-selected" disabled>서버 참가</button>'+action('back','뒤로')+'</div>','멀티플레이','GDG / ONLINE SHIFT');
   refreshServers();
+  const info=document.createElement('p');info.id='hell-progress';info.textContent='헬 클리어 기록 확인 중…';$('#coop-notice')?.after(info);progressRequest('status').then(v=>{if(info.isConnected)info.textContent=v.hellUnlocked?'HELL CLEAR · 클리어 기록 저장됨 / 보스 모드 준비 중':'HELL CLEAR · 미해금';}).catch(()=>{if(info.isConnected)info.textContent='헬 기록 확인 불가 · 일반 근무에는 영향 없음';});
  }else{
   const isHost=snap.host===snap.you,roster='<section class="gdg-section coop-lobby-roster"><h3>현재 팀 정보</h3>'+coopSlots(snap.players.length,snap.players,snap.you,snap.host)+'</section>';
   panel('coop','<div class="coop-code">'+serverName(snap.room)+'</div><p>접속 작업자 '+snap.players.length+' / 4</p>'+roster+teamGoals(snap.players.length)+'<section class="gdg-section shift-lobby-difficulty"><h3>근무 난이도 · 화물 '+(snap.quota??cargoQuota(snap.players.length))+'개</h3>'+difficultyChoices(isHost?coop.chosenDifficulty??snap.difficulty?.level??'normal':snap.difficulty?.level??'normal','coop',!isHost)+'<small>'+(isHost?'방장이 난이도를 선택합니다.':'방장이 난이도를 선택 중입니다.')+'</small></section>'+note+'<div class="panel-actions">'+(isHost?'<button class="primary" data-action="coop-start" '+(snap.players.length<2?'disabled':'')+'>협동 근무 시작</button>':'')+action('coop-leave','서버 목록으로')+'</div>','협동 대기실','GDG / ONLINE SHIFT');
@@ -129,6 +131,7 @@ function teamResult(snap){
  if(coopEnding&&pane==='coopresult')return;coopEnding=true;if(mode==='game')pauseShift(false);
  const won=snap.phase==='complete',done=snap.states.filter(x=>x==='DELIVERED').length;
  panel('coopresult',resultMarkup(snap,won,snap.players.filter(p=>!p.failed).length)+'<div class="panel-actions">'+action('coop-leave','메인으로',true)+'</div>',won?'팀 근무 완료':'팀 근무 실패','GDG / COOPERATIVE RESULT');
+ if(won&&snap.difficulty?.level==='hell'&&coop?.token){const room=snap.room,token=coop.token,info=document.createElement('p'),retry=document.createElement('button'),leave=$('#modal [data-action="coop-leave"]');info.id='hell-result';retry.textContent='기록 다시 저장';retry.hidden=true;leave?.parentElement.before(info,retry);let busy=false;const save=async()=>{if(busy)return;busy=true;retry.hidden=true;info.textContent='헬 클리어 기록 저장 중…';if(leave)leave.disabled=true;try{const v=await progressRequest('claim',{room,token});info.textContent=v.hellUnlocked?'HELL CLEAR · 클리어 기록 저장 완료':'기록 저장 확인 실패';}catch(e){info.textContent='기록 저장 실패 · '+e.message;retry.hidden=false;}finally{busy=false;if(leave)leave.disabled=false;}};retry.onclick=save;void save();}
 }
 function returnCoopLobby(){
  resetTeamChat();clearSpectator();cancelAnimationFrame(raf);mode='menu';releaseGameInput();if(document.pointerLockElement===canvas)document.exitPointerLock();session=soloSession;soloSession=null;coopStarting=false;coopEnding=false;coopEventSeq=0;finishAt=null;$('#loading').hidden=true;$('#play').hidden=true;$('#briefing').hidden=false;$('#coop-team').hidden=true;coopError='팀원 이탈로 근무 준비가 취소되었습니다. 다시 시작하세요.';coopLobby();

@@ -13,8 +13,9 @@ async function redis(config,cmd){
 }
 // Operator-requested reset of server 01 only; previous tokens remain invalid.
 // Old room data expires naturally; servers 02/03 retain their original keys.
-export const roomStorageKey=code=>'gdg:coop:'+(code==='GDGS22'?'v2':'v1')+':'+code;
-const key=roomStorageKey;
+export const roomStorageKey=(code,environment='production')=>(environment==='preview'?'gdg:preview:coop:':'gdg:coop:')+(code==='GDGS22'?'v2':'v1')+':'+code;
+export const runtimeRoomStorageKey=code=>roomStorageKey(code,process.env.VERCEL_ENV);
+const key=runtimeRoomStorageKey;
 const release="if redis.call('GET',KEYS[1])==ARGV[1] then return redis.call('DEL',KEYS[1]) else return 0 end";
 const acquire="if not redis.call('SET',KEYS[1],ARGV[1],'NX','PX',ARGV[2]) then return {0} end; return {1,redis.call('GET',KEYS[2]) or ''}";
 const commit="if redis.call('GET',KEYS[1])~=ARGV[1] then return 0 end; redis.call('SET',KEYS[2],ARGV[2],'EX',ARGV[3]); redis.call('DEL',KEYS[1]); return 1";
@@ -91,4 +92,4 @@ export async function roomRequest(body,{allowMemory=false}={}){
  return configured?durable(config,body):memory(body);
 }
 
-export async function roomChatRequest(body){const config=env();if(!config.url||!config.token)throw new RoomError('팀 채팅 저장소를 사용할 수 없습니다.',503);return requestTeamChat(body,{redis:cmd=>redis(config,cmd),key:roomStorageKey,error:(m,s)=>new RoomError(m,s)});}
+export async function roomChatRequest(body){const config=env();if(!config.url||!config.token)throw new RoomError('팀 채팅 저장소를 사용할 수 없습니다.',503);return requestTeamChat(body,{redis:cmd=>redis(config,cmd),key:runtimeRoomStorageKey,error:(m,s)=>new RoomError(m,s)});}
