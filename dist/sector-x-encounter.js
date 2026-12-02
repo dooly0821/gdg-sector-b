@@ -61,13 +61,13 @@ export function attackHit(a,p,oldProgress,progress){
 export const attackDamage=(id,phase)=> (phase>=3?[40,30,45,40,35]:phase>=2?[35,25,40,35,30]:[30,20,35,30,25])[id-1]??0;
 export function makeImpact(id,phase,p,a){
  const strong=phase>=2,scale=strong?1:.65;
- const specs={1:[strong?2:.8,.38,.15,.7,0],2:[strong?1.25:.65,.32,strong?.30:.15,strong?1.2:.7,0],3:[strong?1.8:1.0,.36,strong?.30:.15,.5,0],4:[strong?1.65:.85,.35,.25,.30,0],5:[strong?1.5:.75,.34,strong?.30:.15,strong?1.2:.7,strong?.8:0]};
- const [distance,knockTime,slow,slowTime,sprintTime]=specs[id]??[0,0,0,0,0];
+ const specs={1:[strong?2.4:1.35,.42,.48,.85,.75,strong?.48:.30],2:[strong?1.7:1.0,.34,.48,1.05,.85,strong?.42:.26],3:[strong?2.25:1.5,.40,.50,.95,.75,strong?.52:.34],4:[strong?2.0:1.25,.36,.52,.85,.75,strong?.46:.30],5:[strong?1.8:1.1,.36,.55,1.25,1.1,strong?.44:.28]};
+ const [distance,knockTime,slow,slowTime,sprintTime,staggerTime]=specs[id]??[0,0,0,0,0,0];
  let dx=p.x-C[0],dz=p.z-C[1],len=Math.hypot(dx,dz);
  if(id===3&&Number.isFinite(a.x)&&Number.isFinite(a.z)){const centers=[[a.x,a.z],[a.x+5,a.z+3],[a.x-5,a.z-3]].sort((v,w)=>Math.hypot(p.x-v[0],p.z-v[1])-Math.hypot(p.x-w[0],p.z-w[1]));dx=p.x-centers[0][0];dz=p.z-centers[0][1];len=Math.hypot(dx,dz);}
  if(id===4){[dx,dz]=[dz,-dx];}
  if(len<.001){dx=Math.sin(a.angle);dz=Math.cos(a.angle);len=1;}
- return {age:0,distance,knockTime,dx:dx/len,dz:dz/len,slow:slow*(id===1||id===4?scale:1),slowTime,sprintTime,flash:.23,damage:attackDamage(id,phase),name:a.name};
+ return {age:0,distance,knockTime,dx:dx/len,dz:dz/len,slow,slowTime,sprintTime,staggerTime,flash:.52,damage:attackDamage(id,phase),name:a.name};
 }
 export function tickImpact(s,dt,hidden=false){
  const e=s.impact;if(!e||s.hp<=0||hidden){if(hidden||s.hp<=0)s.impact=null;return null;}
@@ -75,12 +75,13 @@ export function tickImpact(s,dt,hidden=false){
  // Exact integral of a linear-decay impulse over each physics tick.
  const f=t=>{const q=e.knockTime?clamp(t/e.knockTime):1;return e.distance*(2*q-q*q);};
  const v=(f(to)-f(from))/Math.max(dt,1e-6);
- if(to>=Math.max(e.knockTime,e.slowTime,e.sprintTime,e.flash))s.impact=null;
- return {knockX:e.dx*v,knockZ:e.dz*v,speedScale:from<e.slowTime?1-e.slow:1,sprintBlocked:from<e.sprintTime};
+ if(to>=Math.max(e.knockTime,e.slowTime,e.sprintTime,e.flash,e.staggerTime??0))s.impact=null;
+ const staggered=from<(e.staggerTime??0);
+ return {knockX:e.dx*v,knockZ:e.dz*v,speedScale:staggered?0:from<e.slowTime?1-e.slow:1,sprintBlocked:staggered||from<e.sprintTime,staggered};
 }
 function applyHit(s,hit){
  if(s.hp<=0||s.finished)return false;
- s.hp=Math.max(0,s.hp-hit.damage);s.hits++;s.lastHit=hit.name;s.hitGrace=.35;
+ s.hp=Math.max(0,s.hp-hit.damage);s.hits++;s.lastHit=hit.name;s.hitGrace=Math.max(.35,(hit.staggerTime??0)+.25);
  if(s.hp===0){s.death={cause:hit.name,time:s.time,hits:s.hits};s.attack=null;s.impact=null;}else s.impact=hit;
  return true;
 }
@@ -88,7 +89,7 @@ export function stepBodyContact(s,dt,p,touching,delivered,enabled=true){
  s.contactCooldown=Math.max(0,s.contactCooldown-dt);s.hitGrace=Math.max(0,s.hitGrace-dt);
  const phase=phaseFor(delivered);
  if(!enabled||!touching||p.hidden||p.dead||s.hp<=0||s.finished||phase<0||phase>=4||s.contactCooldown>0||s.hitGrace>0)return false;
- const hit={...makeImpact(1,phase,p,{angle:0,name:'보스 몸체 접촉'}),damage:phase>=3?20:phase>=2?15:10,distance:phase>=2?1.1:.65,knockTime:.30,slow:.12,slowTime:.35};
+ const hit={...makeImpact(1,phase,p,{angle:0,name:'보스 몸체 접촉'}),damage:phase>=3?20:phase>=2?15:10,distance:phase>=2?1.35:.85,knockTime:.32,slow:.30,slowTime:.50,sprintTime:.45,staggerTime:phase>=2?.25:.16};
  s.contactCooldown=1.25;return applyHit(s,hit);
 }
 export function stepEncounter(s,dt,p,delivered){
@@ -132,6 +133,7 @@ export function attackVisual(s){
  return {info,target};
 }
 // Tips are derived from the exact damage rule, not the animation name.
+export const ATTACK_LABELS=Object.freeze({1:'충격파 · 점프',2:'휩쓸기 · 범위 이탈',3:'낙하 · 원 밖으로',4:'절단 · 앉기',5:'검수 · 부채꼴 이탈'});
 export const DODGE_TIPS=Object.freeze({
  1:'충격파가 발밑을 지나기 직전 Space로 점프하거나 은신하세요.',
  2:'황색 부채꼴 범위 밖으로 달리거나 은신하세요. 앉기만 해서는 피할 수 없습니다.',
@@ -143,7 +145,7 @@ export function dodgeTip(s,f){
  const a=s.attack;if(!a||a.stage==='recover'||s.hp<=0||s.finished)return null;
  const z=(a.zones??[a]).find(z=>floorIndex(z.floor)===f);
  if(!z||a.stage==='active'&&a.progress*a.active>=z.active)return {safe:true,name:'현재 층 스킬 피해 없음',text:'다른 층 공격 중입니다. 몸체 접촉에는 주의하세요.',active:false};
- return {safe:false,name:z.name,text:DODGE_TIPS[z.id],active:a.stage==='active',remaining:Math.max(0,a.warn-(s.time-a.start))};
+ return {safe:false,id:z.id,label:ATTACK_LABELS[z.id],name:z.name,text:DODGE_TIPS[z.id],active:a.stage==='active',remaining:Math.max(0,a.warn-(s.time-a.start))};
 }
 export function floorWarning(s,f){
  const a=s.attack;if(!a||a.stage==='recover'||s.hp<=0||s.finished)return {danger:false,text:'대기'};
