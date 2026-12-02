@@ -102,6 +102,12 @@ export function armPose(attack,t,form=1){
  if(phase==='recover'){l=[.035*r,0,-.045*r];rr=[.035*r,0,.045*r];}
  return {left:l.map(v=>v*k),right:rr.map(v=>v*k)};
 }
+function smoothArmPose(s,attack,dt,form){
+ const target=armPose(attack,s.t,form),rate=attack?.stage==='active'?12:7;
+ s.arms??={left:[0,0,.025],right:[0,0,-.025]};
+ for(const side of ['left','right'])for(let i=0;i<3;i++)s.arms[side][i]+=(target[side][i]-s.arms[side][i])*Math.min(1,rate*dt);
+ return s.arms;
+}
 export function newBossMotion(){return {active:false,t:0,yaw:0,headYaw:0,pitch:0,gesture:'dormant',gestureAge:0,wait:2.5,target:null,anger:0,lean:0,roll:0,root:null,bones:null};}
 export function awakenBoss(s){if(s.active)return;s.active=true;s.t=0;s.gesture='emerge';s.gestureAge=0;s.wait=3;}
 export function updateBossMotion(s,dt,players,delivered=20,attack=null){
@@ -142,7 +148,7 @@ export function updateBossMotion(s,dt,players,delivered=20,attack=null){
  s.root=trs([BOSS_CENTER[0],BOSS_CENTER[1]-(1-emergence)*14,BOSS_CENTER[2]],[0,s.yaw,0]);
  const torso=pivot([0,4.8,0],[.018*Math.sin(s.t*1.6)+s.lean*.12,0,0],[0,.045*Math.sin(s.t*1.6),0]);
  const head=multiply(torso,pivot([.8,7.8,6.5],[s.pitch*.50,s.headYaw,s.roll],[0,-s.lean*.30,s.lean*.65]));
- const a=armPose(attack,s.t,1),left=multiply(torso,pivot([-5.9,10.3,0],a.left)),right=multiply(torso,pivot([6.1,10.5,0],a.right));
+ const a=smoothArmPose(s,attack,dt,1),left=multiply(torso,pivot([-5.9,10.3,0],a.left)),right=multiply(torso,pivot([6.1,10.5,0],a.right));
  const bones=new Float32Array(15*16);for(let i=0;i<15;i++)bones.set(i===1?torso:i===2?head:i===3?left:i===4?right:trs([0,0,0]),i*16);
  s.bones=bones;return s;
 }
@@ -182,7 +188,7 @@ export function updateAwakenedMotion(s,dt,players,delivered=50,attack=null,growt
  s.root=trs(BOSS_CENTER,[0,s.yaw,0]);for(let i=0;i<12;i++)s.root[i]*=growth;
  const torso=pivot([0,8,0],[s.lean+.014*Math.sin(s.t*2.1),0,.035*strike]);
  const head=multiply(torso,pivot([2,15.5,9.6],[s.pitch*.52,s.headYaw*.78,s.roll*.83],[0,-.2*strike,.5*strike]));
- const a=armPose(attack,s.t,2);
+ const a=smoothArmPose(s,attack,dt,2);
  const left=multiply(torso,pivot([-7.6,17.0,0],a.left));
  const right=multiply(torso,pivot([7.6,17.0,0],a.right));
  const bones=new Float32Array(15*16);for(let i=0;i<15;i++)bones.set(i===1?torso:i===2?head:i===3?left:i===4?right:trs([0,0,0]),i*16);
