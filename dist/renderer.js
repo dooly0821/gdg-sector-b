@@ -184,26 +184,44 @@ void main(){
 
  }
   // Sector X warning markings are evaluated on existing surfaces, not coplanar meshes.
- // Shared floor classification. Warnings also project onto stair treads.
+ // Attack warning and live contact fronts use the same floor-zone coordinates.
  if(hand<.5&&character<.5&&n.y>.65){
   int floorId=int(clamp(floor(P.y/4.5+.5),0.,2.));
   vec4 atk=sectorXAttack[floorId],target=sectorXTarget[floorId];
   if(atk.x>0.){
    float id=atk.x,stage=atk.y,t=atk.z,a=atk.w;
    bool preview=stage!=2.;
-   vec2 d=P.xz-vec2(-14.,63.);float r=length(d),th=atan(d.x,d.y),mask=0.;
+   vec2 d=P.xz-vec2(-14.,63.);float r=length(d),th=atan(d.x,d.y),mask=0.,rim=0.;
    float da=abs(atan(sin(th-a),cos(th-a)));
-   if(id<1.5)mask=preview?(.32+.68*step(.83,cos(r*1.5)))*float(r<=52.05):1.-smoothstep(1.05,1.17,abs(r-(2.+49.*t)));
-   else if(id<2.5||id>3.5&&id<4.5){
+   if(id<1.5){
+    float rings=1.-smoothstep(.09,.25,abs(mod(r+1.5,3.)-1.5));
+    float front=abs(r-(2.+49.*t));
+    mask=preview?(.23+.57*rings)*float(r<=52.05):1.-smoothstep(1.05,1.17,front);
+    rim=preview?rings*.8:1.-smoothstep(.10,.36,front);
+   }else if(id<2.5||id>3.5&&id<4.5){
     float q=abs(atan(sin(th-a-2.5*t),cos(th-a-2.5*t)));
     float sweep=mod(th-a+6.2831853,6.2831853);
-    mask=preview?float(sweep<=2.68||sweep>=6.1031853)*(.42+.58*step(.95,cos(sweep*8.))):1.-smoothstep(.18,.21,q);
+    float region=float(sweep<=2.68||sweep>=6.1031853);
+    float stripe=1.-smoothstep(.09,.24,abs(mod((P.x+P.z)*.72+1.,2.)-1.));
+    float edges=max(1.-smoothstep(.025,.07,abs(sweep-2.68)),1.-smoothstep(.025,.07,abs(sweep-6.1031853)));
+    mask=preview?region*(.27+.48*stripe):1.-smoothstep(.18,.21,q);
+    rim=preview?edges:1.-smoothstep(.035,.09,q);
    }else if(id<3.5){
-    vec2 v=P.xz-target.xz;float dist=min(length(v),min(length(v-vec2(5.,3.)),length(v+vec2(5.,3.))));
-    mask=1.-smoothstep(2.9,3.02,dist);
-   }else mask=1.-smoothstep(.43,.46,da);
-   vec3 tone=stage>2.5?vec3(.38,.59,.65):stage<1.5?vec3(1.,.65,.08):vec3(1.,.12,.06);
-   col=mix(col,tone,mask*(stage>2.5?.14:stage<1.5?.64:.85));
+    vec2 v=P.xz-target.xz;
+    float dist=min(length(v),min(length(v-vec2(5.,3.)),length(v+vec2(5.,3.))));
+    mask=(1.-smoothstep(2.9,3.02,dist))*(preview?.48:1.);
+    rim=1.-smoothstep(.08,.21,abs(dist-2.8));
+    float crosshair=(1.-smoothstep(.06,.14,min(abs(v.x),abs(v.y))))*float(length(v)<1.1);
+    rim=max(rim,crosshair);
+   }else{
+    mask=(1.-smoothstep(.43,.46,da))*(preview?.58:1.);
+    rim=1.-smoothstep(.018,.048,abs(da-.43));
+   }
+   vec3 warm=vec3(1.,.67,.08);
+   if(stage<1.5&&id>2.5&&id<3.5)warm=vec3(1.,.45,.08);
+   vec3 tone=stage>2.5?vec3(.38,.59,.65):preview?warm:vec3(1.,.075,.035);
+   col=mix(col,tone,mask*(stage>2.5?.12:preview?.83:.98));
+   if(stage<2.5)col+=vec3(1.,.75,.32)*rim*(preview?.42:.75)*mask;
   }
  }
   // Leave low-light contrast intact while rolling off overlapping lamps and hot materials.
