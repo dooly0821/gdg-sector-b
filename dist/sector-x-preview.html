@@ -1,13 +1,15 @@
 <!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>GDG : SECTOR X — 이동 검수</title><style>
 *{box-sizing:border-box}body{margin:0;background:#15191c;color:#f0e6cc;font:14px system-ui,sans-serif;overflow:hidden}#view{display:block;width:100vw;height:100vh;outline:0}#hud{position:fixed;top:20px;left:20px;background:#141718df;border:1px solid #a68c55;padding:16px;max-width:min(420px,90vw)}h1{font-size:19px;margin:0 0 8px;letter-spacing:2px}p{margin:6px 0;line-height:1.5}button{background:#b5944e;color:#151718;border:0;padding:8px 12px;font-weight:bold;cursor:pointer;margin:8px 4px 0 0}#status{color:#99dfb7}#map{position:fixed;right:20px;top:20px;background:#131719e8;border:1px solid #a68c55;width:190px;height:245px}#aim{position:fixed;top:50%;left:50%;width:5px;height:5px;background:#fff9dc;border-radius:50%;pointer-events:none;transform:translate(-50%,-50%)}#help{position:fixed;bottom:18px;left:20px;background:#141718e8;padding:10px;border-left:3px solid #b5944e}#load{color:#ffb689}#prompt{position:fixed;bottom:22%;width:100%;text-align:center;text-shadow:0 1px 4px #000;font-weight:bold;pointer-events:none}</style></head><body>
-<canvas id="view" tabindex="0"></canvas><div id="aim"></div><section id="hud"><h1>GDG / SECTOR X</h1><p>3층 맵 · 이동 및 은신 검수 전용</p><p id="load">리소스 준비 중</p><p id="status"></p><button id="start" disabled>마우스 시점 시작</button><button id="red">적색 조명 전환</button><button id="reset">입구 복귀</button><button id="fog" aria-pressed="true">안개: 약하게</button><p>오프라인 맵 프로토타입 · 본섭 및 실제 멀티 미연결</p></section><canvas id="map" width="190" height="245"></canvas><div id="prompt"></div><div id="help">WASD 이동 · Shift 달리기 · C 앉기 · Space 점프 · V 슬라이딩 · F 뒤돌기 · E 캐비넷 · Esc 마우스 해제</div>
+<canvas id="view" tabindex="0"></canvas><div id="aim"></div><section id="hud"><h1>GDG / SECTOR X</h1><p>3층 맵 · 이동 및 은신 검수 전용</p><p id="load">리소스 준비 중</p><p id="status"></p><button id="start" disabled>마우스 시점 시작</button><button id="red">적색 조명 전환</button><button id="reset">입구 복귀</button><button id="fog" aria-pressed="true">안개: 약하게</button><p><label>보스 GLB 선택 <input id="bossFile" type="file" accept=".glb" disabled></label></p><button id="wake" disabled>보스 등장 (20개 상황)</button><button id="rage" disabled>다음 분노 단계</button><p id="bossStatus">보스 모델 준비 중</p><p>오프라인 맵 프로토타입 · 본섭 및 실제 멀티 미연결</p></section><canvas id="map" width="190" height="245"></canvas><div id="prompt"></div><div id="help">WASD 이동 · Shift 달리기 · C 앉기 · Space 점프 · V 슬라이딩 · F 뒤돌기 · E 캐비넷 · Esc 마우스 해제</div>
 <script type="module">
 import {Renderer} from './renderer.js';
+import {SectorXBoss,BOSS_ASSET,awakenBoss,updateBossMotion} from './sector-x-boss.js';
 import {move,PHYSICS} from './movement.js';
 import {createSectorX,buildXDoor,X_BOUNDS,X_CENTER,X_SPAWN,X_LOCKERS,X_SHELTERS,X_BAYS,X_FLIGHTS,createXLockerState,xDoorBlocks,xDoorLayers,xLockerTarget,useXLocker,advanceXLockers,xLockerHidden,xShelfHidden} from './sector-x-map.js';
 const $=s=>document.querySelector(s),canvas=$('#view'),keys=new Set(),world=createSectorX(),states=createXLockerState();
 const fresh=()=>({x:X_SPAWN[0],y:0,z:X_SPAWN[2],yaw:0,pitch:0,vx:0,vy:0,vz:0,grounded:true,bodyHeight:1.70,elapsed:0,steps:0,carried:-1});
 let s=fresh(),renderer,acc=0,last=0,jump=false,redTarget=0,tint=0,notice='',noticeUntil=0,lookSince=0,mapAt=0;
+let boss=null,bossLoading=false,delivered=0;
 const baseLights=world.lights.map(l=>l.slice());let appliedTint=-1;let fogEnabled=true,fogAutoOff=false,fogAmount=0,frameAvg=16.7,slowSeconds=0;
 function map(){
  const c=$('#map'),g=c.getContext('2d'),tx=x=>12+(x-X_BOUNDS.west)*166/58,tz=z=>14+(z-X_BOUNDS.north)*216/76;
@@ -33,9 +35,11 @@ function frame(now){
   appliedTint=tint;world.lights=baseLights.map(l=>[l[0],l[1],l[2],tint]);renderer.lights=world.lights;
  }
  canvas.style.filter='sepia('+tint*.23+') saturate('+(1+tint*.40)+') brightness('+(1-tint*.20)+')';
+ if(boss?.motion.active){const hidden=!!(xLockerHidden(s,states)||xShelfHidden(s,world.blocks));updateBossMotion(boss.motion,d,[{id:'local',x:s.x,y:s.y,z:s.z,hidden}],delivered);}
  const cp=Math.cos(s.pitch),f=[-Math.sin(s.yaw)*cp,Math.sin(s.pitch),-Math.cos(s.yaw)*cp];
- renderer.render([s.x,s.y+s.bodyHeight-.12,s.z],f,[],{spectating:true,actors:xDoorLayers(states),clock:s.elapsed,gridPower:1,ambientBoost:1.9+tint*.2,sectorXFog:fogAmount,lowCostShadow:true},1);
+ renderer.render([s.x,s.y+s.bodyHeight-.12,s.z],f,[],{spectating:true,actors:xDoorLayers(states),clock:s.elapsed,gridPower:1,ambientBoost:1.9+tint*.2,sectorXFog:fogAmount,sectorXBoss:boss,lowCostShadow:true},1);
  if(now-mapAt>100){mapAt=now;map();const hidden=xLockerHidden(s,states)||xShelfHidden(s,world.blocks);$('#status').textContent=(hidden?'은신 판정 성공 · ':'')+'높이 '+s.y.toFixed(2)+'m · '+Math.hypot(s.vx,s.vz).toFixed(1)+'m/s';
+ if(boss?.motion.active)$('#bossStatus').textContent='집하 시뮬레이션 '+delivered+'/70 · '+boss.motion.gesture+' · '+(boss.motion.target?'주시 중':'감시 중');
  const target=xLockerTarget(s);$('#prompt').textContent=now<noticeUntil?notice:target?'E · 캐비넷 '+target.id+'번':hidden?'은신 중':'';}
  requestAnimationFrame(frame);
 }
@@ -44,10 +48,14 @@ canvas.onclick=()=>{if(renderer&&document.pointerLockElement!==canvas)canvas.req
 $('#red').onclick=()=>{redTarget=1-redTarget;$('#red').textContent=redTarget?'정상 조명 전환':'적색 조명 전환';};
 $('#fog').onclick=()=>{fogEnabled=fogAutoOff||!fogEnabled;fogAutoOff=false;slowSeconds=0;frameAvg=16.7;$('#fog').textContent=fogEnabled?'안개: 약하게':'안개: OFF';$('#fog').setAttribute('aria-pressed',String(fogEnabled));};
 $('#reset').onclick=()=>{s=fresh();keys.clear();};
+async function loadBoss(data){if(bossLoading)return;bossLoading=true;$('#wake').disabled=true;$('#rage').disabled=true;try{await boss.load(data);delivered=0;$('#wake').disabled=false;$('#bossStatus').textContent='14m 보스 모델 로드 완료 · 등장 버튼으로 검수';}catch(e){$('#bossStatus').textContent='보스 모델 로드 실패: '+e.message;}finally{bossLoading=false;}}
+$('#bossFile').onchange=async e=>{const file=e.target.files[0];if(file&&file.size<20*1024*1024)await loadBoss(await file.arrayBuffer());e.target.value='';};
+$('#wake').onclick=()=>{if(!boss?.parts.length)return;delivered=20;awakenBoss(boss.motion);redTarget=1;$('#red').textContent='정상 조명 전환';$('#wake').disabled=true;$('#rage').disabled=false;};
+$('#rage').onclick=()=>{if(delivered<60){delivered=delivered===20?35:delivered===35?50:60;}};
 document.addEventListener('pointerlockchange',()=>{keys.clear();jump=false;lookSince=performance.now();});
 window.addEventListener('blur',()=>{keys.clear();jump=false;});
 document.addEventListener('mousemove',e=>{if(document.pointerLockElement!==canvas||performance.now()-lookSince<150||Math.abs(e.movementX)>500||Math.abs(e.movementY)>500)return;s.yaw-=e.movementX*.0021;s.pitch=Math.max(-1.3,Math.min(1.3,s.pitch-e.movementY*.0021));});
 document.addEventListener('keydown',e=>{if(document.pointerLockElement!==canvas)return;if(['Space','KeyW','KeyA','KeyS','KeyD','KeyC','KeyV','ShiftLeft','ShiftRight','KeyE','KeyF'].includes(e.code))e.preventDefault();keys.add(e.code);if(!e.repeat&&e.code==='Space')jump=true;if(!e.repeat&&e.code==='KeyF')s.yaw+=Math.PI;if(!e.repeat&&e.code==='KeyE'){notice=useXLocker(s,states);noticeUntil=performance.now()+1800;}});
 document.addEventListener('keyup',e=>keys.delete(e.code));
-try{renderer=new Renderer(canvas);await renderer.prepare([world,buildXDoor()],(p,label)=>{$('#load').textContent=Math.round(p*100)+'% · '+label;});renderer.setQuality('BALANCED');$('#load').textContent='준비 완료 · '+world.parts.length+'개 정적 메시 인스턴스';$('#start').disabled=false;last=performance.now();requestAnimationFrame(frame);}catch(e){renderer=null;$('#load').textContent='검수 페이지 초기화 실패: '+e.message;}
+try{renderer=new Renderer(canvas);await renderer.prepare([world,buildXDoor()],(p,label)=>{$('#load').textContent=Math.round(p*100)+'% · '+label;});renderer.setQuality('BALANCED');boss=new SectorXBoss(renderer.gl);$('#bossFile').disabled=false;fetch(new URL(BOSS_ASSET,location.href)).then(r=>{if(!r.ok)throw Error('HTTP '+r.status);return r.arrayBuffer();}).then(data=>{if(!boss.parts.length&&!bossLoading)return loadBoss(data);}).catch(()=>{if(!boss.parts.length&&!bossLoading)$('#bossStatus').textContent='보스 GLB 선택 필요 (승인된 14m 파일)';});$('#load').textContent='준비 완료 · '+world.parts.length+'개 정적 메시 인스턴스';$('#start').disabled=false;last=performance.now();requestAnimationFrame(frame);}catch(e){renderer=null;$('#load').textContent='검수 페이지 초기화 실패: '+e.message;}
 </script></body></html>
