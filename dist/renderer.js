@@ -366,6 +366,8 @@ export class Renderer{
    }
    gl.uniform1i(u.worldObject,0);gl.uniform1f(u.character,0);gl.uniform1f(u.clay,0);
   }
+  // Sector X opt-in only: render approved boss in the depth-tested world pass.
+  if(pose.sectorXBoss){setGlow();pose.sectorXBoss.draw(u);}
   // Only downed teammates are drawn in this depth-independent rescue pass.
   if(pose.rescueActors?.length){
    gl.disable(gl.DEPTH_TEST);gl.depthMask(false);gl.enable(gl.BLEND);gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA);
