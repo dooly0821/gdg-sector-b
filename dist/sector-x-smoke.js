@@ -5,11 +5,12 @@ const hash=n=>{const v=Math.sin(n*127.1+311.7)*43758.5453;return v-Math.floor(v)
 export const MAX_SMOKE=112;
 // Staggered radial plumes from the platform, torso and shoulders. Dense
 // during transformation, then peel away from the silhouette before combat.
-export function smokeFrame(first,evolution,eye,quality='BALANCED',forward=null){
+export function smokeFrame(first,evolution,eye,quality='BALANCED',forward=null,scale=1){
  const black=!!evolution?.active,age=black?evolution.age:first?.active&&!evolution?.completed?first.t:-1;
  if(!Number.isFinite(age)||age<=0||age>=(black?8:5.5))return [];
  const envelope=smooth(0,.18,age)*(1-smooth(black?5.3:4.15,black?8:5.5,age));
- const count=black?(quality==='PERFORMANCE'?64:112):(quality==='PERFORMANCE'?20:32),rows=[];
+ const tier=quality==='PERFORMANCE'||scale<=.55?0:scale<=.72?1:scale<=.87?2:3;
+ const count=black?[64,80,96,112][tier]:[20,24,28,32][tier],rows=[];
  for(let i=0;i<count;i++){
   const tier=i%4,seed=i+(black?191:0);
   const start=(i%8)*.085,life=(black?4.4:2.7)+hash(seed+41)*.85;
