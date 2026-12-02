@@ -9,7 +9,7 @@ export const ATTACKS=Object.freeze([
 ]);
 const C=[-14,63],clamp=(x,a=0,b=1)=>Math.max(a,Math.min(b,x)),wrap=a=>Math.atan2(Math.sin(a),Math.cos(a));
 export const phaseFor=n=>n<20?-1:n<35?0:n<50?1:n<60?2:n<70?3:4;
-export function newEncounter(){return {time:0,phase:-1,next:Infinity,attack:null,seq:0,hp:100,hits:0,combo:false,lastHit:'',finished:false,lastVisible:null,impact:null,death:null};}
+export function newEncounter(){return {time:0,phase:-1,next:Infinity,attack:null,seq:0,hp:100,hits:0,combo:false,lastHit:'',finished:false,lastVisible:null,impact:null,death:null,contactCooldown:0,hitGrace:0};}
 function start(s,p,id){
  const def=ATTACKS[id-1],a=Math.atan2(p.x-C[0],p.z-C[1]);
  const sweep=(id===2||id===4)?a-1.25:a;
@@ -32,6 +32,7 @@ export function attackHit(a,p,oldProgress,progress){
  return Math.abs(wrap(theta-a.angle))<.43;
 }
 // Bounded horizontal impulses and brief input modifiers; no teleports, camera writes or Y impulses.
+export const attackDamage=(id,phase)=> (phase>=3?[40,30,45,40,35]:phase>=2?[35,25,40,35,30]:[30,20,35,30,25])[id-1]??0;
 export function makeImpact(id,phase,p,a){
  const strong=phase>=2,scale=strong?1:.65;
  const specs={1:[strong?2:.8,.38,.15,.7,0],2:[0,0,strong?.30:.15,strong?1.2:.7,0],3:[0,0,strong?.30:.15,.5,0],4:[strong?1.2:.5,.30,.25,.30,0],5:[0,0,strong?.30:.15,strong?1.2:.7,strong?.8:0]};
@@ -39,7 +40,7 @@ export function makeImpact(id,phase,p,a){
  let dx=p.x-C[0],dz=p.z-C[1],len=Math.hypot(dx,dz);
  if(id===4){[dx,dz]=[dz,-dx];}
  if(len<.001){dx=Math.sin(a.angle);dz=Math.cos(a.angle);len=1;}
- return {age:0,distance,knockTime,dx:dx/len,dz:dz/len,slow:slow*(id===1||id===4?scale:1),slowTime,sprintTime,flash:.23,damage:phase===3?45:phase===2?35:30,name:a.name};
+ return {age:0,distance,knockTime,dx:dx/len,dz:dz/len,slow:slow*(id===1||id===4?scale:1),slowTime,sprintTime,flash:.23,damage:attackDamage(id,phase),name:a.name};
 }
 export function tickImpact(s,dt,hidden=false){
  const e=s.impact;if(!e||s.hp<=0||hidden){if(hidden||s.hp<=0)s.impact=null;return null;}
@@ -49,6 +50,19 @@ export function tickImpact(s,dt,hidden=false){
  const v=(f(to)-f(from))/Math.max(dt,1e-6);
  if(to>=Math.max(e.knockTime,e.slowTime,e.sprintTime,e.flash))s.impact=null;
  return {knockX:e.dx*v,knockZ:e.dz*v,speedScale:from<e.slowTime?1-e.slow:1,sprintBlocked:from<e.sprintTime};
+}
+function applyHit(s,hit){
+ if(s.hp<=0||s.finished)return false;
+ s.hp=Math.max(0,s.hp-hit.damage);s.hits++;s.lastHit=hit.name;s.hitGrace=.35;
+ if(s.hp===0){s.death={cause:hit.name,time:s.time,hits:s.hits};s.attack=null;s.impact=null;}else s.impact=hit;
+ return true;
+}
+export function stepBodyContact(s,dt,p,touching,delivered,enabled=true){
+ s.contactCooldown=Math.max(0,s.contactCooldown-dt);s.hitGrace=Math.max(0,s.hitGrace-dt);
+ const phase=phaseFor(delivered);
+ if(!enabled||!touching||p.hidden||p.dead||s.hp<=0||s.finished||phase<0||phase>=4||s.contactCooldown>0||s.hitGrace>0)return false;
+ const hit={...makeImpact(1,phase,p,{angle:0,name:'보스 몸체 접촉'}),damage:phase>=3?20:phase>=2?15:10,distance:0,knockTime:0,slow:.12,slowTime:.35};
+ s.contactCooldown=1.25;return applyHit(s,hit);
 }
 export function stepEncounter(s,dt,p,delivered){
  const phase=phaseFor(delivered);if(phase<0||s.finished||s.hp<=0)return s;
@@ -66,7 +80,7 @@ export function stepEncounter(s,dt,p,delivered){
  if(age<a.warn){a.stage='warn';a.progress=0;a.warningProgress=clamp(age/a.warn);}
  else if(age<a.warn+a.active){
   a.stage='active';a.warningProgress=1;a.progress=clamp((age-a.warn)/a.active);
-  if(!a.hit&&attackHit(a,p,old,a.progress)){a.hit=true;const hit=makeImpact(a.id,phase,p,a);s.hp=Math.max(0,s.hp-hit.damage);s.hits++;s.lastHit=a.name;if(s.hp===0){s.death={cause:a.name,time:s.time,hits:s.hits};s.attack=null;s.impact=null;}else s.impact=hit;}
+  if(!a.hit&&attackHit(a,p,old,a.progress)){a.hit=true;if(s.hitGrace<=0)applyHit(s,makeImpact(a.id,phase,p,a));}
  }else{
   a.stage='recover';a.progress=1;
   if(age>=a.warn+a.active+a.recover){
