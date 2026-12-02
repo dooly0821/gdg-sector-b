@@ -54,6 +54,23 @@ export function decodeBoss(data,form=1){
  if(Math.abs(box.max[1]-(form===2?29:14))>.1||Math.abs(box.min[1])>.1)throw Error('Unexpected boss scale');
  return parts;
 }
+// One-time seam-welded vertex colors reconstructed from the approved atlas.
+export async function stabilizeAwakenedColors(p){
+ if(!p.base)return;
+ const image=await createImageBitmap(p.base),w=image.width,h=image.height;
+ const c=document.createElement('canvas');c.width=w;c.height=h;
+ const g=c.getContext('2d',{willReadFrequently:true});g.drawImage(image,0,0);image.close();
+ const pixels=g.getImageData(0,0,w,h).data,colors=p.colors,groups=new Map(),n=p.positions.length/3;
+ for(let i=0;i<n;i++){
+  const x=Math.min(w-2,Math.max(1,Math.floor(p.uv[i*2]*w))),y=Math.min(h-2,Math.max(1,Math.floor(p.uv[i*2+1]*h)));
+  const key=[p.positions[i*3],p.positions[i*3+1],p.positions[i*3+2]].map(v=>Math.round(v*100000)).join(':');
+  let group=groups.get(key);if(!group){group={sum:[0,0,0],ids:[]};groups.set(key,group);}
+  for(let k=0;k<3;k++){let sum=0;for(let dy=-1;dy<=1;dy++)for(let dx=-1;dx<=1;dx++)sum+=pixels[((y+dy)*w+x+dx)*4+k];group.sum[k]+=sum/(9*255);}
+  group.ids.push(i);
+ }
+ for(const group of groups.values())for(const i of group.ids)for(let k=0;k<3;k++)colors[i*4+k]=group.sum[k]/group.ids.length;
+ c.width=c.height=1;
+}
 async function texture(gl,blob,color,repeat=false,limit=2048,atlasLevels=null){
  const t=gl.createTexture();gl.bindTexture(gl.TEXTURE_2D,t);gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL,false);
  if(blob){const b=await createImageBitmap(blob);let src=b;if(Math.max(b.width,b.height)>limit){const c=document.createElement('canvas'),s=limit/Math.max(b.width,b.height);c.width=Math.round(b.width*s);c.height=Math.round(b.height*s);c.getContext('2d').drawImage(b,0,0,c.width,c.height);src=c;}gl.bindTexture(gl.TEXTURE_2D,t);gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL,false);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,src);b.close();}
@@ -154,6 +171,7 @@ export class SectorXBoss{
  async load(data){
   const gl=this.gl,decoded=decodeBoss(data,this.form),parts=[];
   try{for(const p of decoded){
+   if(this.form===2)await stabilizeAwakenedColors(p);
    const vao=gl.createVertexArray(),buffers=[];gl.bindVertexArray(vao);
    const attr=(i,v,n,type,normalized=false)=>{const b=gl.createBuffer();buffers.push(b);gl.bindBuffer(gl.ARRAY_BUFFER,b);gl.bufferData(gl.ARRAY_BUFFER,v,gl.STATIC_DRAW);gl.enableVertexAttribArray(i);gl.vertexAttribPointer(i,n,type,normalized,0,0);};
    attr(0,p.positions,3,gl.FLOAT);attr(1,p.normals,3,gl.FLOAT);attr(2,p.uv,2,gl.FLOAT);attr(7,p.colors,4,gl.FLOAT);attr(9,p.joints,4,gl.UNSIGNED_BYTE);attr(10,p.weights,4,gl.FLOAT);
@@ -170,10 +188,10 @@ export class SectorXBoss{
  }
  disposeParts(parts){for(const p of parts){this.gl.deleteVertexArray(p.vao);for(const b of p.buffers)this.gl.deleteBuffer(b);if(p.base)this.gl.deleteTexture(p.base);if(p.emissive)this.gl.deleteTexture(p.emissive);}}
  draw(u){const gl=this.gl,s=this.motion;if(!this.parts.length||!s.active||!s.root||!s.bones)return;
-  gl.uniform1i(u.worldObject,1);gl.uniform1i(u.skinActive,1);gl.uniform1i(u.fpActive,0);gl.uniform1f(u.character,1);gl.uniform1f(u.clay,0);gl.uniform1f(u.actorOpacity,this.opacity);gl.uniform1f(u.flexAmount,0);gl.uniform3f(u.offset,0,0,0);gl.uniformMatrix4fv(u.objectMatrix,false,s.root);gl.uniformMatrix4fv(u.skinBones,false,s.bones);
+  gl.uniform1i(u.worldObject,1);gl.uniform1i(u.skinActive,1);gl.uniform1i(u.fpActive,0);gl.uniform1f(u.character,1);gl.uniform1f(u.clay,0);gl.uniform1f(u.actorOpacity,this.opacity);gl.uniform1f(u.sectorXBossMaterial,this.form===2?1:0);gl.uniform1f(u.flexAmount,0);gl.uniform3f(u.offset,0,0,0);gl.uniformMatrix4fv(u.objectMatrix,false,s.root);gl.uniformMatrix4fv(u.skinBones,false,s.bones);
   gl.activeTexture(gl.TEXTURE4);gl.bindTexture(gl.TEXTURE_2D,this.black);gl.uniform1i(u.skinEmission,4);
   gl.activeTexture(gl.TEXTURE3);gl.uniform1i(u.skinBase,3);
   for(const p of this.parts){gl.activeTexture(gl.TEXTURE4);gl.bindTexture(gl.TEXTURE_2D,p.emissive??this.black);gl.activeTexture(gl.TEXTURE3);gl.bindTexture(gl.TEXTURE_2D,p.base);if(p.doubleSided)gl.disable(gl.CULL_FACE);gl.bindVertexArray(p.vao);gl.vertexAttrib3f(3,0,0,0);gl.vertexAttrib3f(4,1,0,0);gl.vertexAttrib3f(5,0,1,0);gl.vertexAttrib3f(6,0,0,1);gl.vertexAttrib4f(8,p.emit,.18,1,2);gl.drawElements(gl.TRIANGLES,p.count,p.type,0);if(p.doubleSided)gl.enable(gl.CULL_FACE);}
-  gl.bindVertexArray(null);gl.uniform1i(u.skinActive,0);gl.uniform1i(u.worldObject,0);gl.uniform1f(u.character,0);gl.activeTexture(gl.TEXTURE0);
+  gl.bindVertexArray(null);gl.uniform1f(u.sectorXBossMaterial,0);gl.uniform1i(u.skinActive,0);gl.uniform1i(u.worldObject,0);gl.uniform1f(u.character,0);gl.activeTexture(gl.TEXTURE0);
  }
 }
