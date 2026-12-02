@@ -10,18 +10,44 @@ export const ATTACKS=Object.freeze([
 const C=[-14,63],clamp=(x,a=0,b=1)=>Math.max(a,Math.min(b,x)),wrap=a=>Math.atan2(Math.sin(a),Math.cos(a));
 export const phaseFor=n=>n<20?-1:n<35?0:n<50?1:n<60?2:n<70?3:4;
 export function newEncounter(){return {time:0,phase:-1,next:Infinity,attack:null,seq:0,hp:100,hits:0,combo:false,lastHit:'',finished:false,lastVisible:null,impact:null,death:null,contactCooldown:0,hitGrace:0};}
-function start(s,p,id){
- const def=ATTACKS[id-1],a=Math.atan2(p.x-C[0],p.z-C[1]);
- const sweep=(id===2||id===4)?a-1.25:a;
- s.attack={...def,start:s.time,angle:sweep,x:p.x,z:p.z,floor:Math.max(0,Math.min(9,Math.round(p.y/4.5)*4.5)),hit:false,progress:0,stage:'warn'};
+// One floor index for both rendering and player damage. Stair transitions
+// are assigned to the nearest deck by foot height.
+export const floorIndex=y=>Math.max(0,Math.min(2,Math.round(y/4.5)));
+export const FLOOR_PATTERNS=Object.freeze([
+ [{id:1,name:'지상 충격파'},{id:3,name:'지상 화물 분출'},{id:2,name:'바닥 가르기'}],
+ [{id:4,name:'캣워크 절단'},{id:2,name:'중층 손 휘두르기'},{id:5,name:'중층 복도 압박'}],
+ [{id:4,name:'상층 가르기'},{id:3,name:'상층 낙하 폭격'},{id:5,name:'상층 시선 압박'}]
+]);
+function targetOnFloor(p,f){
+ if(f===0||floorIndex(p.y)===f)return {x:p.x,z:p.z};
+ // Project cross-floor attacks onto the actual perimeter catwalk.
+ const x=Math.max(-39,Math.min(11,p.x)),z=Math.max(29,Math.min(97,p.z));
+ return [{x:-39,z},{x:11,z},{x,z:29},{x,z:97}].sort((a,b)=>Math.hypot(x-a.x,z-a.z)-Math.hypot(x-b.x,z-b.z))[0];
 }
+export function buildAttack(p,phase,seq,time,combo=false){
+ const here=floorIndex(p.y),off=1+Math.floor(seq/3)%2;
+ const chosen=combo?(here+1+seq%2)%3:seq%3===2?(here+off)%3:here;
+ const multi=phase>=2&&seq%4===3&&!combo;
+ const floors=multi?[here,(here+1)%3,...(phase===3?[(here+2)%3]:[])]:[chosen];
+ const zones=floors.map((f,i)=>{
+  const pool=FLOOR_PATTERNS[f],pat=pool[(Math.floor(seq/2)+i+(multi?f:0))%(phase>=2?3:2)],def=ATTACKS[pat.id-1],target=targetOnFloor(p,f),angle=Math.atan2(target.x-C[0],target.z-C[1]);
+  return {...def,...pat,...target,floor:f*4.5,floorIndex:f,angle:[2,4].includes(pat.id)?angle-1.25:angle};
+ });
+ const first=zones[0];return {...first,zones,name:multi?(phase===3?'전층 동시 검수':'다층 동시 검수'):first.name,start:time,hit:false,progress:0,stage:'warn',warn:Math.max(...zones.map(z=>z.warn)),active:Math.max(...zones.map(z=>z.active)),recover:Math.max(...zones.map(z=>z.recover))};
+}
+function start(s,p,phase){s.attack=buildAttack(p,phase,s.seq++,s.time,s.combo);}
+export function activeZone(a,p){return a?.zones?.find(z=>z.floorIndex===floorIndex(p.y))??(!a?.zones&&a&&floorIndex(a.floor??0)===floorIndex(p.y)?a:null);}
+export function zoneProgress(a,z,progress){return clamp(progress*a.active/z.active);}
+
 export function attackHit(a,p,oldProgress,progress){
  if(p.hidden||p.dead)return false;
+ if(a.zones){const z=activeZone(a,p);if(!z||oldProgress*a.active>=z.active)return false;return attackHit(z,p,zoneProgress(a,z,oldProgress),zoneProgress(a,z,progress));}
+ if(floorIndex(p.y)!==floorIndex(a.floor??0))return false;
  const dx=p.x-C[0],dz=p.z-C[1],r=Math.hypot(dx,dz),theta=Math.atan2(dx,dz);
- const f=Math.max(0,Math.min(9,Math.round(p.y/4.5)*4.5)),h=p.y-f;
+ const f=floorIndex(p.y)*4.5,h=p.y-f;
  if(a.id===1){
   const lo=2+oldProgress*49,hi=2+progress*49;
-  return r>=lo-1.05&&r<=hi+1.05&&h<.58;
+  return r>=lo-1.05&&r<=hi+1.05&&(p.grounded===true||h<.58);
  }
  if(a.id===2||a.id===4){
   const before=a.angle+oldProgress*2.5,after=a.angle+progress*2.5;
@@ -73,15 +99,14 @@ export function stepEncounter(s,dt,p,delivered){
  if(phase!==s.phase){s.phase=phase;if(!Number.isFinite(s.next))s.next=s.time+8;else if(!s.attack)s.next=Math.min(s.next,s.time+4);}
  if(s.hp<=0)return s;
  if(!s.attack&&s.time>=s.next){
-  const pool=phase===0?[1,2,3]:phase===1?[1,2,3,4]:[1,2,3,4,5];
-  start(s,s.lastVisible??{x:-14,y:0,z:83},pool[s.seq++%pool.length]);
+  start(s,s.lastVisible??{x:-14,y:0,z:83},phase);
  }
  const a=s.attack;if(!a)return s;
  const age=s.time-a.start,old=a.progress;
  if(age<a.warn){a.stage='warn';a.progress=0;a.warningProgress=clamp(age/a.warn);}
  else if(age<a.warn+a.active){
   a.stage='active';a.warningProgress=1;a.progress=clamp((age-a.warn)/a.active);
-  if(!a.hit&&attackHit(a,p,old,a.progress)){a.hit=true;if(s.hitGrace<=0)applyHit(s,makeImpact(a.id,phase,p,a));}
+  if(!a.hit&&attackHit(a,p,old,a.progress)){a.hit=true;const z=activeZone(a,p);if(z&&s.hitGrace<=0)applyHit(s,makeImpact(z.id,phase,p,{...z,name:(z.floorIndex+1)+'F '+z.name}));}
  }else{
   a.stage='recover';a.progress=1;a.recoveryProgress=clamp((age-a.warn-a.active)/a.recover);
   if(age>=a.warn+a.active+a.recover){
@@ -92,16 +117,29 @@ export function stepEncounter(s,dt,p,delivered){
  }
  return s;
 }
+// All three floors carry an overlay. Non-target floors show a muted
+// informational projection, never the red damaging marker.
 export function attackVisual(s){
  const a=s.attack;if(!a||a.stage==='recover'||s.hp<=0||s.finished)return null;
- return {info:[a.id,a.stage==='active'?2:1,a.progress,a.angle],target:[a.x,a.floor,a.z,0]};
+ const zones=a.zones??[a],info=[],target=[];
+ for(let f=0;f<3;f++){
+  const actual=zones.find(z=>floorIndex(z.floor)===f),z=actual??zones[0];
+  const elapsed=a.progress*a.active,live=!!actual&&(a.stage==='warn'||elapsed<z.active);
+  const stage=live?(a.stage==='active'?2:1):3;
+  info.push(z.id,stage,live&&a.stage==='active'?zoneProgress(a,z,a.progress):0,z.angle);
+  target.push(z.x,f*4.5,z.z,0);
+ }
+ return {info,target};
 }
-
-// Purely visual falling freight; same locked target as the hit test. Three
-// instances, no colliders or rigid-body state. Begins during final warning second.
+export function floorWarning(s,f){
+ const a=s.attack;if(!a||a.stage==='recover'||s.hp<=0||s.finished)return {danger:false,text:'대기'};
+ const z=(a.zones??[a]).find(z=>floorIndex(z.floor)===f);
+ if(!z||a.stage==='active'&&a.progress*a.active>=z.active)return {danger:false,text:'안전 · 타층 공격'};
+ return {danger:true,active:a.stage==='active',text:z.name+(a.stage==='warn'?' · '+Math.max(0,a.warn-(s.time-a.start)).toFixed(1)+'초':' · 공격 중')};
+}
 export function fallingCargo(s){
- const a=s.attack;if(!a||a.id!==3||s.hp<=0||a.stage==='recover')return [];
+ const a=s.attack;if(!a||s.hp<=0||a.stage==='recover')return [];
  const age=s.time-a.start;if(age<a.warn-1.05||age>a.warn+.25)return [];
  const t=clamp((age-(a.warn-1.05))/1.05),height=9*(1-t*t);
- return [[0,0],[5,3],[-5,-3]].map(([dx,dz],i)=>({x:a.x+dx,y:a.floor+.75+height,z:a.z+dz,yaw:i*.7+t*.3}));
+ return (a.zones??[a]).filter(z=>z.id===3).flatMap(z=>[[0,0],[5,3],[-5,-3]].map(([dx,dz],i)=>({x:z.x+dx,y:z.floor+.75+height,z:z.z+dz,yaw:i*.7+t*.3})));
 }
