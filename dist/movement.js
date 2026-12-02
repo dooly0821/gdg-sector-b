@@ -200,7 +200,7 @@ function advanceVertical(s,blocks,dt,surface,wasGrounded,existing=null){
  if(s.vy<=0&&(next<=floor+.003||(wasGrounded&&old-floor<=P.groundSnap&&old>=floor))){s.y=floor;s.vy=0;s.grounded=true;}else{s.y=next;s.grounded=false;}
  s.onRail=s.grounded&&blocks.some(b=>railSupport(b,s.x,s.z)&&Math.abs(railTop(b,s.x,s.z)-s.y)<.035);
 }
-export function move(s,keys,staticBlocks,dt,jump,surface,dynamic=[],motionCarried=s.carried){
+export function move(s,keys,staticBlocks,dt,jump,surface,dynamic=[],motionCarried=s.carried,impact=null){
  if(dt<=0)return;s.vx??=0;s.vz??=0;s.jumpBuffer??=0;s.hopTurnGrace=Math.max(0,(s.hopTurnGrace??0)-dt);
  const crouch=keys.has('KeyC'),pressed=keys.has('KeyV')&&!s.wasSlideKey||s.slideRequested;s.wasSlideKey=keys.has('KeyV');s.slideRequested=false;
  const wasSliding=(s.slideTime??0)>0;
@@ -216,7 +216,7 @@ export function move(s,keys,staticBlocks,dt,jump,surface,dynamic=[],motionCarrie
  const height=current+clamp(target-current,-dt*6.8,dt*5.5);
  s.bodyHeight=height<=current||!blocks.some(b=>contact(s.x,s.z,b,P.radius)&&overlaps(s.y,b,s.z,s.x,height))?height:current;
  if(recoverOverlap(s,blocks,dt,keys,surface)){s.elapsed+=dt;return;}
- const sprint=keys.has('ShiftLeft')||keys.has('ShiftRight'),heavy=motionCarried>=0&&s.cargo?.[motionCarried]?.special==='heavy',up=+keys.has('KeyW')-+keys.has('KeyS'),side=+keys.has('KeyD')-+keys.has('KeyA'),mag=Math.hypot(up,side),wish=(s.bodyHeight<P.height-.01?P.walk*.55:sprint?P.sprint:P.walk)*(heavy?.85:1);
+ const sprint=!impact?.sprintBlocked&&(keys.has('ShiftLeft')||keys.has('ShiftRight')),heavy=motionCarried>=0&&s.cargo?.[motionCarried]?.special==='heavy',up=+keys.has('KeyW')-+keys.has('KeyS'),side=+keys.has('KeyD')-+keys.has('KeyA'),mag=Math.hypot(up,side),wish=(s.bodyHeight<P.height-.01?P.walk*.55:sprint?P.sprint:P.walk)*(heavy?.85:1)*(impact?.speedScale??1);
  const x=mag?(Math.cos(s.yaw)*side-Math.sin(s.yaw)*up)/mag:0,z=mag?(-Math.sin(s.yaw)*side-Math.cos(s.yaw)*up)/mag:0;
 
  const preSpeed=Math.hypot(s.vx,s.vz);
@@ -248,7 +248,7 @@ export function move(s,keys,staticBlocks,dt,jump,surface,dynamic=[],motionCarrie
    const blend=exit?1-s.slideExit/P.slideExit:1;
    const friction=exit?P.friction*blend:P.friction,next=Math.max(0,speed-Math.max(speed,P.stopSpeed)*friction*dt);
    if(speed>0){s.vx*=next/speed;s.vz*=next/speed;}
-   const exitWish=exit?(sprint?P.sprint:P.walk)*(heavy?.85:1):wish;
+   const exitWish=exit?(sprint?P.sprint:P.walk)*(heavy?.85:1)*(impact?.speedScale??1):wish;
    if(mag)accelerate(s,x,z,exitWish,P.groundAccel,dt);
   }
  }else if(mag){
@@ -265,11 +265,13 @@ export function move(s,keys,staticBlocks,dt,jump,surface,dynamic=[],motionCarrie
   const cap=hopControl?Math.max(redirected,P.airWish):crouch?Math.max(before,P.airWish):Math.max(before,P.sprint*.78);
   const after=Math.hypot(s.vx,s.vz);if(after>cap){s.vx*=cap/after;s.vz*=cap/after;}
  }
- const rawSpeed=Math.hypot(s.vx,s.vz);if(rawSpeed>P.bhopCap){s.vx*=P.bhopCap/rawSpeed;s.vz*=P.bhopCap/rawSpeed;}const speed=Math.min(rawSpeed,P.bhopCap);
+ const rawSpeed=Math.hypot(s.vx,s.vz),cap=P.bhopCap*(impact?.speedScale??1);if(rawSpeed>cap){s.vx*=cap/rawSpeed;s.vz*=cap/rawSpeed;}
+ // Boss-only input modifier. External impact shares the ordinary swept collision path.
+ let mx=s.vx+(impact?.knockX??0),mz=s.vz+(impact?.knockZ??0),speed=Math.hypot(mx,mz);if(speed>P.bhopCap){mx*=P.bhopCap/speed;mz*=P.bhopCap/speed;speed=P.bhopCap;}
  const ox=s.x,oy=s.y,oz=s.z,wasGrounded=s.grounded;
  // Limit repeated sweep checks to reachable colliders; keep full recovery/support geometry.
  const reach=P.radius+speed*dt+.035,local=blocks.filter(b=>b[0]<=ox+reach&&b[2]>=ox-reach&&b[1]<=oz+reach&&b[3]>=oz-reach);
- const slices=Math.max(1,Math.ceil(Math.hypot(s.vx,s.vz)*dt/.035));for(let i=0;i<slices;i++)solve(s,local,s.vx*dt/slices,s.vz*dt/slices,surface);
+ const slices=Math.max(1,Math.ceil(speed*dt/.035));for(let i=0;i<slices;i++)solve(s,local,impact?mx*dt/slices:s.vx*dt/slices,impact?mz*dt/slices:s.vz*dt/slices,surface);
  // Bound the whole tick too, rather than accumulating solver pushes per slice.
  if(Math.hypot(s.x-ox,s.z-oz)>speed*dt+.018){s.x=ox;s.y=oy;s.z=oz;s.vx=s.vz=0;}
  s.steps+=Math.hypot(s.x-ox,s.z-oz);
