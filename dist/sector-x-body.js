@@ -18,7 +18,8 @@ export function nearbyBodyCells(cells,motion,p){
  const dx=p.x-root[12],dz=p.z-root[14],lx=(root[0]*dx+root[2]*dz)/(scale*scale),lz=(root[8]*dx+root[10]*dz)/(scale*scale),ly=(p.y-root[13])/scale;
  const result=[];
  for(const c of cells){
-  if(Math.abs(c.x-lx)>9||Math.abs(c.z-lz)>9||Math.abs(c.y-ly)>9)continue;
+  // Wider broad phase accommodates the larger arm swings and head lunges.
+  if(Math.abs(c.x-lx)>23||Math.abs(c.z-lz)>23||Math.abs(c.y-ly)>23)continue;
   let x=0,y=0,z=0;
   for(let i=0;i<4;i++){const w=c.weights[i];if(w<.0001)continue;const k=c.joints[i]*16;
    x+=w*(bones[k]*c.x+bones[k+4]*c.y+bones[k+8]*c.z+bones[k+12]);
