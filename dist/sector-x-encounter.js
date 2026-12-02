@@ -1,0 +1,63 @@
+// Independent local boss encounter. No network, physics impulses, or camera writes.
+// All attacks have explicit warning, active and recovery windows.
+export const ATTACKS=Object.freeze([
+ {id:1,name:'광역 충격파',warn:3.5,active:4.2,recover:4},
+ {id:2,name:'강제 화물 검수',warn:4,active:2.8,recover:4},
+ {id:3,name:'화물 폭격',warn:4,active:1.2,recover:4},
+ {id:4,name:'수평 절단',warn:3.5,active:4,recover:3.5},
+ {id:5,name:'비상 검수',warn:4.5,active:3,recover:4}
+]);
+const C=[-14,63],clamp=(x,a=0,b=1)=>Math.max(a,Math.min(b,x)),wrap=a=>Math.atan2(Math.sin(a),Math.cos(a));
+export const phaseFor=n=>n<20?-1:n<35?0:n<50?1:n<60?2:n<70?3:4;
+export function newEncounter(){return {time:0,phase:-1,next:Infinity,attack:null,seq:0,hp:100,hits:0,combo:false,lastHit:'',finished:false};}
+function start(s,p,id){
+ const def=ATTACKS[id-1],a=Math.atan2(p.x-C[0],p.z-C[1]);
+ const sweep=(id===2||id===4)?a-1.25:a;
+ s.attack={...def,start:s.time,angle:sweep,x:p.x,z:p.z,floor:Math.max(0,Math.min(9,Math.round(p.y/4.5)*4.5)),hit:false,progress:0,stage:'warn'};
+}
+export function attackHit(a,p,oldProgress,progress){
+ if(p.hidden||p.dead)return false;
+ const dx=p.x-C[0],dz=p.z-C[1],r=Math.hypot(dx,dz),theta=Math.atan2(dx,dz);
+ const f=Math.max(0,Math.min(9,Math.round(p.y/4.5)*4.5)),h=p.y-f;
+ if(a.id===1){
+  const lo=2+oldProgress*49,hi=2+progress*49;
+  return r>=lo-1.05&&r<=hi+1.05&&h<.58;
+ }
+ if(a.id===2||a.id===4){
+  const before=a.angle+oldProgress*2.5,after=a.angle+progress*2.5;
+  const crossed=Math.abs(wrap(theta-after))<.18||Math.abs(wrap(theta-before))<.18||wrap(theta-before)>=0&&wrap(theta-after)<=0&&wrap(theta-before)<.4;
+  return crossed&&(a.id===2||((p.bodyHeight??1.7)+h>1.23&&h<1.55));
+ }
+ if(a.id===3)return Math.abs(p.y-a.floor)<2.1&&Math.min(Math.hypot(p.x-a.x,p.z-a.z),Math.hypot(p.x-a.x-5,p.z-a.z-3),Math.hypot(p.x-a.x+5,p.z-a.z+3))<2.9;
+ return Math.abs(wrap(theta-a.angle))<.43;
+}
+export function stepEncounter(s,dt,p,delivered){
+ const phase=phaseFor(delivered);if(phase<0||s.finished)return s;
+ s.time+=clamp(dt,0,.05);
+ if(phase===4){s.finished=true;s.attack=null;return s;}
+ if(phase!==s.phase){s.phase=phase;if(!Number.isFinite(s.next))s.next=s.time+8;else if(!s.attack)s.next=Math.min(s.next,s.time+4);}
+ if(s.hp<=0)return s;
+ if(!s.attack&&s.time>=s.next){
+  const pool=phase===0?[1,2,3]:phase===1?[1,2,3,4]:[1,2,3,4,5];
+  start(s,p,pool[s.seq++%pool.length]);
+ }
+ const a=s.attack;if(!a)return s;
+ const age=s.time-a.start,old=a.progress;
+ if(age<a.warn){a.stage='warn';a.progress=0;}
+ else if(age<a.warn+a.active){
+  a.stage='active';a.progress=clamp((age-a.warn)/a.active);
+  if(!a.hit&&attackHit(a,p,old,a.progress)){a.hit=true;s.hp=Math.max(0,s.hp-(phase===3?45:phase===2?35:30));s.hits++;s.lastHit=a.name;}
+ }else{
+  a.stage='recover';a.progress=1;
+  if(age>=a.warn+a.active+a.recover){
+   s.attack=null;
+   if(phase===3&&!s.combo){s.combo=true;s.next=s.time+1.5;}
+   else{s.combo=false;s.next=s.time+[19,13,8,5][phase];}
+  }
+ }
+ return s;
+}
+export function attackVisual(s){
+ const a=s.attack;if(!a||a.stage==='recover'||s.hp<=0||s.finished)return null;
+ return {info:[a.id,a.stage==='active'?2:1,a.progress,a.angle],target:[a.x,a.floor,a.z,0]};
+}
