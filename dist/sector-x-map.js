@@ -15,7 +15,7 @@ export const X_SHELTERS=Object.freeze(X_LEVELS.flatMap(y=>[-39,11].flatMap(x=>[4
 export const X_BAYS=Object.freeze(X_LEVELS.flatMap((y,f)=>[{x:-39,y,z:35,id:f*2+1},{x:11,y,z:91,id:f*2+2}]));
 const flights=[];
 for(const x of [-32.8,4.8]){
- for(const [base,start,end] of [[0,36,48],[0,90,78],[4.5,51,61],[4.5,77,67]]) flights.push(Object.freeze({x,base,start,end,width:3.4,id:'x-stair-'+flights.length}));
+ for(const [base,start,end] of [[0,36,48],[0,90,78],[4.5,51,61],[4.5,75,65]]) flights.push(Object.freeze({x,base,start,end,width:3.4,id:'x-stair-'+flights.length}));
 }
 export const X_FLIGHTS=Object.freeze(flights);
 export function createSectorX(){
