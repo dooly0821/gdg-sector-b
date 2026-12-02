@@ -1,6 +1,6 @@
 <!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>GDG : SECTOR X — 이동 검수</title><style>
 *{box-sizing:border-box}body{margin:0;background:#15191c;color:#f0e6cc;font:14px system-ui,sans-serif;overflow:hidden}#view{display:block;width:100vw;height:100vh;outline:0}#hud{position:fixed;top:20px;left:20px;background:#141718df;border:1px solid #a68c55;padding:16px;max-width:min(420px,90vw)}h1{font-size:19px;margin:0 0 8px;letter-spacing:2px}p{margin:6px 0;line-height:1.5}button{background:#b5944e;color:#151718;border:0;padding:8px 12px;font-weight:bold;cursor:pointer;margin:8px 4px 0 0}#status{color:#99dfb7}#map{position:fixed;right:20px;top:20px;background:#131719e8;border:1px solid #a68c55;width:190px;height:245px}#aim{position:fixed;top:50%;left:50%;width:5px;height:5px;background:#fff9dc;border-radius:50%;pointer-events:none;transform:translate(-50%,-50%)}#help{position:fixed;bottom:18px;left:20px;background:#141718e8;padding:10px;border-left:3px solid #b5944e}#load{color:#ffb689}#prompt{position:fixed;bottom:22%;width:100%;text-align:center;text-shadow:0 1px 4px #000;font-weight:bold;pointer-events:none}</style></head><body>
-<canvas id="view" tabindex="0"></canvas><div id="aim"></div><section id="hud"><h1>GDG / SECTOR X</h1><p>3층 맵 · 이동 및 은신 검수 전용</p><p id="load">리소스 준비 중</p><p id="status"></p><button id="start" disabled>마우스 시점 시작</button><button id="red">적색 조명 전환</button><button id="reset">입구 복귀</button><p>오프라인 맵 프로토타입 · 본섭 및 실제 멀티 미연결</p></section><canvas id="map" width="190" height="245"></canvas><div id="prompt"></div><div id="help">WASD 이동 · Shift 달리기 · C 앉기 · Space 점프 · V 슬라이딩 · F 뒤돌기 · E 캐비넷 · Esc 마우스 해제</div>
+<canvas id="view" tabindex="0"></canvas><div id="aim"></div><section id="hud"><h1>GDG / SECTOR X</h1><p>3층 맵 · 이동 및 은신 검수 전용</p><p id="load">리소스 준비 중</p><p id="status"></p><button id="start" disabled>마우스 시점 시작</button><button id="red">적색 조명 전환</button><button id="reset">입구 복귀</button><button id="fog" aria-pressed="true">안개: 약하게</button><p>오프라인 맵 프로토타입 · 본섭 및 실제 멀티 미연결</p></section><canvas id="map" width="190" height="245"></canvas><div id="prompt"></div><div id="help">WASD 이동 · Shift 달리기 · C 앉기 · Space 점프 · V 슬라이딩 · F 뒤돌기 · E 캐비넷 · Esc 마우스 해제</div>
 <script type="module">
 import {Renderer} from './renderer.js';
 import {move,PHYSICS} from './movement.js';
@@ -8,7 +8,7 @@ import {createSectorX,buildXDoor,X_BOUNDS,X_CENTER,X_SPAWN,X_LOCKERS,X_SHELTERS,
 const $=s=>document.querySelector(s),canvas=$('#view'),keys=new Set(),world=createSectorX(),states=createXLockerState();
 const fresh=()=>({x:X_SPAWN[0],y:0,z:X_SPAWN[2],yaw:0,pitch:0,vx:0,vy:0,vz:0,grounded:true,bodyHeight:1.70,elapsed:0,steps:0,carried:-1});
 let s=fresh(),renderer,acc=0,last=0,jump=false,redTarget=0,tint=0,notice='',noticeUntil=0,lookSince=0,mapAt=0;
-const baseLights=world.lights.map(l=>l.slice());let appliedTint=-1;
+const baseLights=world.lights.map(l=>l.slice());let appliedTint=-1;let fogEnabled=true,fogAutoOff=false,fogAmount=0,frameAvg=16.7,slowSeconds=0;
 function map(){
  const c=$('#map'),g=c.getContext('2d'),tx=x=>12+(x-X_BOUNDS.west)*166/58,tz=z=>14+(z-X_BOUNDS.north)*216/76;
  const f=Math.max(0,Math.min(2,Math.round(s.y/4.5))),y=f*4.5;
@@ -22,7 +22,9 @@ function map(){
  g.fillStyle='#ffdd9b';g.beginPath();g.arc(tx(s.x),tz(s.z),4,0,Math.PI*2);g.fill();g.strokeStyle='#ffdd9b';g.beginPath();g.moveTo(tx(s.x),tz(s.z));g.lineTo(tx(s.x)-Math.sin(s.yaw)*10,tz(s.z)-Math.cos(s.yaw)*10);g.stroke();g.fillStyle='#eee';g.font='11px system-ui';g.fillText((f+1)+'F  ·  SECTOR X',12,242);
 }
 function frame(now){
- const d=Math.min(.05,(now-last)/1000||0);last=now;acc+=d;
+ const raw=Math.max(0,now-last),d=Math.min(.05,raw/1000||0);last=now;acc+=d;
+ if(raw>0&&raw<250&&document.pointerLockElement===canvas){frameAvg+=.05*(raw-frameAvg);slowSeconds=frameAvg>28?slowSeconds+d:Math.max(0,slowSeconds-d*2);if(slowSeconds>2&&fogEnabled&&!fogAutoOff){fogAutoOff=true;$('#fog').textContent='안개: 성능 보호 OFF';$('#fog').setAttribute('aria-pressed','false');}}
+ const fogTarget=fogEnabled&&!fogAutoOff?redTarget*.65:0;fogAmount+=Math.sign(fogTarget-fogAmount)*Math.min(Math.abs(fogTarget-fogAmount),d*.20);
  const active=document.pointerLockElement===canvas;
  while(acc>=1/PHYSICS.hz){const dt=1/PHYSICS.hz;advanceXLockers(states,dt,[s]);move(s,active?keys:new Set(),world.blocks,dt,jump,()=>0,xDoorBlocks(states,s));jump=false;acc-=dt;}
  if(s.y<-.5)s=fresh();
@@ -32,7 +34,7 @@ function frame(now){
  }
  canvas.style.filter='sepia('+tint*.23+') saturate('+(1+tint*.40)+') brightness('+(1-tint*.20)+')';
  const cp=Math.cos(s.pitch),f=[-Math.sin(s.yaw)*cp,Math.sin(s.pitch),-Math.cos(s.yaw)*cp];
- renderer.render([s.x,s.y+s.bodyHeight-.12,s.z],f,[],{spectating:true,actors:xDoorLayers(states),clock:s.elapsed,gridPower:1,ambientBoost:1.9+tint*.2,lowCostShadow:true},1);
+ renderer.render([s.x,s.y+s.bodyHeight-.12,s.z],f,[],{spectating:true,actors:xDoorLayers(states),clock:s.elapsed,gridPower:1,ambientBoost:1.9+tint*.2,sectorXFog:fogAmount,lowCostShadow:true},1);
  if(now-mapAt>100){mapAt=now;map();const hidden=xLockerHidden(s,states)||xShelfHidden(s,world.blocks);$('#status').textContent=(hidden?'은신 판정 성공 · ':'')+'높이 '+s.y.toFixed(2)+'m · '+Math.hypot(s.vx,s.vz).toFixed(1)+'m/s';
  const target=xLockerTarget(s);$('#prompt').textContent=now<noticeUntil?notice:target?'E · 캐비넷 '+target.id+'번':hidden?'은신 중':'';}
  requestAnimationFrame(frame);
@@ -40,6 +42,7 @@ function frame(now){
 $('#start').onclick=()=>{canvas.requestPointerLock();canvas.focus();};
 canvas.onclick=()=>{if(renderer&&document.pointerLockElement!==canvas)canvas.requestPointerLock();};
 $('#red').onclick=()=>{redTarget=1-redTarget;$('#red').textContent=redTarget?'정상 조명 전환':'적색 조명 전환';};
+$('#fog').onclick=()=>{fogEnabled=fogAutoOff||!fogEnabled;fogAutoOff=false;slowSeconds=0;frameAvg=16.7;$('#fog').textContent=fogEnabled?'안개: 약하게':'안개: OFF';$('#fog').setAttribute('aria-pressed',String(fogEnabled));};
 $('#reset').onclick=()=>{s=fresh();keys.clear();};
 document.addEventListener('pointerlockchange',()=>{keys.clear();jump=false;lookSince=performance.now();});
 window.addEventListener('blur',()=>{keys.clear();jump=false;});
