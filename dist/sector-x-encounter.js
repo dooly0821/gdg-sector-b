@@ -9,7 +9,7 @@ export const ATTACKS=Object.freeze([
 ]);
 const C=[-14,63],clamp=(x,a=0,b=1)=>Math.max(a,Math.min(b,x)),wrap=a=>Math.atan2(Math.sin(a),Math.cos(a));
 export const phaseFor=n=>n<20?-1:n<35?0:n<50?1:n<60?2:n<70?3:4;
-export function newEncounter(){return {time:0,phase:-1,next:Infinity,attack:null,seq:0,hp:100,hits:0,combo:false,lastHit:'',finished:false};}
+export function newEncounter(){return {time:0,phase:-1,next:Infinity,attack:null,seq:0,hp:100,hits:0,combo:false,lastHit:'',finished:false,lastVisible:null};}
 function start(s,p,id){
  const def=ATTACKS[id-1],a=Math.atan2(p.x-C[0],p.z-C[1]);
  const sweep=(id===2||id===4)?a-1.25:a;
@@ -34,18 +34,19 @@ export function attackHit(a,p,oldProgress,progress){
 export function stepEncounter(s,dt,p,delivered){
  const phase=phaseFor(delivered);if(phase<0||s.finished)return s;
  s.time+=clamp(dt,0,.05);
+ if(!p.hidden&&!p.dead)s.lastVisible={x:p.x,y:p.y,z:p.z};
  if(phase===4){s.finished=true;s.attack=null;return s;}
  if(phase!==s.phase){s.phase=phase;if(!Number.isFinite(s.next))s.next=s.time+8;else if(!s.attack)s.next=Math.min(s.next,s.time+4);}
  if(s.hp<=0)return s;
  if(!s.attack&&s.time>=s.next){
   const pool=phase===0?[1,2,3]:phase===1?[1,2,3,4]:[1,2,3,4,5];
-  start(s,p,pool[s.seq++%pool.length]);
+  start(s,s.lastVisible??{x:-14,y:0,z:83},pool[s.seq++%pool.length]);
  }
  const a=s.attack;if(!a)return s;
  const age=s.time-a.start,old=a.progress;
- if(age<a.warn){a.stage='warn';a.progress=0;}
+ if(age<a.warn){a.stage='warn';a.progress=0;a.warningProgress=clamp(age/a.warn);}
  else if(age<a.warn+a.active){
-  a.stage='active';a.progress=clamp((age-a.warn)/a.active);
+  a.stage='active';a.warningProgress=1;a.progress=clamp((age-a.warn)/a.active);
   if(!a.hit&&attackHit(a,p,old,a.progress)){a.hit=true;s.hp=Math.max(0,s.hp-(phase===3?45:phase===2?35:30));s.hits++;s.lastHit=a.name;}
  }else{
   a.stage='recover';a.progress=1;
@@ -60,4 +61,13 @@ export function stepEncounter(s,dt,p,delivered){
 export function attackVisual(s){
  const a=s.attack;if(!a||a.stage==='recover'||s.hp<=0||s.finished)return null;
  return {info:[a.id,a.stage==='active'?2:1,a.progress,a.angle],target:[a.x,a.floor,a.z,0]};
+}
+
+// Purely visual falling freight; same locked target as the hit test. Three
+// instances, no colliders or rigid-body state. Begins during final warning second.
+export function fallingCargo(s){
+ const a=s.attack;if(!a||a.id!==3||s.hp<=0||a.stage==='recover')return [];
+ const age=s.time-a.start;if(age<a.warn-1.05||age>a.warn+.25)return [];
+ const t=clamp((age-(a.warn-1.05))/1.05),height=9*(1-t*t);
+ return [[0,0],[5,3],[-5,-3]].map(([dx,dz],i)=>({x:a.x+dx,y:a.floor+.75+height,z:a.z+dz,yaw:i*.7+t*.3}));
 }
