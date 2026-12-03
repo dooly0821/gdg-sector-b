@@ -15,6 +15,7 @@ export function newEncounter(seed=(Math.random()*4294967296)>>>0){return {seed:s
 // One floor index for both rendering and player damage. Stair transitions
 // are assigned to the nearest deck by foot height.
 export const floorIndex=y=>Math.max(0,Math.min(2,Math.round(y/4.5)));
+export const FLOOR_ROLES=Object.freeze(['지상 배송 · 넓은 바닥','층간 이동 · 중층 배송','상층 배송 · 외곽 통로']);
 export const FLOOR_PATTERNS=Object.freeze([
  [{id:1,name:'지상 충격파'},{id:3,name:'지상 화물 분출'},{id:2,name:'바닥 가르기'}],
  [{id:4,name:'캣워크 절단'},{id:2,name:'중층 손 휘두르기'},{id:5,name:'중층 복도 압박'}],
@@ -44,7 +45,25 @@ export function buildAttack(p,phase,seq,time,combo=false,seed=0,last=null,hardco
  });
  const first=zones[0];return {...first,zones,name:purge?'전층 말살 검수':multi?(floors.length===3?'전층 동시 검수':'다층 동시 검수'):first.name,start:time,hit:false,progress:0,stage:'warn',warn:Math.max(...zones.map(z=>z.warn)),active:Math.max(...zones.map(z=>z.active)),recover:Math.max(...zones.map(z=>z.recover))};
 }
-function start(s,p,phase){s.attack=buildAttack(p,phase,s.seq++,s.time,s.combo,s.seed,s.lastZones,s.hardcore===true,s.balanceV2===true);s.lastZones=s.attack.zones.map(z=>({floorIndex:z.floorIndex,id:z.id}));}
+// One optional first-form combo, kept in the open south ground approach.
+// Both beats use existing zone visuals, damage and separate attack-sequence ACKs.
+export const COMBO_ANCHOR=Object.freeze({x:-14,z:87});
+function comboAttack(beat,time){
+ const first=beat===1,id=first?4:3,zone={...ATTACKS[id-1],...COMBO_ANCHOR,comboBeat:beat,
+  name:first?'엇박 1/2 · 수평 절단':'엇박 2/2 · 고정 낙하',
+  warn:first?3.9:2.7,active:first?2.5:.85,recover:first?.55:3.8,
+  floor:0,floorIndex:0,angle:first?-.18:0,damageScale:first?.7:.55};
+ return {...zone,zones:[zone],start:time,hit:false,progress:0,stage:'warn'};
+}
+function setAttack(s,a){s.attack=a;s.lastZones=a.zones.map(z=>({floorIndex:z.floorIndex,id:z.id}));}
+function start(s,p,phase){
+ const seq=s.seq++;
+ // Never add the new combo to an upper catwalk or replace the existing purge slot.
+ const eligible=s.hardcore===true&&phase===0&&seq%4===2&&Math.abs(p.y)<.65&&p.z>=86&&p.z<=92&&p.x>=-18&&p.x<=-10;
+ setAttack(s,eligible?comboAttack(1,s.time):buildAttack(p,phase,seq,s.time,s.combo,s.seed,s.lastZones,s.hardcore===true,s.balanceV2===true));
+}
+// A follow-up cannot take advantage of an ongoing knockback or slow.
+export const comboFollowUpBlocked=(attack,hitState)=>attack?.comboBeat===2&&!!hitState?.impact;
 export function activeZone(a,p){return a?.zones?.find(z=>z.floorIndex===floorIndex(p.y))??(!a?.zones&&a&&floorIndex(a.floor??0)===floorIndex(p.y)?a:null);}
 export function zoneProgress(a,z,progress){return clamp(progress*a.active/z.active);}
 
@@ -128,11 +147,13 @@ export function stepEncounter(s,dt,p,delivered){
  if(age<a.warn){a.stage='warn';a.progress=0;a.warningProgress=clamp(age/a.warn);}
  else if(age<a.warn+a.active){
   a.stage='active';a.warningProgress=1;a.progress=clamp((age-a.warn)/a.active);
-  if(!a.hit&&s.hitGrace<=0&&attackHit(a,p,old,a.progress)){const z=activeZone(a,p);if(z){a.hit=true;applyHit(s,makeImpact(z.id,phase,p,{...z,name:(z.floorIndex+1)+'F '+z.name}));}}
+  if(!a.hit&&s.hitGrace<=0&&!comboFollowUpBlocked(a,s)&&attackHit(a,p,old,a.progress)){const z=activeZone(a,p);if(z){a.hit=true;applyHit(s,makeImpact(z.id,phase,p,{...z,name:(z.floorIndex+1)+'F '+z.name}));}}
  }else{
   a.stage='recover';a.progress=1;a.recoveryProgress=clamp((age-a.warn-a.active)/a.recover);
   if(age>=a.warn+a.active+a.recover){
    s.attack=null;
+   if(a.comboBeat===1&&phase<2){s.seq++;setAttack(s,comboAttack(2,s.time));return s;}
+   if(a.comboBeat===2){s.combo=false;s.next=s.time+4;return s;}
    if(phase===3&&!s.combo&&randomFor(s.seed,s.seq,71)<.62){s.combo=true;s.next=s.time+(1.5+randomFor(s.seed,s.seq,72)*1.5)/(s.balanceV2?1.2:1);}
    else{s.combo=false;const min=(s.hardcore?[5,3.5,1.4,.8]:[12,8,4.5,3])[phase],spread=(s.hardcore?[3,2,1.5,1.2]:[12,9,6,5])[phase];s.next=s.time+(min+randomFor(s.seed,s.seq,73)*spread)/(s.balanceV2?1.2:1);}
   }
@@ -168,7 +189,7 @@ export function dodgeTip(s,f){
  const a=s.attack;if(!a||a.stage==='recover'||s.hp<=0||s.finished)return null;
  const z=(a.zones??[a]).find(z=>floorIndex(z.floor)===f);
  if(!z||a.stage==='active'&&a.progress*a.active>=z.active)return {safe:true,name:'현재 층 스킬 피해 없음',text:'다른 층 공격 중입니다. 몸체 접촉에는 주의하세요.',active:false};
- return {safe:false,id:z.id,label:ATTACK_LABELS[z.id],name:z.name,text:DODGE_TIPS[z.id],active:a.stage==='active',remaining:Math.max(0,a.warn-(s.time-a.start))};
+ return {safe:false,id:z.id,label:ATTACK_LABELS[z.id],name:z.name,text:z.comboBeat===1?'C로 앉거나 위험 띠 밖으로 이동. 이어서 바닥 원이 따로 예고됩니다.':z.comboBeat===2?'이미 표시된 원 밖에 머무르세요. 발판이나 점프가 없어도 피할 수 있습니다.':DODGE_TIPS[z.id],active:a.stage==='active',remaining:Math.max(0,a.warn-(s.time-a.start))};
 }
 export function floorWarning(s,f){
  const a=s.attack;if(!a||a.stage==='recover'||s.hp<=0||s.finished)return {danger:false,text:'대기'};

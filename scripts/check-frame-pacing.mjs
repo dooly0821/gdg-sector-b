@@ -35,3 +35,6 @@ await import('./check-sector-x-handoff.mjs');
 await import('./check-contact-ray.mjs');
 
 await import('./check-hot-loop-parity.mjs');
+
+await import('./check-climb-footing.mjs');
+await import('./check-sector-x-ground-combo.mjs');
