@@ -16,8 +16,8 @@ const alive=p=>p.hp>0;
 const players=r=>Object.values(r.players);
 function spawn(slot){return {x:X_SPAWN[0]+(slot-1.5)*.85,y:0,z:X_SPAWN[2],yaw:0,pitch:0,vx:0,vy:0,vz:0,grounded:true,bodyHeight:1.7,elapsed:0,steps:0,carried:-1};}
 function add(r,now,name){const slot=[0,1,2,3].find(i=>!players(r).some(p=>p.slot===i));check(slot!==undefined,'방이 가득 찼습니다.',409);check(typeof name==='string'&&name.trim().length>=2&&name.trim().length<=12,'닉네임은 2~12자입니다.');name=name.trim();check(!players(r).some(p=>p.name.toLowerCase()===name.toLowerCase()),'중복 닉네임입니다.',409);
- const p={id:rand(6),token:rand(24),slot,name,state:spawn(slot),hp:100,hits:0,impact:null,hitGrace:0,lastHit:'',contactCooldown:0,frameAck:0,frameAccepted:0,pending:[],motionMode:false,lastSeen:now,lastInput:now,seq:0,useAck:0,keys:[],jump:false,ready:false,carry:null,revive:0};r.players[p.id]=p;if(!r.host)r.host=p.id;return p;}
-export function createXRoom(code,now,name,seed){const r={code,epoch:rand(12),host:null,phase:'lobby',players:{},lastTick:now,revision:0,elapsed:0,debt:0,delivered:0,goal:70,lockers:createXLockerState(),cargo:X_CARGO_PICKUPS.map(p=>({...p,ready:0})),encounter:newEncounter(seed),evolution:newEvolution(),hitIds:[],lastAttackSeq:0,motion1:newBossMotion(),motion2:newBossMotion(),tickCount:0,bossForm:0};r.encounter.next=null;const p=add(r,now,name);return {room:r,player:p};}
+ const p={id:rand(6),token:rand(24),slot,name,state:spawn(slot),hp:100,hits:0,impact:null,hitGrace:0,lastHit:'',contactCooldown:0,warnAck:0,frameAck:0,frameAccepted:0,pending:[],motionMode:false,lastSeen:now,lastInput:now,seq:0,useAck:0,keys:[],jump:false,ready:false,carry:null,revive:0};r.players[p.id]=p;if(!r.host)r.host=p.id;return p;}
+export function createXRoom(code,now,name,seed){const r={code,epoch:rand(12),host:null,phase:'lobby',players:{},lastTick:now,revision:0,elapsed:0,debt:0,delivered:0,goal:70,shared:{},lockers:createXLockerState(),cargo:X_CARGO_PICKUPS.map(p=>({...p,ready:0})),encounter:newEncounter(seed),evolution:newEvolution(),hitIds:[],lastAttackSeq:0,motion1:newBossMotion(),motion2:newBossMotion(),tickCount:0,bossForm:0};r.encounter.next=null;const p=add(r,now,name);return {room:r,player:p};}
 const hidden=(r,p)=>!!(xLockerHidden(p.state,r.lockers)||xShelfHidden(p.state,world.blocks));
 function drop(r,p){if(p.carry!==null){const c=r.cargo.find(x=>x.id===p.carry);if(c)c.ready=Math.min(c.ready,r.elapsed);p.carry=null;}}
 function remove(r,p){drop(r,p);delete r.players[p.id];if(r.host===p.id)r.host=players(r).sort((a,b)=>a.slot-b.slot)[0]?.id??null;if(!r.host)r.phase='closed';else if(r.phase==='loading'&&players(r).length<2)r.phase='lobby';}
@@ -54,7 +54,7 @@ function tick(r){r.elapsed+=DT;r.tickCount=(r.tickCount??0)+1;
   if(p.state.y<-.5){const elapsed=p.state.elapsed;drop(r,p);p.state=spawn(p.slot);p.state.elapsed=elapsed;}
  }
  for(const p of players(r).filter(p=>!alive(p))){const helper=players(r).some(a=>alive(a)&&a.keys.includes('KeyE')&&!(a.impact&&a.impact.age<a.impact.staggerTime)&&Math.abs(a.state.y-p.state.y)<.65&&Math.hypot(a.state.x-p.state.x,a.state.z-p.state.z)<1.5);p.revive=helper?p.revive+DT:0;if(p.revive>=1.7){p.hp=50;p.hitGrace=3;p.revive=0;p.impact=null;}}
- if(r.delivered>=r.goal){r.phase='complete';r.encounter.attack=null;r.encounter.finished=true;return;}
+ if(r.delivered>=r.goal){r.phase='complete';r.encounter.attack=null;r.encounter.finished=true;for(const p of players(r)){p.keys=[];p.pending=[];p.frameAck=p.frameAccepted;}return;}
  if(!players(r).some(alive)){r.phase='failed';r.encounter.attack=null;return;}
  if(r.delivered<20)return;
  const was=r.evolution.active,v=stepEvolution(r.evolution,DT,r.delivered,true),e=r.encounter;
@@ -69,7 +69,9 @@ function tick(r){r.elapsed+=DT;r.tickCount=(r.tickCount??0)+1;
   if(e.seq!==r.lastAttackSeq){r.lastAttackSeq=e.seq;r.hitIds=[];}
   const a=e.attack;
   if(a?.stage==='active'||before?.stage==='recover'&&old<1){
-   const attack=a??before;if(attack){for(const p of players(r)){if(!alive(p)||p.hitGrace>0||r.hitIds.includes(p.id))continue;const pose={...p.state,hidden:hidden(r,p),covered:behindLocker(p.state,cover)};if(attackHit(attack,pose,attack===before?old:0,attack.progress)){const z=activeZone(attack,pose);if(z){r.hitIds.push(p.id);hit(r,p,z);finishDown(r,p);}}}}
+   const attack=a??before;if(attack){for(const p of players(r)){if(!alive(p)||p.hitGrace>0||r.hitIds.includes(p.id))continue;
+    // In preview, an unacknowledged warning protects the client from a late hit.
+    if(p.motionMode&&p.warnAck!==e.seq)continue;const pose={...p.state,hidden:hidden(r,p),covered:behindLocker(p.state,cover)};if(attackHit(attack,pose,attack===before?old:0,attack.progress)){const z=activeZone(attack,pose);if(z){r.hitIds.push(p.id);hit(r,p,z);finishDown(r,p);}}}}
   }
   if(e.next===Infinity)e.next=null;
  }
@@ -83,11 +85,11 @@ export function advanceXRoom(r,now){now=Math.max(r.lastTick,now);const delta=Mat
  if(r.phase!=='playing')return;
  r.debt=Math.min(.25,r.debt+delta);const steps=Math.min(15,Math.floor((r.debt+1e-9)/DT));r.debt=Math.max(0,r.debt-steps*DT);for(let i=0;i<steps&&r.phase==='playing';i++)tick(r);
 }
-export function xSnapshot(r,p){return {room:r.code,phase:r.phase,host:r.host,you:p.id,revision:r.revision,serverTime:r.lastTick,elapsed:r.elapsed,delivered:r.delivered,goal:r.goal,ack:p.seq,frameAck:p.frameAck,frameAccepted:p.frameAccepted,useAck:p.useAck,bossPose:compactPose(r),players:players(r).map(a=>({id:a.id,name:a.name,slot:a.slot,ready:a.ready,hp:a.hp,carry:a.carry,revive:a.revive,...a.state})),self:{...p.state,hp:p.hp,hits:p.hits,impact:p.impact,lastHit:p.lastHit,carry:p.carry,hitGrace:p.hitGrace},lockers:r.lockers,cargo:r.cargo,attack:r.encounter.attack,attackTime:r.encounter.time,attackSeq:r.encounter.seq,evolution:r.evolution};}
+export function xSnapshot(r,p){return {room:r.code,phase:r.phase,host:r.host,you:p.id,revision:r.revision,serverTime:r.lastTick,elapsed:r.elapsed,delivered:r.delivered,goal:r.goal,ack:p.seq,frameAck:p.frameAck,frameAccepted:p.frameAccepted,useAck:p.useAck,bossPose:compactPose(r),players:players(r).map(a=>({id:a.id,name:a.name,slot:a.slot,ready:a.ready,hp:a.hp,carry:a.carry,revive:a.revive,hidden:hidden(r,a),...a.state})),self:{...p.state,hp:p.hp,hits:p.hits,impact:p.impact,lastHit:p.lastHit,carry:p.carry,hitGrace:p.hitGrace},lockers:r.lockers,cargo:r.cargo,attack:r.encounter.attack,attackTime:r.encounter.time,attackSeq:r.encounter.seq,evolution:r.evolution};}
 export function operateXRoom(r,b,now,hostAuthorized=false){check(r&&r.phase!=='closed','방을 찾을 수 없습니다.',404);
  if(b.op==='join'){advanceXRoom(r,now);check(r.phase==='lobby','이미 게임이 시작되었습니다.',409);const p=add(r,now,b.nickname);r.revision++;return {token:p.token,snapshot:xSnapshot(r,p)};}
  const p=players(r).find(p=>p.token===b.token);check(p,'방 인증 만료',401);p.lastSeen=now;
- if(b.op==='sync'&&r.phase==='playing'&&alive(p)&&Array.isArray(b.frames)&&Number.isSafeInteger(b.seq)&&b.seq>p.seq){p.motionMode=true;p.lastInput=now;if(b.stop===true){p.pending=[];p.keys=[];p.jump=false;const fence=Number.isSafeInteger(b.fence)?Math.max(p.frameAccepted,b.fence):p.frameAccepted;p.frameAck=p.frameAccepted=fence;}else{for(const raw of b.frames.slice(0,X_MAX_BATCH)){const frame=decodeXMotion(raw);if(!frame||frame.seq<=p.frameAccepted)continue;if(frame.seq!==p.frameAccepted+1)break;p.pending.push(raw);p.frameAccepted=frame.seq;}if(p.pending.length>X_MAX_QUEUE){const stale=p.pending.splice(0,p.pending.length-X_MAX_QUEUE);p.frameAck=stale.at(-1)[0];}}}
+ if(b.op==='sync'&&r.phase==='playing'&&alive(p)&&Array.isArray(b.frames)&&Number.isSafeInteger(b.seq)&&b.seq>p.seq){p.motionMode=true;p.lastInput=now;if(r.encounter.attack?.stage==='warn'&&b.observedAttack===r.encounter.seq&&r.encounter.time-r.encounter.attack.start<=r.encounter.attack.warn-.65)p.warnAck=b.observedAttack;if(b.stop===true){p.pending=[];p.keys=[];p.jump=false;const fence=Number.isSafeInteger(b.fence)?Math.max(p.frameAccepted,Math.min(b.fence,p.frameAccepted+180)):p.frameAccepted;p.frameAck=p.frameAccepted=fence;}else{for(const raw of b.frames.slice(0,X_MAX_BATCH)){const frame=decodeXMotion(raw);if(!frame||frame.seq<=p.frameAccepted)continue;if(frame.seq!==p.frameAccepted+1)break;p.pending.push(raw);p.frameAccepted=frame.seq;}if(p.pending.length>X_MAX_QUEUE){const stale=p.pending.splice(0,p.pending.length-X_MAX_QUEUE);p.frameAck=stale.at(-1)[0];}}}
  advanceXRoom(r,now);check(r.players[p.id],'방 인증 만료',401);
  if(b.op==='leave'){remove(r,p);r.revision++;return {left:true};}
  if(b.op==='start'){check(r.host===p.id&&hostAuthorized,'방장 인증이 필요합니다.',403);check(r.phase==='lobby'&&players(r).length>=2,'최소 2인 대기실에서 시작하세요.',409);r.phase='loading';for(const a of players(r))a.ready=false;}
