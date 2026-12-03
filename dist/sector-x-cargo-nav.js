@@ -5,7 +5,7 @@ export function cargoWaypoints(player,stock,elapsed){
  return (stock??[]).filter(p=>[p.x,p.y,p.z,p.ready].every(Number.isFinite)).map(p=>{
   const dx=p.x-player.x,dz=p.z-player.z,dy=p.y-player.y,targetFloor=Math.max(1,Math.min(3,Math.round(p.y/4.5)+1));
   const angle=Math.atan2(-dx,-dz)-(Number.isFinite(player.yaw)?player.yaw:0);
-  return {id:p.id,x:p.x,z:p.z,floor:targetFloor,sameFloor:floor===targetFloor,distance:Math.hypot(dx,dy,dz),angle:Math.atan2(Math.sin(angle),Math.cos(angle)),available:p.ready<=elapsed,wait:Math.max(0,Math.ceil(p.ready-elapsed))};
+  return {id:p.id,x:p.x,z:p.z,floor:targetFloor,sameFloor:floor===targetFloor,distance:Math.hypot(dx,dy,dz),angle:Math.atan2(Math.sin(angle),Math.cos(angle))||0,available:p.ready<=elapsed,wait:Math.max(0,Math.ceil(p.ready-elapsed))};
  }).sort((a,b)=>Number(b.available)-Number(a.available)||a.distance-b.distance||a.id-b.id);
 }
 export function drawCargoMarkers(g,points,currentFloor,tx,tz){
