@@ -27,6 +27,7 @@ import {createScene,CONFIG,PARCELS,DOCK,newShift,step,forward,nextTarget,handlin
 import {PHYSICS} from "./movement.js?v=20261204-expert-rail";
 import {LOCKER_DOOR_GROUP,TEAM_WORKER_GROUP,workerLegLayers,rigs,beginHandling,advanceHandling,choreography,toggleFlashlight,updateViewmodel} from './handling.js';
 import {Renderer} from './renderer.js';
+const COOP_START_MOVE_KEYS=new Set(['KeyW','KeyA','KeyS','KeyD','ShiftLeft','ShiftRight','KeyC']);
 const $=s=>document.querySelector(s),canvas=$('#world'),keys=new Set(),icon=i=>'<svg aria-hidden="true"><use href="#i-'+i+'"/></svg>';
 let coop=null,soloSession=null,coopStarting=false,coopEnding=false,coopAwaitingStart=false,coopEventSeq=0,coopError='',coopBusy=false;
 let spectateId=null,spectateCamera=null;
@@ -182,7 +183,7 @@ function returnCoopLobby(){
 function enterReadyCoop(snap){
  if(!coopAwaitingStart||mode!=='loading')return false;
  if(snap?.phase==='playing'){
-  coopAwaitingStart=false;$('#loading').hidden=true;resume();say('팀원 준비 완료 · 공동 배송 근무 시작',4);return true;
+  coopAwaitingStart=false;if(document.hidden||!document.hasFocus())keys.clear();$('#loading').hidden=true;resume();say('팀원 준비 완료 · 공동 배송 근무 시작',4);return true;
  }
  if(['complete','failed'].includes(snap?.phase)){
   coopAwaitingStart=false;$('#loading').hidden=true;$('#play').hidden=true;mode='paused';teamResult(snap);return true;
@@ -590,6 +591,9 @@ document.addEventListener('keydown',e=>{
  if(e.code==='Enter'&&!$('#modal').hidden&&pane==='coop'&&!coop&&document.activeElement?.id==='coop-nickname'){e.preventDefault();if(selectedServer)coopConnect(selectedServer);return;}
  if(e.code==='Escape'){if(e.repeat)return;e.preventDefault();if(mode==='game'){pauseShift();}else if(mode==='loading'&&coopAwaitingStart){toMenu();}else if(!$('#modal').hidden){closePane();}return;}
  if(mode==='game'&&blockGameplayShortcut(e)){e.preventDefault();e.stopPropagation();return;}
+ // A held movement key can begin while the last teammate is still loading.
+ // Keep only movement state, never a jump/slide/use action from the wait UI.
+ if(mode==='loading'&&coopStarting&&!document.hidden&&document.hasFocus()&&!e.isComposing&&!e.ctrlKey&&!e.altKey&&!e.metaKey&&COOP_START_MOVE_KEYS.has(e.code)){e.preventDefault();keys.add(e.code);return;}
  if(mode!=='game'||document.hidden||!document.hasFocus())return;if(coopStarting&&session?.failed){if(['ArrowLeft','ArrowRight','KeyA','KeyD','KeyQ','KeyE','Space'].includes(e.code)){e.preventDefault();if(!e.repeat)switchSpectator(['ArrowLeft','KeyA','KeyQ'].includes(e.code)?-1:1);}else if(e.code==='KeyM'&&!e.repeat){session.mapExpanded=!session.mapExpanded;$('#play').classList.toggle('map-expanded',session.mapExpanded);}return;}if(['Space','KeyW','KeyA','KeyS','KeyD','KeyE','KeyQ','KeyC','ShiftLeft','ShiftRight','ArrowRight','ArrowLeft','ArrowUp','ArrowDown'].includes(e.code))e.preventDefault();
  if(e.code==='KeyM'){e.preventDefault();if(!e.repeat){session.mapExpanded=!session.mapExpanded;$('#play').classList.toggle('map-expanded',session.mapExpanded);}return;}
  if(e.code==='F3'){e.preventDefault();if(!e.repeat)session.showTraversal=!session.showTraversal;return;}
@@ -617,7 +621,7 @@ function primaryAction(locked){
 function pointer(e){if(mode!=='game'||chatOpen||!session||session.failed||e.isTrusted===false||(document.pointerLockElement!==canvas&&(!drag||grabbing))||document.hidden||!document.hasFocus())return;const now=performance.now();if(now<lookReady)return;const stamp=e.timeStamp>1e12?e.timeStamp-performance.timeOrigin:e.timeStamp;const [dx,dy]=guardedLookDelta(lookGuard,e.movementX,e.movementY,settings.sensitivity,now,stamp,last);if(!dx&&!dy)return;session.yaw-=dx;session.yaw=Math.atan2(Math.sin(session.yaw),Math.cos(session.yaw));session.pitch=Math.max(-CONFIG.pitchLimit,Math.min(CONFIG.pitchLimit,session.pitch-dy*(settings.invert?-1:1)));if(coopStarting&&coop){const old=session.lastSentLook??[0,0];if(Math.abs(Math.atan2(Math.sin(session.yaw-old[0]),Math.cos(session.yaw-old[0])))>.10||Math.abs(session.pitch-old[1])>.12){session.lastSentLook=[session.yaw,session.pitch];coop.lookChanged();}}}
 document.addEventListener('mousemove',pointer);canvas.addEventListener('mousedown',e=>{if(mode==='game'&&!chatOpen&&!session?.failed&&e.button===0){e.preventDefault();const locked=document.pointerLockElement===canvas;canvas.focus({preventScroll:true});primaryAction(locked);}});document.addEventListener('mouseup',()=>drag=false);
 // Browser focus/pointer lock loss is not an intentional menu action.
- document.addEventListener('pointerlockchange',()=>{resetLook();if(document.pointerLockElement===canvas)drag=false;else if(mode==='game'&&!chatOpen&&!session?.failed)releaseGameInput();});window.addEventListener('blur',()=>{if(mode==='game')releaseGameInput();});window.addEventListener('focus',()=>{if(mode==='game')resetLook();});document.addEventListener('visibilitychange',()=>{if(mode==='game')releaseGameInput();});canvas.addEventListener('contextmenu',e=>e.preventDefault());
+ document.addEventListener('pointerlockchange',()=>{resetLook();if(document.pointerLockElement===canvas)drag=false;else if(mode==='game'&&!chatOpen&&!session?.failed)releaseGameInput();});window.addEventListener('blur',()=>{if(mode==='game')releaseGameInput();else if(mode==='loading'&&coopStarting)keys.clear();});window.addEventListener('focus',()=>{if(mode==='game')resetLook();});document.addEventListener('visibilitychange',()=>{if(mode==='game')releaseGameInput();else if(mode==='loading'&&coopStarting)keys.clear();});canvas.addEventListener('contextmenu',e=>e.preventDefault());
 canvas.addEventListener('webglcontextlost',e=>{e.preventDefault();pauseShift(false);panel('error','<p>그래픽 연결이 끊어졌습니다. 새로 열어 창고에 다시 접속하세요.</p><div class="panel-actions">'+action('reload','다시 열기',true)+'</div>','그래픽 연결 중단');});
 $('#close').onclick=closePane;$('#pause').onclick=()=>pauseShift();
 document.addEventListener('keydown',e=>{

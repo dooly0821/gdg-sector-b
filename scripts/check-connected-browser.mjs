@@ -6,7 +6,7 @@ const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 const server=spawn(process.execPath,['server/index.mjs'],{env:{...process.env,PORT:'8099',UPSTASH_REDIS_REST_URL:'',UPSTASH_REDIS_REST_TOKEN:'',KV_REST_API_URL:'',KV_REST_API_TOKEN:''},stdio:'inherit'});
 let browser,releaseLastReady=()=>{};const pages=[],errors=[],statuses={},latencies=[];
 const lastReadyGate=new Promise(resolve=>{releaseLastReady=resolve;});
-let withheldReady=false,hostReadyReply=false,hostReadyRetries=0;
+let withheldReady=false,hostReadyReply=false,hostReadyRetries=0,heldOrigin=null;
 try{
  for(let i=0;i<80;i++){try{if((await fetch(base)).ok)break;}catch{}await sleep(100);}
  browser=await chromium.launch({executablePath:process.env.QA_CHROMIUM_PATH||undefined,headless:true,args:['--no-sandbox','--enable-webgl','--use-angle=swiftshader','--enable-unsafe-swiftshader','--disable-background-timer-throttling','--disable-renderer-backgrounding','--disable-backgrounding-occluded-windows']});
@@ -45,6 +45,11 @@ try{
   await pages[0].waitForFunction(()=>qa.state().phase==='loading'&&(qa.state().mode==='game'||document.querySelector('#load-detail').textContent.includes('팀원 준비 대기')),null,{timeout:12000});
   const waiting=await pages[0].evaluate(()=>({mode:qa.state().mode,loading:!document.querySelector('#loading').hidden,locked:document.pointerLockElement===document.querySelector('#world')}));
   assert.deepEqual(waiting,{mode:'loading',loading:true,locked:false},'must not show live controls before all players are ready');
+  const host=pages[0];await host.bringToFront();
+  heldOrigin=await host.evaluate(()=>{const {x,z}=qa.state();return {x,z};});
+  // Playwright's single keydown deliberately sends no OS repeat. The player
+  // holds W during readiness, while another teammate starts moving afterward.
+  await host.keyboard.down('KeyW');
   releaseLastReady();
  }
  await Promise.all(pages.map(p=>p.waitForFunction(()=>window.qa.state().mode==='game'&&(!window.qa.state().phase||window.qa.state().phase==='playing')&&!!window.qa.state().frame,{},{timeout:150000})));
@@ -52,12 +57,19 @@ try{
  console.log('BROWSER_LAYOUT '+JSON.stringify(before.map(x=>({layout:x.layout,worldUpper:x.worldUpper,gl:x.gl}))));
  assert(before.every(x=>x.layout===4&&x.worldUpper&&x.gl),'layout revision 4, connected geometry and WebGL required');
  if(count>1){
-  const host=pages[0];await host.bringToFront();
-  const origin=await host.evaluate(()=>{const {x,z}=qa.state();return {x,z};});
-  await host.keyboard.down('KeyW');
-  try{await host.waitForFunction(o=>{const {x,z}=qa.state();return Math.hypot(x-o.x,z-o.z)>.10;},origin,{timeout:18000});}
-  finally{await host.keyboard.up('KeyW');}
-  console.log('PASS ready barrier, retryable readiness, and first WASD movement for '+count+' players');
+  const host=pages[0];
+  try{
+   // The separate packet-level test checks all healthy peers at every party
+   // size. In the two-client browser case also observe a second renderer
+   // moving; avoid requiring a background 4th software-rendered tab's FPS.
+   if(count===2){
+    const peer=pages[1],peerStart=await peer.evaluate(()=>{const {x,z}=qa.state();return {x,z};});
+    await peer.evaluate(()=>qa.controls(1));
+    await peer.waitForFunction(o=>{const {x,z}=qa.state();return Math.hypot(x-o.x,z-o.z)>.10;},peerStart,{timeout:24000});
+   }
+   await host.waitForFunction(o=>{const {x,z}=qa.state();return Math.hypot(x-o.x,z-o.z)>.10;},heldOrigin,{timeout:25000});
+  }finally{await host.keyboard.up('KeyW');}
+  console.log('PASS team readiness and WASD held before start without key repeat for '+count+' players');
  }
  await Promise.all(pages.map(p=>p.evaluate(()=>qa.measure())));
  const started=performance.now(),frames=pages.map(()=>[]),heaps=pages.map(()=>[]),glErrors=[],lost=[],observations=[];
