@@ -1,0 +1,39 @@
+name: Vercel static function import check
+
+on:
+  pull_request:
+    paths:
+      - 'api/**'
+      - 'server/**'
+      - 'dist/**'
+      - 'scripts/check-vercel-function-imports.mjs'
+      - 'vercel.json'
+      - '.github/workflows/vercel-api-import-check.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  api-imports:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Confirm the repository graph passes and the old failure shape is caught
+        shell: bash
+        run: |
+          set -euo pipefail
+          node --experimental-vm-modules scripts/check-vercel-function-imports.mjs
+          fixture="$(mktemp -d)"
+          mkdir -p "$fixture/api" "$fixture/dist"
+          printf '%s\n' "import '../dist/entry.js';" > "$fixture/api/room.js"
+          printf '%s\n' "import './movement.js?v=20261203-aircontrol';" > "$fixture/dist/entry.js"
+          printf '%s\n' 'export const move = 1;' > "$fixture/dist/movement.js"
+          if node --experimental-vm-modules scripts/check-vercel-function-imports.mjs "$fixture" >"$fixture/result" 2>&1; then
+            echo 'Guard unexpectedly accepted a cache query reachable from an API'; exit 1
+          fi
+          grep -F 'cache-busting query/fragment in server graph' "$fixture/result"
+          printf '%s\n' "import './movement.js';" > "$fixture/dist/entry.js"
+          node --experimental-vm-modules scripts/check-vercel-function-imports.mjs "$fixture"

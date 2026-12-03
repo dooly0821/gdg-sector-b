@@ -1,6 +1,6 @@
 {
   "framework": null,
-  "buildCommand": "node scripts/check-haunt-release.mjs",
+  "buildCommand": "node --experimental-vm-modules scripts/check-vercel-function-imports.mjs && node scripts/check-haunt-release.mjs",
   "installCommand": "",
   "outputDirectory": "dist",
   "regions": [
