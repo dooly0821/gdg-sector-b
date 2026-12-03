@@ -9,11 +9,14 @@ export function nearbyBlocks(blocks,x,z){
  if(!cells.has(key))cells.set(key,blocks.filter(b=>b[2]>=cx*4-3&&b[0]<=cx*4+7&&b[3]>=cz*4-3&&b[1]<=cz*4+7));
  return cells.get(key);
 }
+// Boxes store horizontal bounds first, then vertical bounds. Reuse the
+// coordinate mapping for every collision ray instead of allocating per ray.
+const CONTACT_MIN=[0,4,1],CONTACT_MAX=[2,5,3];
 // Segment vs. padded box, in world metres. Return the first hit fraction.
 export function traceBox(a,b,box,pad=0){
  let enter=0,leave=1;
- for(const [i,lo,hi] of [[0,0,2],[1,4,5],[2,1,3]]){
-  const delta=b[i]-a[i],min=box[lo]-pad,max=box[hi]+pad;
+ for(let i=0;i<3;i++){
+  const delta=b[i]-a[i],min=box[CONTACT_MIN[i]]-pad,max=box[CONTACT_MAX[i]]+pad;
   if(Math.abs(delta)<1e-8){if(a[i]<min||a[i]>max)return Infinity;continue;}
   const t=(min-a[i])/delta,u=(max-a[i])/delta;
   enter=Math.max(enter,Math.min(t,u));leave=Math.min(leave,Math.max(t,u));
