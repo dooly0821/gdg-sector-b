@@ -48,10 +48,10 @@ import {STORY,newStory,stepStory,cueBossAction} from './sector-x-story.js?v=2026
 import {SectorXEyes,eyeFrame,horrorTremor} from './sector-x-horror-fx.js';
 import {SectorXStrikeFX,strikeSegments} from './sector-x-strike-fx.js';
 import {SectorXSmoke,smokeFrame,alarmStrength,alarmLamp} from './sector-x-smoke.js';
-import {newEncounter,stepEncounter,attackVisual,fallingCargo,tickImpact,stepBodyContact,floorWarning,floorIndex,dodgeTip,behindLocker} from './sector-x-encounter.js?v=20261203-boss2';
+import {newEncounter,stepEncounter,attackVisual,fallingCargo,tickImpact,stepBodyContact,floorWarning,FLOOR_ROLES,floorIndex,dodgeTip,behindLocker} from './sector-x-encounter.js?v=20261204-combo';
 import {SectorXBoss,BOSS_ASSET,BOSS_SECOND_ASSET,awakenBoss,updateBossMotion,updateAwakenedMotion,newEvolution,stepEvolution,newBossMotion,EVOLUTION_SECONDS} from './sector-x-boss.js';
 import {nearbyBodyCells,solidBodyCells,touchingBody} from './sector-x-body.js';
-import {move,PHYSICS} from './sector-x-movement.js?v=20261203-aircontrol';
+import {move,PHYSICS} from './sector-x-movement.js?v=20261204-footing';
 import {World,basis} from './world.js';
 import {createSectorX,buildXDoor,X_BOUNDS,X_CENTER,X_SPAWN,X_LOCKERS,X_SHELTERS,X_BAYS,X_CARGO_PICKUPS,xDeliveryTarget,X_FLIGHTS,createXLockerState,xDoorBlocks,xDoorLayers,xLockerTarget,useXLocker,advanceXLockers,xLockerHidden,xShelfHidden} from './sector-x-map.js';
 const $=s=>document.querySelector(s);const loading=createSectorXLoading();loading.update(1,'구역 접근 권한 확인 중…');let accessOK=false;try{accessOK=(await progressRequest('status')).hellUnlocked===true;}catch{}if(!accessOK){document.body.classList.add('sectorAccessDenied');$('#load').textContent='접근 코드 인증이 필요합니다. 메인 메뉴에서 인증한 뒤 입장하세요.';loading.fail('접근 코드 인증이 필요합니다. 메인 메뉴에서 인증한 뒤 입장하세요.');throw Error('SECTOR X access denied');}
@@ -193,7 +193,7 @@ function frame(now){
  if(strikeFX&&!evolution.active)strikeFX.draw(strikeSegments(encounter),renderer.vp);
  if(smoke&&encounter.hp>0)smoke.draw(smokeFrame(boss?.motion,evolution,eye,renderer.quality,f,renderScale),renderer.vp,f);
  if(eyeFX&&encounter.hp>0&&!encounter.finished)eyeFX.draw(eyeFrame(displayBoss,{...s,hidden:!!(xLockerHidden(s,states)||xShelfHidden(s,world.blocks))},evolution),renderer.vp,f);
- if(now-mapAt>100){mapAt=now;map();updateDodge();for(let i=0;i<3;i++){const w=floorWarning(encounter,i),el=$('#floor'+i);el.textContent=(i+1)+'F'+(floorIndex(s.y)===i?' [현재]':'')+' · '+w.text;el.className=w.danger?(w.active?'active':'danger'):'';}const hidden=xLockerHidden(s,states)||xShelfHidden(s,world.blocks);$('#status').textContent=(hidden?'은신 판정 성공 · ':behindLocker(s,coverWalls)?'캐비넷 엄폐 · ':'')+'높이 '+s.y.toFixed(2)+'m · '+Math.hypot(s.vx,s.vz).toFixed(1)+'m/s · FPS '+Math.round(1000/Math.max(1,perfState.frameAverage??16.7))+' · 해상도 '+Math.round(renderScale*100)+'%';
+ if(now-mapAt>100){mapAt=now;map();updateDodge();for(let i=0;i<3;i++){const w=floorWarning(encounter,i),el=$('#floor'+i);el.textContent=(i+1)+'F'+(floorIndex(s.y)===i?' [현재]':'')+' · '+(w.danger?w.text:FLOOR_ROLES[i]+(w.text==='대기'?'':' · 타층 공격'));el.className=w.danger?(w.active?'active':'danger'):'';}const hidden=xLockerHidden(s,states)||xShelfHidden(s,world.blocks);$('#status').textContent=(hidden?'은신 판정 성공 · ':behindLocker(s,coverWalls)?'캐비넷 엄폐 · ':'')+'높이 '+s.y.toFixed(2)+'m · '+Math.hypot(s.vx,s.vz).toFixed(1)+'m/s · FPS '+Math.round(1000/Math.max(1,perfState.frameAverage??16.7))+' · 해상도 '+Math.round(renderScale*100)+'%';
  if(boss?.motion.active)$('#bossStatus').textContent='집하 '+delivered+'/70 · '+(evolution.active?'2차 각성 진행 '+Math.round(evolution.age/EVOLUTION_SECONDS*100)+'%':evolution.completed?'29m 진화체 · '+second.motion.gesture:boss.motion.gesture)+' · '+(displayBoss?.motion.target?'주시 중':'감시 중');
  $('#healthFill').style.width=encounter.hp+'%';$('#healthFill').style.filter=encounter.hp<=30?'brightness(.78)':'none';$('#healthValue').textContent=encounter.hp+' / 100';$('#evolveNotice').hidden=!evolution.active||evolution.age>3.2;
  const phase=delivered<20?0:delivered<35?1:delivered<50?2:delivered<60?3:4;

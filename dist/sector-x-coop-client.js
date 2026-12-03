@@ -1,5 +1,5 @@
 // Isolated Sector X beta client. Server owns HP, cargo, attack clocks and physics checkpoints.
-import {encodeXMotion,decodeXMotion,X_MAX_BATCH,X_PREDICTION_LIMIT} from './sector-x-motion.js?v=20261203-aircontrol';
+import {encodeXMotion,decodeXMotion,X_MAX_BATCH,X_PREDICTION_LIMIT} from './sector-x-motion.js?v=20261204-footing';
 import {appendRemote,remoteAt} from './net-smoothing.js';
 import {basis} from './world.js';
 const wait=ms=>new Promise(r=>setTimeout(r,ms));

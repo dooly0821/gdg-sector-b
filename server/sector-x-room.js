@@ -6,7 +6,7 @@ import {X_REVIVE_SECONDS,X_DT,decodeXMotion,stepXMotion,X_MAX_BATCH,X_MAX_QUEUE,
 import {BOSS_CELLS} from '../dist/sector-x-boss-cells.js';
 import {touchingBody} from '../dist/sector-x-body.js';
 import {buildXBodyIndex,queryXBody} from '../dist/sector-x-body-index.js';
-import {newEncounter,stepEncounter,attackHit,activeZone,makeImpact,stepBodyContact,behindLocker} from '../dist/sector-x-encounter.js';
+import {newEncounter,stepEncounter,attackHit,comboFollowUpBlocked,activeZone,makeImpact,stepBodyContact,behindLocker} from '../dist/sector-x-encounter.js';
 import {newEvolution,stepEvolution,newBossMotion,awakenBoss,updateBossMotion,updateAwakenedMotion} from '../dist/sector-x-boss.js';
 const rand=n=>randomBytes(n).toString('hex');
 const fail=(message,status=400)=>{throw Object.assign(new Error(message),{status});};
@@ -90,7 +90,7 @@ function tick(r){r.elapsed+=DT;r.tickCount=(r.tickCount??0)+1;
   if(e.seq!==r.lastAttackSeq){r.lastAttackSeq=e.seq;r.hitIds=[];}
   const a=e.attack;
   if(a?.stage==='active'||a===before&&a?.stage==='recover'&&old<1){
-   const attack=a??before;if(attack){for(const p of players(r)){if(!alive(p)||p.hitGrace>0||r.hitIds.includes(p.id))continue;
+   const attack=a??before;if(attack){for(const p of players(r)){if(!alive(p)||p.hitGrace>0||comboFollowUpBlocked(attack,p)||r.hitIds.includes(p.id))continue;
     // In preview, an unacknowledged warning protects the client from a late hit.
     if(p.motionMode&&p.warnAck!==e.seq)continue;const pose={...p.state,hidden:hidden(r,p),covered:behindLocker(p.state,cover)};if(attackHit(attack,pose,attack===before?old:0,attack.progress)){const z=activeZone(attack,pose);if(z){r.hitIds.push(p.id);hit(r,p,z);finishDown(r,p);}}}}
   }

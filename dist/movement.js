@@ -27,11 +27,11 @@ function overlaps(y,b,z,x,height=P.height){
 }
 // Visual treads and AI/visibility geometry remain unchanged. The player
 // uses a cached, continuous floor across each tagged stair flight.
-const stairCache=new WeakMap();
+const stairCache=new WeakMap(),climbFooting=new WeakSet();
 export function movementBlocks(blocks){
  if(stairCache.has(blocks))return stairCache.get(blocks);
  const groups=new Map(),out=[];
- for(const b of blocks){const meta=b[8];if(!meta?.id){out.push(b);continue;}
+ for(const b of blocks){const meta=b[8];if(!meta?.id){if(b[6]==='climb')climbFooting.add(b);out.push(b);continue;}
   let r=groups.get(meta.id);if(!r){r=[b[0],b[1],b[2],b[3],meta.base??0,meta.top,'stair-ramp',null,meta];groups.set(meta.id,r);out.push(r);}
   else {r[0]=Math.min(r[0],b[0]);r[1]=Math.min(r[1],b[1]);r[2]=Math.max(r[2],b[2]);r[3]=Math.max(r[3],b[3]);}
  }
@@ -193,7 +193,13 @@ function advanceVertical(s,blocks,dt,surface,wasGrounded,existing=null){
  let floor=surface(s.x,s.z,old);
  // Legacy ramp queries include an accessibility margin, not permission to snap upward on a fall.
  if(floor>old+(s.vy<=0?.065:.025))floor=0;
- for(const b of blocks){if(!contact(s.x,s.z,b,P.radius-.035))continue;const top=supportTop(b,s.x,s.z);if((b[6]!=='rail'||railSupport(b,s.x,s.z))&&top<=old+(s.vy<=0?.065:.025)&&top>=floor&&!blocks.some(c=>c!==b&&!existing?.has(c)&&overlaps(top,c,s.z,s.x,s.bodyHeight)&&contact(s.x,s.z,c,P.radius-.002)))floor=top;
+ for(const b of blocks){
+  const bodyContact=contact(s.x,s.z,b,P.radius-.035);
+  // Reuse the legal step reach on fixed climb props, but only if feet were
+  // already at or over the top. Side/overhead collisions keep the old reach.
+  const footOnly=!bodyContact&&b[6]==='climb'&&s.vy<=0&&old>=b[5]&&climbFooting.has(b)&&contact(s.x,s.z,b,P.radius+(wasGrounded?.005:0));
+  if(!bodyContact&&!footOnly)continue;const top=supportTop(b,s.x,s.z);if((b[6]!=='rail'||railSupport(b,s.x,s.z))&&top<=old+(s.vy<=0?.065:.025)&&top>=floor&&!blocks.some(c=>c!==b&&!existing?.has(c)&&overlaps(top,c,s.z,s.x,s.bodyHeight)&&contact(s.x,s.z,c,P.radius-.002)))floor=top;
+  if(!bodyContact)continue;
   const span=b[7]?heightSpan(b,s.x,s.z):0;
   const bottom=Math.min(blockHeight(b,s.z-span,0),blockHeight(b,s.z+span,0));
   if(s.vy>0&&old+s.bodyHeight<=bottom+.012&&next+s.bodyHeight>=bottom){next=Math.min(next,bottom-s.bodyHeight-.002);s.vy=0;}}
