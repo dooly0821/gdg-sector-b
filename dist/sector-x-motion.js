@@ -3,6 +3,7 @@ import {move,PHYSICS} from './sector-x-movement.js';
 import {xDoorBlocks,xLockerHidden,xShelfHidden} from './sector-x-map.js';
 import {tickImpact} from './sector-x-encounter.js';
 import {solidBodyCells} from './sector-x-body.js';
+export const X_REVIVE_SECONDS=1.3;
 export const X_MOTION_HZ=60,X_DT=1/X_MOTION_HZ,X_MAX_BATCH=48,X_MAX_QUEUE=36;
 const keys=['KeyW','KeyA','KeyS','KeyD','KeyC','KeyV','ShiftLeft','ShiftRight','Space','KeyE'];
 export function encodeXMotion(seq,held,yaw,pitch,jump,useSeq=0){let mask=0;for(let i=0;i<keys.length;i++)if(held.has(keys[i]))mask|=1<<i;return [seq,mask,yaw,pitch,jump?1:0,useSeq];}

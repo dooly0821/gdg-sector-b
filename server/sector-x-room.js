@@ -1,7 +1,7 @@
 // Sector X cooperative simulation. Independent of Sector B and its room keys.
 import {randomBytes} from 'node:crypto';
 import {createSectorX,X_SPAWN,X_CARGO_PICKUPS,createXLockerState,xDoorBlocks,xLockerHidden,xShelfHidden,xLockerTarget,useXLocker,advanceXLockers,xDeliveryTarget} from '../dist/sector-x-map.js';
-import {X_DT,decodeXMotion,stepXMotion,X_MAX_BATCH,X_MAX_QUEUE} from '../dist/sector-x-motion.js';
+import {X_REVIVE_SECONDS,X_DT,decodeXMotion,stepXMotion,X_MAX_BATCH,X_MAX_QUEUE} from '../dist/sector-x-motion.js';
 import {BOSS_CELLS} from '../dist/sector-x-boss-cells.js';
 import {touchingBody} from '../dist/sector-x-body.js';
 import {buildXBodyIndex,queryXBody} from '../dist/sector-x-body-index.js';
@@ -27,7 +27,7 @@ function use(r,p){
  if(r.evolution.active)return '각성 중 · 잠시 대기';
  if(p.impact?.age<(p.impact?.staggerTime??0))return '경직 중 · 회복 후 다시 시도';
  const s=p.state;
- if(players(r).some(a=>!alive(a)&&Math.abs(a.state.y-s.y)<.65&&Math.hypot(a.state.x-s.x,a.state.z-s.z)<1.5))return '팀원 구조 · E키 1.7초 유지';
+ if(players(r).some(a=>!alive(a)&&Math.abs(a.state.y-s.y)<.65&&Math.hypot(a.state.x-s.x,a.state.z-s.z)<1.5))return '팀원 구조 · E키 '+X_REVIVE_SECONDS+'초 유지';
  if(hidden(r,p))return useXLocker(s,r.lockers);
  const bay=xDeliveryTarget(s);if(p.carry!==null&&bay){p.carry=null;r.delivered=Math.min(r.goal,r.delivered+1);return '배송 완료 · '+bay.label+' · '+r.delivered+'/'+r.goal;}
  if(p.carry===null){const c=r.cargo.find(c=>c.ready<=r.elapsed&&Math.abs(s.y-c.y)<.65&&Math.hypot(s.x-c.x,s.z-c.z)<2);if(c){p.carry=c.id;c.ready=r.elapsed+8;return '화물 집기 완료';}const l=xLockerTarget(s);if(l)return useXLocker(s,r.lockers,l);}
@@ -61,7 +61,7 @@ function tick(r){r.elapsed+=DT;r.tickCount=(r.tickCount??0)+1;
   if(!p.hp)finishDown(r,p);
   if(p.state.y<-.5){const elapsed=p.state.elapsed;drop(r,p);p.state=spawn(p.slot);p.state.elapsed=elapsed;}
  }
- for(const p of players(r).filter(p=>!alive(p))){const helper=players(r).some(a=>alive(a)&&a.keys.includes('KeyE')&&!(a.impact&&a.impact.age<a.impact.staggerTime)&&Math.abs(a.state.y-p.state.y)<.65&&Math.hypot(a.state.x-p.state.x,a.state.z-p.state.z)<1.5);p.revive=helper?p.revive+DT:0;if(p.revive>=1.7){p.hp=50;p.hitGrace=3;p.revive=0;p.impact=null;}}
+ for(const p of players(r).filter(p=>!alive(p))){const helper=players(r).some(a=>alive(a)&&a.keys.includes('KeyE')&&!(a.impact&&a.impact.age<a.impact.staggerTime)&&Math.abs(a.state.y-p.state.y)<.65&&Math.hypot(a.state.x-p.state.x,a.state.z-p.state.z)<1.5);p.revive=helper?p.revive+DT:0;if(p.revive+1e-9>=X_REVIVE_SECONDS){p.hp=50;p.hitGrace=3;p.revive=0;p.impact=null;}}
  if(r.delivered>=r.goal){r.phase='complete';r.encounter.attack=null;r.encounter.finished=true;for(const p of players(r)){p.keys=[];p.pending=[];p.frameAck=p.frameAccepted;}return;}
  if(!players(r).some(alive)){r.phase='failed';r.encounter.attack=null;return;}
  if(r.delivered<20)return;
