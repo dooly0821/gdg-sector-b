@@ -33,3 +33,5 @@ await import('./check-sector-x-coop.mjs');
 await import('./check-sector-x-handoff.mjs');
 
 await import('./check-contact-ray.mjs');
+
+await import('./check-hot-loop-parity.mjs');

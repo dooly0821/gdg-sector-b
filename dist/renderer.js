@@ -5,6 +5,7 @@ import {defaultFingers} from './hand-motion.js';
 import {CORE} from './annex.js';
 import {geometry} from './geometry.js';
 import {frustumPlanes,boxVisible,sphereVisible} from './render-visibility.js';
+import {lightBuffers,selectRenderLights} from './render-lights.js';
 import {cameraView,perspective,multiply,unit,dot,cross} from './world.js';
 const vs=`#version 300 es
 precision highp float;
@@ -305,9 +306,9 @@ export class Renderer{
   // to avoid placing a light source on the far side of a wall.
   const local=pose.torchLocal?.position??[.325,-.283,-.887],dir=pose.torchLocal?.direction??[-.045,-.025,-1];
   const torch=eye.map((v,i)=>v+right[i]*(local[0]+off[0])+up[i]*(local[1]+off[1])-forward[i]*(local[2]+off[2]));
-  gl.uniform3fv(u.torchPos,torch);gl.uniform3fv(u.torchDir,unit(forward.map((v,i)=>v*(-dir[2])+right[i]*dir[0]+up[i]*dir[1])));gl.uniform1f(u.torchPower,pose.flashlight||0);gl.uniform2fv(u.torchRainbow,pose.torchRainbow??[0,0]);const lampScore=l=>Math.hypot(l[0]-eye[0],l[2]-eye[2])+(1-(pose.gridPower??1))*(l[3]?0:16);const lights=this.lights.map(l=>({l,score:lampScore(l)})).sort((a,b)=>a.score-b.score).slice(0,8).map(v=>v.l);
-  while(lights.length<8)lights.push([0,10000,0,0]);
-  gl.uniform3fv(u.lamps,new Float32Array(lights.flatMap(l=>l.slice(0,3))));gl.uniform1fv(u['lampRed[0]'],new Float32Array(lights.map(l=>l[3]??0)));
+  gl.uniform3fv(u.torchPos,torch);gl.uniform3fv(u.torchDir,unit(forward.map((v,i)=>v*(-dir[2])+right[i]*dir[0]+up[i]*dir[1])));gl.uniform1f(u.torchPower,pose.flashlight||0);gl.uniform2fv(u.torchRainbow,pose.torchRainbow??[0,0]);
+  const lights=selectRenderLights(this.lights,eye,pose.gridPower,this.lightUniforms??=lightBuffers());
+  gl.uniform3fv(u.lamps,lights.positions);gl.uniform1fv(u['lampRed[0]'],lights.red);
   const footprints=(pose.actors??[]).flatMap(actor=>actor.footprint?[actor.footprint]:[]).slice(0,2);
   while(footprints.length<2)footprints.push([0,0,1,0]);
   gl.uniform4fv(u['footprints[0]'],footprints.flat());

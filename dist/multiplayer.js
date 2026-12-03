@@ -21,6 +21,27 @@ const collisionKeys=['cargo','states','parked','deliveryOrder','deliveryBays','l
 function captureMotionWorld(s){return Object.fromEntries(collisionKeys.map(k=>[k,s[k]]));}
 function sameMotionValue(a,b){if(a===b)return true;if(a==null||b==null)return a==null&&b==null;if(typeof a==='number'&&typeof b==='number')return Math.abs(a-b)<1e-7;if(Array.isArray(a)&&Array.isArray(b))return a.length===b.length&&a.every((v,i)=>sameMotionValue(v,b[i]));return false;}
 function sameMotionState(a,b){return !!a&&!!b&&Object.keys({...a,...b}).every(k=>sameMotionValue(a[k],b[k]));}
+// Cargo snapshots are plain JSON from the room API. Compare values directly
+// instead of building two copies of the JSON string on every successful poll.
+export function sameCargoSnapshot(a,b){
+ if(a===b)return true;
+ if(!a||!b||a.length!==b.length)return false;
+ for(let i=0;i<a.length;i++){
+  const x=a[i],y=b[i];
+  if(x===y)continue;
+  if(!x||!y)return false;
+  const keys=Object.keys(x),other=Object.keys(y);
+  if(keys.length!==other.length)return false;
+  for(let k=0;k<keys.length;k++){
+   const key=keys[k];if(key!==other[k])return false;
+   const u=x[key],v=y[key];
+   if(u===v)continue;
+   if(!Array.isArray(u)||!Array.isArray(v)||u.length!==v.length)return false;
+   for(let j=0;j<u.length;j++)if(u[j]!==v[j])return false;
+  }
+ }
+ return true;
+}
 export const retryableAction=e=>!e?.status||[408,423,429,500,502,503,504].includes(e.status);
 export class CoopClient{
  constructor(onState,onError,input){this.onState=onState;this.onError=onError;this.input=input;this.room=null;this.token=null;this.snapshot=null;this.seq=0;this.inputSeq=0;this.queue=[];this.running=false;this.busy=false;this.peers=new Map();this.remoteTracks=new Map();this.motionFrames=[];this.motionSeq=0;this.motionEpoch=null;this.motionAckPose=null;this.enableMotion=false;this.retryNotBefore=0;}
@@ -41,7 +62,7 @@ export class CoopClient{
   const prev=this.snapshot,next=data.snapshot;
   if(prev?.room===next.room&&Number.isFinite(next.inputAck)&&Number.isFinite(prev.inputAck)&&next.inputAck<prev.inputAck)return;
   if(prev?.room===next.room&&prev.phase===next.phase){for(const k of ['states','parked','deliveryOrder','deliveryBays','lockers','powerZones','signals'])if(prev[k]&&next[k]&&JSON.stringify(prev[k])===JSON.stringify(next[k]))next[k]=prev[k];}
-  if(prev?.room===next.room&&prev.phase===next.phase&&prev.cargo?.length===next.cargo?.length&&JSON.stringify(prev.cargo)===JSON.stringify(next.cargo))next.cargo=prev.cargo;
+  if(prev?.room===next.room&&prev.phase===next.phase&&sameCargoSnapshot(prev.cargo,next.cargo))next.cargo=prev.cargo;
   if(prev?.room===next.room&&prev.motionEpoch===next.motionEpoch&&Number.isFinite(prev.motionAck)&&Number.isFinite(next.motionAck)&&next.motionAck<prev.motionAck)return;
   if(this.enableMotion&&next.motionProtocol===MOTION_VERSION){
    const ack=next.motionAck??0;
