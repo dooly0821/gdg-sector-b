@@ -9,8 +9,24 @@ export function indexBlocks(blocks,base=null){
  return buckets;
 }
 export function queryBlocks(index,x1,z1,x2,z2){
- const set=new Set();for(let x=Math.floor(x1/BUCKET);x<=Math.floor(x2/BUCKET);x++)for(let z=Math.floor(z1/BUCKET);z<=Math.floor(z2/BUCKET);z++)for(const b of index.get(key(x,z))??[])if(b[2]>=x1&&b[0]<=x2&&b[3]>=z1&&b[1]<=z2)set.add(b);
- return [...set];
+ const loX=Math.floor(x1/BUCKET),hiX=Math.floor(x2/BUCKET),loZ=Math.floor(z1/BUCKET),hiZ=Math.floor(z2/BUCKET);
+ // Most creature-body checks are local. Keep the exact first-seen order and
+ // identity deduplication without allocating a separate Set for one bucket.
+ if(loX===hiX&&loZ===hiZ){
+  const blocks=index.get(key(loX,loZ)),out=[];
+  if(blocks)for(let i=0;i<blocks.length;i++){
+   const b=blocks[i];if(b[2]>=x1&&b[0]<=x2&&b[3]>=z1&&b[1]<=z2&&!out.includes(b))out.push(b);
+  }
+  return out;
+ }
+ const seen=new Set();
+ for(let x=loX;x<=hiX;x++)for(let z=loZ;z<=hiZ;z++){
+  const blocks=index.get(key(x,z));if(!blocks)continue;
+  for(let i=0;i<blocks.length;i++){
+   const b=blocks[i];if(b[2]>=x1&&b[0]<=x2&&b[3]>=z1&&b[1]<=z2)seen.add(b);
+  }
+ }
+ return [...seen];
 }
 function overlap(nav,x,z,r,y,h){
  let depth=0;
