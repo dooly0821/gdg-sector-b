@@ -215,6 +215,8 @@ export function move(s,keys,staticBlocks,dt,jump,surface,dynamic=[],motionCarrie
  const duck=crouch||s.slideTime>0,hopHeld=crouch&&keys.has('Space');
  // Explicit second Space edge only: auto-bhop continues to use the original ground jump buffer.
  if(s.xDoubleJump&&s.grounded)s.airJumpUsed=false;
+ const yawDelta=Number.isFinite(s.airViewYaw)?Math.atan2(Math.sin(s.yaw-s.airViewYaw),Math.cos(s.yaw-s.airViewYaw)):0;
+ s.airViewYaw=s.yaw;
  const airJump=!!(s.xDoubleJump&&!s.grounded&&jump&&!s.airJumpUsed&&!impact?.staggered);
  // Retire legacy scripted vaults; all jumps are controlled by gravity and input.
  s.vault=null;s.ledgeIntent=0;
@@ -242,7 +244,23 @@ export function move(s,keys,staticBlocks,dt,jump,surface,dynamic=[],motionCarrie
  }
  if(airJump){s.airJumpUsed=true;s.vy=Math.sqrt(2*P.gravity*(duck?.85:1.0))+P.gravity*dt*.5;s.onRail=false;s.jumpBuffer=0;}
  const speedBeforeMove=Math.hypot(s.vx,s.vz),sliding=s.slideTime>0&&speedBeforeMove>P.walk;
- if(s.grounded||sliding){
+ if(!s.grounded&&s.xDoubleJump&&mag){
+  // Camera-relative air steering: rotate the existing horizontal velocity
+  // with the view, then apply a bounded strafe correction. No speed injection.
+  const lateral=side*(up?.42:1),len=Math.hypot(up,lateral),ax=(Math.cos(s.yaw)*lateral-Math.sin(s.yaw)*up)/len,az=(-Math.sin(s.yaw)*lateral-Math.cos(s.yaw)*up)/len;
+  if(speedBeforeMove>.05){
+   if(up===1&&!side){s.vx=ax*speedBeforeMove;s.vz=az*speedBeforeMove;}
+   else{
+    const vx=s.vx,vz=s.vz,c=Math.cos(yawDelta),sn=Math.sin(yawDelta);
+    s.vx=vx*c+vz*sn;s.vz=vz*c-vx*sn;
+    if(up<0&&!side&&(s.vx*ax+s.vz*az)<0){const brake=Math.max(0,1-2*dt);s.vx*=brake;s.vz*=brake;}
+    const speed=Math.hypot(s.vx,s.vz),a=Math.atan2(s.vx,s.vz),goal=Math.atan2(ax,az),delta=Math.atan2(Math.sin(goal-a),Math.cos(goal-a)),next=a+clamp(delta,-(up?22:14)*dt,(up?22:14)*dt);
+    s.vx=Math.sin(next)*speed;s.vz=Math.cos(next)*speed;
+   }
+  }
+  // Low-speed air correction only; fast existing momentum is conserved.
+  if(speedBeforeMove<P.airWish&&!sliding)accelerate(s,ax,az,P.airWish,P.airAccel,dt);
+ }else if(s.grounded||sliding){
   const speed=speedBeforeMove;
   const alignment=mag&&speed>.01?(s.vx*x+s.vz*z)/speed:0;
   if(sliding){

@@ -1,5 +1,5 @@
 // Shared 60 Hz input checkpoints; each checkpoint uses two approved 120 Hz movement steps.
-import {move,PHYSICS} from './sector-x-movement.js';
+import {move,PHYSICS} from './sector-x-movement.js?v=20261203-aircontrol';
 import {xDoorBlocks,xLockerHidden,xShelfHidden} from './sector-x-map.js';
 import {tickImpact} from './sector-x-encounter.js';
 import {solidBodyCells} from './sector-x-body.js';
