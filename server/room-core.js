@@ -73,11 +73,12 @@ function reviveTarget(room,p){const s=p.state;if(s.failed||closedLocker(s))retur
  const blocks=nearbyBlocks(world(room).blocks,s.x,s.z).concat(lockerDoorBlocks(s));
  const players=Object.values(room.players).map(a=>({...a.state,id:a.id}));const target=findReviveTarget(s,players,blocks,p.id,p.reviveTarget);return target?room.players[target.id]:null;
 }
+function restoreHandLamp(s){if(s.restoreTorch){s.flashlight=true;s.restoreTorch=false;}}
 function tickRevives(room,active,now,dt){
  const claimed=new Set();
  for(const p of active){const s=p.state,age=now-(p.lastInputAt??now),held=p.input.keys.includes('KeyE')||!!p.reviveHeld;const t=held&&age<=1100?reviveTarget(room,p):null;
   if(!t||claimed.has(t.id)){p.reviveTarget=null;p.reviveProgress=0;continue;}claimed.add(t.id);
-  if(s.handAction&&!s.handAction.result){s.handAction=null;s.pendingUse=null;if(s.restoreTorch){s.flashlight=true;s.restoreTorch=false;}}
+  if(s.handAction&&!s.handAction.result){s.handAction=null;s.pendingUse=null;restoreHandLamp(s);}
   if(age>650)continue;
   if(p.reviveTarget!==t.id){p.reviveTarget=t.id;p.reviveProgress=0;}
   p.reviveProgress=(p.reviveProgress??0)+dt;
@@ -103,8 +104,12 @@ function command(room,p,cmd){
   finally{s.yaw=yaw;s.pitch=pitch;}
   if(signal)pushEvent(room,{type:'signal',player:p.id,x:signal.x,z:signal.z});else pushEvent(room,{type:'notice',player:p.id,message:'좌클릭 신호 · 손전등을 켜고 열린 공간을 조준하세요 (12초 재사용 대기).'});
  }
- if(cmd.type==='torch'){if(!s.handAction)toggleFlashlight(s);}
- if(cmd.type==='use'&&reviveTarget(room,p)){p.reviveHeld=p.input.keys.includes('KeyE');if(s.handAction&&!s.handAction.result){s.handAction=null;s.pendingUse=null;}}
+ if(cmd.type==='torch'){
+  // Match solo: retain the desired lamp state while both hands are busy.
+  if(s.handAction)s.restoreTorch=!s.restoreTorch;
+  else{toggleFlashlight(s);s.restoreTorch=false;}
+ }
+ if(cmd.type==='use'&&reviveTarget(room,p)){p.reviveHeld=p.input.keys.includes('KeyE');if(s.handAction&&!s.handAction.result){s.handAction=null;s.pendingUse=null;restoreHandLamp(s);}}
  else if(cmd.type==='use'&&!s.handAction&&!s.pendingUse){
   const l=lockerTarget(s,staticBlocks),panel=powerTarget(s,blocks);
   if(panel&&!closedLocker(s)){pushEvent(room,{...toggleZone(s,panel,q),player:p.id});}
@@ -142,7 +147,7 @@ function simulateWorker(room,p,blocks,dt,keys,jump,active,cargoWorld=null){
  updateViewmodel(s,dt);
  if(s.handAction){
   s.placementWorkers=active.filter(a=>a!==p).map(a=>a.state);const id=s.handAction.target.id,result=advanceHandling(s,blocks.concat(lockerDoorBlocks(s)),dt);delete s.placementWorkers;
-  if(result){if(s.restoreTorch){s.flashlight=true;s.restoreTorch=false;}if(result!=='cancelled')pushEvent(room,{type:'cargo',result,id,player:p.id});else pushEvent(room,{type:'notice',player:p.id,message:'상자 작업 중단 · 다시 조준하고 E를 누르세요.'});}
+  if(result){restoreHandLamp(s);if(result!=='cancelled')pushEvent(room,{type:'cargo',result,id,player:p.id});else pushEvent(room,{type:'notice',player:p.id,message:'상자 작업 중단 · 다시 조준하고 E를 누르세요.'});}
  }
  syncShared(room,p);
 }

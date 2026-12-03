@@ -17,7 +17,9 @@ function heightSpan(b,x,z){
  return Math.sqrt(Math.max(0,P.radius*P.radius-dx*dx));
 }
 function railTop(b,x,z){const span=b[7]?heightSpan(b,x,z):0;return Math.max(blockHeight(b,z-span,1),blockHeight(b,z+span,1));}
-function railSupport(b,x,z){return b[6]==='rail'&&contact(x,z,b,.15);}
+// Normal rails use the existing vertical foot reach, not a wider body collider.
+const LEGACY_RAIL_REACH=.15,RAIL_REACH=P.radius-.035;
+function railSupport(b,x,z,reach=RAIL_REACH){return b[6]==='rail'&&contact(x,z,b,reach);}
 function overlaps(y,b,z,x,height=P.height){
  if(b[6]==='stair-ramp')return y<stairTop(b,x,z)-.012&&y+height>(b[8].base??0)+.012;
  if(!b[7])return y<b[5]-.012&&y+height>b[4]+.012;
@@ -141,9 +143,9 @@ function recoverOverlap(s,blocks,dt,keys,surface){
 }
 // Try the normal accessible step before treating a surface as a wall.
 function candidateStep(s,blocks,dx,dz,surface){
- const oldX=s.x,oldZ=s.z,oldY=s.y;s.x+=dx;s.z+=dz;
+ const oldX=s.x,oldZ=s.z,oldY=s.y,railReach=s.onRail?RAIL_REACH:LEGACY_RAIL_REACH;s.x+=dx;s.z+=dz;
  // Only allow a step if the top is accessible and the full body fits.
- if(s.grounded){let top=surface(s.x,s.z,s.y);for(const b of blocks){if(b[6]==='stair-ramp'&&contact(s.x,s.z,b,P.radius-.035)){const h=stairTop(b,s.x,s.z);if(h<=s.y+P.stepHeight)top=Math.max(top,h);}else if(b[6]!=='rail'&&b[6]!=='stair-ramp'&&b[5]>s.y+.012&&b[5]<=s.y+P.stepHeight&&contact(s.x,s.z,b,P.radius+.005))top=Math.max(top,b[5]);else if(railSupport(b,s.x,s.z)&&railSupport(b,oldX,oldZ)&&Math.abs(railTop(b,oldX,oldZ)-oldY)<.20){const h=railTop(b,s.x,s.z);if(h<=s.y+P.stepHeight)top=Math.max(top,h);}}
+ if(s.grounded){let top=surface(s.x,s.z,s.y);for(const b of blocks){if(b[6]==='stair-ramp'&&contact(s.x,s.z,b,P.radius-.035)){const h=stairTop(b,s.x,s.z);if(h<=s.y+P.stepHeight)top=Math.max(top,h);}else if(b[6]!=='rail'&&b[6]!=='stair-ramp'&&b[5]>s.y+.012&&b[5]<=s.y+P.stepHeight&&contact(s.x,s.z,b,P.radius+.005))top=Math.max(top,b[5]);else if(railSupport(b,s.x,s.z,railReach)&&railSupport(b,oldX,oldZ,railReach)&&Math.abs(railTop(b,oldX,oldZ)-oldY)<.20){const h=railTop(b,s.x,s.z);if(h<=s.y+P.stepHeight)top=Math.max(top,h);}}
   if(top>s.y&&top-s.y<=P.stepHeight&&!blocks.some(b=>overlaps(top,b,s.z,s.x,s.bodyHeight)&&contact(s.x,s.z,b,P.radius-.002)))s.y=top;
  }
 
@@ -198,7 +200,10 @@ function advanceVertical(s,blocks,dt,surface,wasGrounded,existing=null){
   // Reuse the legal step reach on fixed climb props, but only if feet were
   // already at or over the top. Side/overhead collisions keep the old reach.
   const footOnly=!bodyContact&&b[6]==='climb'&&s.vy<=0&&old>=b[5]&&climbFooting.has(b)&&contact(s.x,s.z,b,P.radius+(wasGrounded?.005:0));
-  if(!bodyContact&&!footOnly)continue;const top=supportTop(b,s.x,s.z);if((b[6]!=='rail'||railSupport(b,s.x,s.z))&&top<=old+(s.vy<=0?.065:.025)&&top>=floor&&!blocks.some(c=>c!==b&&!existing?.has(c)&&overlaps(top,c,s.z,s.x,s.bodyHeight)&&contact(s.x,s.z,c,P.radius-.002)))floor=top;
+  if(!bodyContact&&!footOnly)continue;const top=supportTop(b,s.x,s.z);
+  // The added outer rail margin only catches feet descending from above.
+  const support=b[6]!=='rail'||railSupport(b,s.x,s.z,LEGACY_RAIL_REACH)||(s.vy<=0&&old>=top);
+  if(support&&top<=old+(s.vy<=0?.065:.025)&&top>=floor&&!blocks.some(c=>c!==b&&!existing?.has(c)&&overlaps(top,c,s.z,s.x,s.bodyHeight)&&contact(s.x,s.z,c,P.radius-.002)))floor=top;
   if(!bodyContact)continue;
   const span=b[7]?heightSpan(b,s.x,s.z):0;
   const bottom=Math.min(blockHeight(b,s.z-span,0),blockHeight(b,s.z+span,0));

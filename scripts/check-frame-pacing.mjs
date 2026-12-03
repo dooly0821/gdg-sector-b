@@ -38,3 +38,11 @@ await import('./check-hot-loop-parity.mjs');
 
 await import('./check-climb-footing.mjs');
 await import('./check-sector-x-ground-combo.mjs');
+
+await import('./check-coop-rapid-tool-switch.mjs');
+await import('./check-contact-motion.mjs');
+
+await import('./check-expert-rail-replay.mjs');
+
+await import('./check-sector-x-warning-ack.mjs');
+await import('./check-sector-x-expert-input.mjs');
