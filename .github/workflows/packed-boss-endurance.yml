@@ -1,0 +1,46 @@
+name: Packed Boss contact 20-minute resource comparison
+on:
+  pull_request:
+    branches: [perf/packed-boss-contact-cells]
+    paths:
+      - .github/workflows/packed-boss-endurance.yml
+      - scripts/qa-isolated-boss-resource.mjs
+permissions:
+  contents: read
+jobs:
+  endure:
+    name: Awakened ${{ matrix.variant }} 20-minute isolated run
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        variant: [base, packed]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          ref: bb1fd5c763feb10d97e7ce766ab59dc1d334ba7c
+          path: packed-source
+      - uses: actions/checkout@v4
+        with:
+          ref: 2482bfee3320609ad488a0b33fa678d421f77a13
+          path: qa-fixture
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Compare 1200 awake seconds on an independent localhost runner
+        env:
+          VARIANT: ${{ matrix.variant }}
+          QA_SCENARIO: 4-boss
+          QA_BOSS_STAGE: awakened
+          QA_SECONDS: '1200'
+        run: |
+          echo "variant=$VARIANT packed_source=$(git -C packed-source rev-parse HEAD) qa_source=$(git -C qa-fixture rev-parse HEAD)"
+          if [ "$VARIANT" = packed ]; then
+            cp packed-source/dist/sector-x-body-index.js qa-fixture/dist/sector-x-body-index.js
+          fi
+          sha256sum qa-fixture/dist/sector-x-body-index.js
+          cd qa-fixture
+          node ../scripts/qa-isolated-boss-resource.mjs
+          node scripts/check-qa-net-metrics.mjs
