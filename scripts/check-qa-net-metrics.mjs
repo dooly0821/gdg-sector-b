@@ -5,10 +5,16 @@ import {once} from 'node:events';
 import {fork} from 'node:child_process';
 import {createHash} from 'node:crypto';
 import {encodeXMotion} from '../dist/sector-x-motion.js';
+import {xRoomKey} from '../server/sector-x-access.js';
 import {createQaMetrics} from '../dist/qa-net-metrics.js';
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 const seconds=Number(process.env.QA_SECONDS||45);
-assert(seconds>=5&&seconds<=1200);
+assert(Number.isInteger(seconds)&&seconds>=5&&seconds<=1200);
+const cases=[['standard',2,'normal'],['standard',3,'hell'],['standard',4,'hell'],['boss',4,'boss']];
+const scenario=process.env.QA_SCENARIO??'all',stage=process.env.QA_BOSS_STAGE??'early';
+assert(['all','2-normal','3-hell','4-hell','4-boss'].includes(scenario),'unsupported QA_SCENARIO');
+assert(['early','awakened'].includes(stage),'unsupported QA_BOSS_STAGE');
+const selected=cases.filter(([scope,n,level])=>scenario==='all'||scenario===n+'-'+level);
 const store=new Map();
 const key='1'.repeat(64); // synthetic local preview profile, never logged or sent remotely
 store.set('gdg:preview:progress:v1:profile:'+createHash('sha256').update(key).digest('hex'),JSON.stringify({hellUnlocked:true}));
@@ -60,18 +66,27 @@ async function reset(){const ack=once(child,'message');child.send('gdg-qa-reset'
 try{
  let ok=false;for(let i=0;i<60;i++){try{ok=(await fetch(base+'/__gdg_qa_metrics',{signal:AbortSignal.timeout(500)})).ok;}catch{}if(ok)break;await sleep(50);}assert(ok);
  console.log(JSON.stringify({type:'setup',serverReadyMs:Math.round(performance.now()-started),redis:'loopback REST emulator with 8–60 ms artificial delays and deterministic conflicts'}));
- for(const [scope,count,level] of [['standard',2,'normal'],['standard',3,'hell'],['standard',4,'hell'],['boss',4,'boss']]){
+ for(const [scope,count,level] of selected){
+  const awakened=scope==='boss'&&stage==='awakened';
   const cold=performance.now(),host=await required(scope,{op:'create',nickname:'QA Worker',layoutRevision:4,key}),room=host.snapshot.room;
   const peers=[host];for(let i=1;i<count;i++)peers.push(await required(scope,{op:'join',room,nickname:'QA Worker '+i,layoutRevision:4}));
   await required(scope,{op:'start',room,token:host.token,key,...(scope==='standard'?{level}:{})});
   let warmPhase;for(const p of peers)warmPhase=(await required(scope,{op:'ready',room,token:p.token})).snapshot.phase;
   assert.equal(warmPhase,'playing');
   if(scope==='standard'){const p=peers[0];const first=await required(scope,{op:'sync',room,token:p.token,inputSeq:1,input:{keys:[],yaw:0,pitch:0},commands:[]});assert.equal(first.snapshot.difficulty.level,level);}
+  // Mutate only this fixture's private in-memory Redis emulator.
+  const id=xRoomKey(room,false);
+  function seedDeliveries(delivered){
+   const state=JSON.parse(store.get(id));
+   assert.equal(state.phase,'playing');
+   state.delivered=delivered;store.set(id,JSON.stringify(state));
+  }
+  if(awakened)seedDeliveries(20);
   const setupMs=Math.round(performance.now()-cold);
   const client=createQaMetrics();let measured=false;const warmStart=performance.now(),samples=Array.from({length:count},()=>({n:1,frame:0,accepted:0,acts:0,last:0,acks:new Map(),status:{}}));
-  async function tick(i){const p=peers[i],s=samples[i],n=++s.n;const yaw=(Math.floor(n/9)+i/4)*.35,keys=[n%21<13?'KeyW':'KeyD',...(n%5<3?['ShiftLeft']:[]),...(n%31===2?['KeyV']:[])];
+  async function tick(i){const p=peers[i],s=samples[i],n=++s.n;const angle=(Math.floor(n/9)+i/4)*.35,yaw=Math.atan2(Math.sin(angle),Math.cos(angle)),keys=[n%21<13?'KeyW':'KeyD',...(n%5<3?['ShiftLeft']:[]),...(n%31===2?['KeyV']:[])];
    const action=n%26===3;if(action)s.acts++;
-   if(action&&measured)s.acks.set(s.acts,performance.now());
+   if(action&&measured){if(s.acks.size>=64)s.acks.delete(s.acks.keys().next().value);s.acks.set(s.acts,performance.now());}
    const begin=performance.now();
    const body={op:'sync',room,token:p.token};
    if(scope==='boss'){
@@ -86,19 +101,47 @@ try{
    const now=performance.now();
    if(measured){s.status[r.status]=(s.status[r.status]??0)+1;client.add(scope,'requestMs',now-begin);if(r.status!==200)client.add(scope,'errors',1);}
    if(r.status===200&&r.data.snapshot){const snap=r.data.snapshot;
-    if(scope==='boss')s.pending=(s.pending??[]).filter(f=>f[0]>snap.frameAccepted);
+    if(scope==='boss'){
+     s.pending=(s.pending??[]).filter(f=>f[0]>snap.frameAccepted);
+     s.accepted=snap.frameAccepted;
+     s.frameAck=snap.frameAck;
+     s.form=snap.bossPose?.form??0;
+     s.bossTime=snap.bossPose?.t??0;
+     s.evolved=snap.evolution?.completed===true;
+     s.discarded=snap.simDiscardedMs??0;
+     s.roomElapsed=snap.elapsed??0;
+     if(measured&&snap.phase==='playing'){s.active=(s.active??0)+1;if(s.evolved&&s.form===2)s.awake=(s.awake??0)+1;}
+     if(measured&&snap.attack?.stage==='warn')s.warnings=(s.warnings??0)+1;
+    }
     if(measured&&s.last)client.add(scope,'snapshotGapMs',now-s.last);
     s.last=measured?now:0;const ack=scope==='boss'?snap.useAck:snap.ack;
     for(const [id,at] of s.acks)if(id<=ack){client.add(scope,'actionAckMs',now-at);s.acks.delete(id);}
    }
   }
-  while(performance.now()-warmStart<4000){await Promise.all(peers.map((_,i)=>tick(i)));await sleep(90);}
+  if(awakened){
+   const warm=async pred=>{while(!pred()&&performance.now()-warmStart<60000){await Promise.all(peers.map((_,i)=>tick(i)));await sleep(90);}assert(pred(),'fixture did not reach requested boss form');};
+   await warm(()=>samples.every(s=>s.form===1&&s.bossTime>=6.0));
+   seedDeliveries(55);
+   await warm(()=>samples.every(s=>s.evolved&&s.form===2));
+   console.log(JSON.stringify({type:'awakened_confirmed_utc',utc:new Date().toISOString(),delivered:55,players:count,bossForm:2}));
+  }else while(performance.now()-warmStart<4000){await Promise.all(peers.map((_,i)=>tick(i)));await sleep(90);}
   const warmupMs=Math.round(performance.now()-warmStart);
-  await reset();measured=true;const steady=performance.now();
+  await reset();measured=true;
+  const steady=performance.now(),acceptedAtStart=samples.map(p=>p.accepted),executedAtStart=samples.map(p=>p.frameAck??0),elapsedAtStart=samples[0].roomElapsed,discardedAtStart=samples[0].discarded;
+  console.log(JSON.stringify({type:'steady_begin_utc',utc:new Date().toISOString(),scope,stage:scope==='boss'?stage:null,count,plannedSeconds:seconds}));
   await Promise.all(peers.map(async(_,i)=>{await sleep(i*11);while(performance.now()-steady<1000*seconds){const at=performance.now();await tick(i);await sleep(Math.max(8,105-(performance.now()-at)));}}));
   const server=await(await fetch(base+'/__gdg_qa_metrics')).json(),snap=client.snapshot();
   assert(server[scope+'.syncCasMs']?.count>0);assert(snap[scope+'.requestMs']?.count>=count*10);
-  console.log(JSON.stringify({type:'wall_clock_http_clients_no_rendering',scope,players:count,level,setupMs,warmupMs,steadyMs:Math.round(performance.now()-steady),statusByClient:samples.map(p=>p.status),server,client:snap}));
+  const inputAccepted=samples.map((p,i)=>p.accepted-acceptedAtStart[i]);
+  const inputExecuted=samples.map((p,i)=>(p.frameAck??0)-executedAtStart[i]);
+  const activeSnapshots=samples.map(p=>p.active??0),awakenedSnapshots=samples.map(p=>p.awake??0),warningSnapshots=samples.map(p=>p.warnings??0);
+  const bossStage={stage,inputAccepted,inputExecuted,activeSnapshots,awakenedSnapshots,warningSnapshots,serverElapsedSeconds:samples[0].roomElapsed-elapsedAtStart,serverDiscardedMs:samples[0].discarded-discardedAtStart};
+  console.log(JSON.stringify({type:'wall_clock_http_clients_no_rendering',finishedUtc:new Date().toISOString(),scope,players:count,level,setupMs,warmupMs,steadyMs:Math.round(performance.now()-steady),statusByClient:samples.map(p=>p.status),...(scope==='boss'?{bossStage}:{}),server,client:snap}));
+  if(scope==='boss'){
+   if(awakened){assert.deepEqual(awakenedSnapshots,activeSnapshots);assert(warningSnapshots.every(n=>n>0),'awakened fixture did not emit warnings');}
+   assert(inputAccepted.every(n=>n>=seconds*45),'each boss client must sustain at least 45 accepted input ticks per second over the window');
+   assert(inputExecuted.every(n=>n>=seconds*45),'each boss client must sustain at least 45 executed input ticks per second over the window');
+  }
   await Promise.allSettled(peers.map(p=>request(scope,{op:'leave',room,token:p.token})));
  }
 }finally{child.kill();redis.close();}
