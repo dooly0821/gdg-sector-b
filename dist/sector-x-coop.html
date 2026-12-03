@@ -42,20 +42,20 @@ import {cargoWaypoints,drawCargoMarkers,updateCargoGuide,updateWorldCargo} from 
 import {createSectorXLoading} from './sector-x-loading.js?v=20261203';
 import {sectorXViewmodel} from './sector-x-viewmodel.js';
 import {enterXCoop,hydrateBossPose} from './sector-x-coop-client.js?v=20261203-lobby-handoff';
-import {X_REVIVE_SECONDS,X_DT,decodeXMotion,stepXMotion} from './sector-x-motion.js';
+import {X_REVIVE_SECONDS,X_DT,decodeXMotion,stepXMotion} from './sector-x-motion.js?v=20261203-boss2';
 import {BOSS_CELLS} from './sector-x-boss-cells.js';
 import {buildXBodyIndex,queryXBody} from './sector-x-body-index.js';
 import {remoteAt} from './net-smoothing.js';
 import {traceBox,nearbyBlocks} from './contact.js';
 import {adaptiveFrame,frameBudget,newLookGuard,guardedLookDelta,posePoint,renderPosition,shiftPrevious,blockGameplayShortcut} from './frame-pacing.js';
-import {STORY,newStory,stepStory,cueThreatLine} from './sector-x-story.js';
+import {STORY,newStory,stepStory,cueBossAction} from './sector-x-story.js?v=20261203-boss2';
 import {SectorXEyes,eyeFrame,horrorTremor} from './sector-x-horror-fx.js';
 import {SectorXStrikeFX,strikeSegments} from './sector-x-strike-fx.js';
 import {SectorXSmoke,smokeFrame,alarmStrength,alarmLamp} from './sector-x-smoke.js';
-import {newEncounter,stepEncounter,attackVisual,fallingCargo,tickImpact,stepBodyContact,floorWarning,floorIndex,dodgeTip,behindLocker} from './sector-x-encounter.js';
+import {newEncounter,stepEncounter,attackVisual,fallingCargo,tickImpact,stepBodyContact,floorWarning,floorIndex,dodgeTip,behindLocker} from './sector-x-encounter.js?v=20261203-boss2';
 import {SectorXBoss,BOSS_ASSET,BOSS_SECOND_ASSET,awakenBoss,updateBossMotion,updateAwakenedMotion,newEvolution,stepEvolution,newBossMotion,EVOLUTION_SECONDS} from './sector-x-boss.js';
 import {nearbyBodyCells,solidBodyCells,touchingBody} from './sector-x-body.js';
-import {move,PHYSICS} from './sector-x-movement.js';
+import {move,PHYSICS} from './sector-x-movement.js?v=20261203-boss2';
 import {World,basis} from './world.js';
 import {createSectorX,buildXDoor,X_BOUNDS,X_CENTER,X_SPAWN,X_LOCKERS,X_SHELTERS,X_BAYS,X_CARGO_PICKUPS,xDeliveryTarget,X_FLIGHTS,createXLockerState,xDoorBlocks,xDoorLayers,xLockerTarget,useXLocker,advanceXLockers,xLockerHidden,xShelfHidden} from './sector-x-map.js';
 const $=s=>document.querySelector(s);const loading=createSectorXLoading();loading.update(1,'구역 접근 권한 확인 중…');const client=await enterXCoop();loading.update(3,'팀 연결 완료 · 구역 준비 중…');
@@ -177,7 +177,7 @@ function frame(now){
  const filter='sepia('+Math.round(tint*23)/100+') saturate('+(1+Math.round(tint*40)/100)+') brightness('+(1-Math.round(tint*20)/100)+')';if(filter!==lastFilter){lastFilter=filter;canvas.style.filter=filter;}
 
  renderBossPose(now);if(client.healthy&&encounter.hp>0&&encounter.attack?.stage==='warn')client.seenAttack=encounter.seq;
- if(active&&!evolution.active&&!encounter.finished&&displayBoss?.motion.reach>.92)cueThreatLine(story,displayBoss.form,displayBoss.motion.threatCount,encounter.time);
+ if(active&&!evolution.active&&!encounter.finished&&displayBoss)cueBossAction(story,displayBoss.form,encounter.attack,encounter.time,delivered);
  updateStory(d,active);
  const effect=encounter.impact;$('#hitFX').style.opacity=effect?String(.84*Math.max(0,1-effect.age/effect.flash)):'0';
  const hitVisible=!!effect&&effect.age<Math.max(.75,effect.staggerTime??0)&&encounter.hp>0;

@@ -58,3 +58,44 @@ assert(pools.every(p=>p.length>=6));const old={...cargo[0]};respawnXCargo(cargo,
 for(const phase of [0,1,2,3]){const a=buildAttack({x:-14,y:0,z:95},phase,1,0,false,42,null,true);assert.equal(a.zones.length,3);assert(a.zones.every(z=>z.id===6));for(const y of [0,4.5,9]){assert(attackHit(a,{x:0,y,z:70,grounded:false,covered:true},0,.2));assert(!attackHit(a,{x:0,y,z:70,hidden:true},0,.2));}assert.equal(attackDamage(6,phase),100);}
 assert(attackHit({id:7,floor:0,x:0,z:70},{x:1,y:0,z:80},0,.1));assert(!attackHit({id:7,floor:0,x:0,z:70},{x:4,y:0,z:80},0,.1));
 console.log('PASS Sector X hardcore: three-floor hiding-only purge, cross strike, 9 random cargo, respawn',pools.map(p=>p.length));
+
+// Dedicated boss movement checks: no changes to Sector B movement or its geometry.
+const {move:xMove,movementBlocks:xMovementBlocks,stairTop:xStairTop,PHYSICS:xPhysics}=await import('../dist/sector-x-movement.js');
+const {X_FLIGHTS:xFlights}=await import('../dist/sector-x-map.js');
+const baseFloor=[-43,25,15,101,-.24,0,'floor'];
+const makeWalker=(x,y,z,bodyHeight=1.7)=>({x,y,z,yaw:0,pitch:0,vx:0,vy:0,vz:0,grounded:true,bodyHeight,elapsed:0,steps:0,carried:-1});
+const run=(s,blocks,keys,n,dt=1/120)=>{for(let i=0;i<n;i++)xMove(s,keys,blocks,dt,false,()=>0);return s;};
+const handrails=[baseFloor,[-35.055,55.12,-34.945,65,4.5,5.52,'rail'],[-35.055,45,-34.945,54.9,4.5,5.52,'rail']];
+for(const hz of [60,120]){
+ const s=makeWalker(-34.73,5.52,60);s.onRail=true;s.vz=-5;
+ for(let i=0;i<Math.ceil(hz*1.35);i++){xMove(s,new Set(['KeyW','ShiftLeft']),handrails,1/hz,false,()=>0);assert(s.grounded&&s.onRail,'rail support lost at seam / '+hz);assert(Math.abs(s.y-5.52)<.001);}
+ assert(s.z<55,'rail seam crossed');const speed=Math.hypot(s.vx,s.vz);xMove(s,new Set(['KeyW','KeyC','Space']),handrails,1/hz,true,()=>0);assert(s.vy>0&&!s.grounded&&Math.hypot(s.vx,s.vz)>=speed-.01,'rail bunnyhop preserves momentum');
+}
+for(const flight of xFlights.filter(f=>f.base===0)){
+ const raw=xworld.blocks.filter(b=>b[8]?.id===flight.id),ramp=xMovementBlocks(raw)[0];assert.equal(ramp[6],'stair-ramp');
+ const geom=[baseFloor,...raw],high=flight.start+(flight.end-flight.start)*.82,low=flight.start+(flight.end-flight.start)*.35;
+ const standing=makeWalker(flight.x-2.5,0,high);run(standing,geom,new Set(['KeyD','ShiftLeft']),150);assert(standing.x>flight.x+2,'standing passage under high stair '+flight.id);
+ const crouched=makeWalker(flight.x-2.5,0,low,1.06);run(crouched,geom,new Set(['KeyD','KeyC']),300);assert(crouched.x>flight.x+2,'crouch passage under low stair '+flight.id);
+ const blocked=makeWalker(flight.x-2.5,0,low);run(blocked,geom,new Set(['KeyD']),150);assert(blocked.x<flight.x-flight.width/2,'standing body must not clip low stair '+flight.id);
+ const below=makeWalker(flight.x,0,high);below.vy=8;below.grounded=false;let peak=0;for(let i=0;i<90;i++){xMove(below,new Set(),geom,1/120,false,()=>0);peak=Math.max(peak,below.y+below.bodyHeight);}assert(peak<xStairTop(ramp,flight.x,high)-.10,'jump must stop at underside '+flight.id);
+}
+console.log('PASS Sector X rail seam, 60/120 Hz bunnyhop, all four lower stair underpasses and ceiling safety');
+
+const {cueBossAction,newStory}=await import('../dist/sector-x-story.js');
+const {makeImpact}=await import('../dist/sector-x-encounter.js');
+const narrative=newStory();assert(cueBossAction(narrative,1,{id:1,start:5,stage:'warn'},5,20));narrative.queue=[];assert(!cueBossAction(narrative,1,{id:1,start:5,stage:'warn'},6,20));assert(!cueBossAction(narrative,1,{id:2,start:10,stage:'warn'},10,20));assert(cueBossAction(narrative,1,{id:3,start:50,stage:'warn'},50,35));narrative.queue=[];assert(!cueBossAction(narrative,1,{id:3,start:100,stage:'warn'},100,35));
+for(const phase of [0,1,2,3]){
+ const a=buildAttack({x:-14,y:0,z:95},phase,0,0,false,42,null,true,true),prior=buildAttack({x:-14,y:0,z:95},phase,0,0,false,42,null,true,false);
+ assert.equal(a.warn,prior.warn);assert(a.recover<prior.recover);for(const z of a.zones)assert.equal(makeImpact(z.id,phase,{x:0,z:70},z).damage,Math.min(100,Math.round(1.2*attackDamage(z.id,phase))));
+}
+for(const hz of [60,120]){
+ const p=makeWalker(0,0,60);p.xDoubleJump=true;const dt=1/hz,ground=[baseFloor],k=new Set(['KeyW','ShiftLeft']);
+ p.vz=-7;xMove(p,k,ground,dt,true,()=>0);assert(p.vy>0&&!p.grounded&&!p.airJumpUsed);
+ for(let i=0;i<Math.round(hz*.30);i++)xMove(p,new Set(['KeyW','KeyC','Space']),ground,dt,false,()=>0);
+ assert(!p.airJumpUsed,'held Space cannot consume aerial jump');
+ xMove(p,k,ground,dt,true,()=>0);assert(p.airJumpUsed&&p.vy>5);
+ const v=p.vy;xMove(p,k,ground,dt,true,()=>0);assert(p.vy<v,'third jump rejected');
+ for(let i=0;i<hz*2;i++)xMove(p,new Set(),ground,dt,false,()=>0);
+ assert(p.grounded&&!p.airJumpUsed,'landing recharges aerial jump');
+}
+console.log('PASS Sector X action-gated dialogue, 20% scheduled attack damage, recovery scaling and one airborne jump at 60/120Hz');

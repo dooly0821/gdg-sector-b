@@ -11,18 +11,14 @@ export const STORY=Object.freeze({
  ],
   20:[
   {who:'GDG / 야간 관제',line:'현장 인원 전원, 중앙에서 떨어지세요. 저건 설비가 아닙니다.',seconds:3.9},
-  {who:'검수관',line:'이번에는 몇 명이 왔지?',seconds:3.4},
-  {who:'검수관',line:'지난번 직원들은 아직 저 상자 안에 있어.',seconds:4.3}
+  {who:'검수관',line:'이번에는 몇 명이 왔지?',seconds:3.4}
  ],
   35:[
   {who:'검수관',line:'뛰지 마. 다리부터 부러뜨리게 되잖아.',seconds:4.6}
  ],
   50:[
   {who:'GDG / 야간 관제',line:'뒤로 물러나세요. 저 안에 사람이... 잠깐, 사람이 너무 많습니다.',seconds:3.8},
-  {who:'■■■ / 수신 불명',line:'죽어'.repeat(72),seconds:4.8,rate:105,burst:true},
-  {who:'■■■ / 수신 불명',line:'잘 들어. 이건 내 목소리가 아니야.',seconds:4.5},
-  {who:'■■■ / 수신 불명',line:'턱이 부서져도 숨은 쉬더라. 그때부터는 소리도 제대로 못 내.',seconds:5},
-  {who:'■■■ / 수신 불명',line:'살아 있을 때 담아야 해. 죽은 건 금방 식어.',seconds:4}
+  {who:'■■■ / 수신 불명',line:'잘 들어. 이건 내 목소리가 아니야.',seconds:4.5}
  ],
   60:[
   {who:'■■■ / 수신 불명',line:'한 명씩 죽일 거야. 나머지는 지켜보게 하고.',seconds:4.3}
@@ -55,9 +51,26 @@ export function stepStory(s,dt,delivered,started,dead=false){
   if(delivered===0)cueStory(s,'intro');else s.seen.add('intro');
  }
  // Mark skipped milestones when using test shortcuts; latest threshold wins.
- const reached=[10,20,35,50,60,70].filter(n=>delivered>=n&&!s.seen.has(String(n)));
+ const reached=[10,20,50,70].filter(n=>delivered>=n&&!s.seen.has(String(n)));
  if(reached.length){const n=reached[reached.length-1];for(const k of reached.slice(0,-1))s.seen.add(String(k));cueStory(s,n,n>=20);}
  if(!s.current){s.current=s.queue.shift()??null;s.age=0;}
  if(s.current){s.age+=Math.max(0,Math.min(.1,dt));if(s.age>=s.current.seconds){s.current=s.queue.shift()??null;s.age=0;}}
  return s.current?{...s.current,age:s.age}:null;
+}
+
+const ACTION_LINES=Object.freeze({
+ 1:{1:'바닥이 흔들릴 거야.',2:'그 길은 이제 막혔다.',3:'위에서 떨어질 거야.',4:'고개를 숙여.',5:'검수 시간이야.',6:'어디에 숨든 찾아낼 거야.',7:'길을 잘 골라 봐.'},
+ 2:{1:'발밑까지 뒤집어 놓겠어.',2:'도망칠 길은 없어.',3:'위쪽을 봐.',4:'그렇게 낮아지면 살 줄 알았어?',5:'숨소리가 들린다.',6:'전부 숨었니? 이제 찾으러 갈게.',7:'그 자리에서 벗어나 봐.'}
+});
+// One cue per new attack type/form, only at warning transition, not every reach animation.
+export function cueBossAction(s,form,attack,time,delivered){
+ if(!attack||attack.stage!=='warn'||!ACTION_LINES[form]||!Number.isFinite(attack.start))return false;
+ const token=form+':'+attack.start;if(s.lastActionToken===token)return false;s.lastActionToken=token;
+ if(time-attack.start>1.25)return false;
+ const typeKey='action-'+form+'-'+attack.id;
+ if(s.seen.has(typeKey)||s.current||s.queue.length||time<(s.actionLineNext??0))return false;
+ const phaseKey=form===2&&delivered>=60?'60':form===1&&delivered>=35?'35':null;
+ const row=phaseKey&&!s.seen.has(phaseKey)?STORY[phaseKey][0]:{who:form===2?'■■■ / 수신 불명':'검수관',line:ACTION_LINES[form][attack.id],seconds:3.4};
+ if(!row.line)return false;
+ if(phaseKey)s.seen.add(phaseKey);s.seen.add(typeKey);s.actionLineNext=time+38;s.queue.push({...row,key:form===2?'50':'20'});return true;
 }

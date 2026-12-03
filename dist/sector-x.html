@@ -43,19 +43,19 @@ import {createSectorXLoading} from './sector-x-loading.js?v=20261203';
 import {sectorXViewmodel} from './sector-x-viewmodel.js';
 import {progressRequest} from './progress.js';
 import {adaptiveFrame,frameBudget,newLookGuard,guardedLookDelta,posePoint,renderPosition,blockGameplayShortcut} from './frame-pacing.js';
-import {STORY,newStory,stepStory,cueThreatLine} from './sector-x-story.js';
+import {STORY,newStory,stepStory,cueBossAction} from './sector-x-story.js?v=20261203-boss2';
 import {SectorXEyes,eyeFrame,horrorTremor} from './sector-x-horror-fx.js';
 import {SectorXStrikeFX,strikeSegments} from './sector-x-strike-fx.js';
 import {SectorXSmoke,smokeFrame,alarmStrength,alarmLamp} from './sector-x-smoke.js';
-import {newEncounter,stepEncounter,attackVisual,fallingCargo,tickImpact,stepBodyContact,floorWarning,floorIndex,dodgeTip,behindLocker} from './sector-x-encounter.js';
+import {newEncounter,stepEncounter,attackVisual,fallingCargo,tickImpact,stepBodyContact,floorWarning,floorIndex,dodgeTip,behindLocker} from './sector-x-encounter.js?v=20261203-boss2';
 import {SectorXBoss,BOSS_ASSET,BOSS_SECOND_ASSET,awakenBoss,updateBossMotion,updateAwakenedMotion,newEvolution,stepEvolution,newBossMotion,EVOLUTION_SECONDS} from './sector-x-boss.js';
 import {nearbyBodyCells,solidBodyCells,touchingBody} from './sector-x-body.js';
-import {move,PHYSICS} from './sector-x-movement.js';
+import {move,PHYSICS} from './sector-x-movement.js?v=20261203-boss2';
 import {World,basis} from './world.js';
 import {createSectorX,buildXDoor,X_BOUNDS,X_CENTER,X_SPAWN,X_LOCKERS,X_SHELTERS,X_BAYS,X_CARGO_PICKUPS,xDeliveryTarget,X_FLIGHTS,createXLockerState,xDoorBlocks,xDoorLayers,xLockerTarget,useXLocker,advanceXLockers,xLockerHidden,xShelfHidden} from './sector-x-map.js';
 const $=s=>document.querySelector(s);const loading=createSectorXLoading();loading.update(1,'구역 접근 권한 확인 중…');let accessOK=false;try{accessOK=(await progressRequest('status')).hellUnlocked===true;}catch{}if(!accessOK){document.body.classList.add('sectorAccessDenied');$('#load').textContent='접근 코드 인증이 필요합니다. 메인 메뉴에서 인증한 뒤 입장하세요.';loading.fail('접근 코드 인증이 필요합니다. 메인 메뉴에서 인증한 뒤 입장하세요.');throw Error('SECTOR X access denied');}
 const canvas=$('#view'),keys=new Set(),world=createSectorX(),states=createXLockerState(),coverWalls=world.blocks.filter(b=>b[6]==='locker-shell');
-const fresh=()=>({x:X_SPAWN[0],y:0,z:X_SPAWN[2],yaw:0,pitch:0,vx:0,vy:0,vz:0,grounded:true,bodyHeight:1.70,elapsed:0,steps:0,carried:-1});
+const fresh=()=>({xDoubleJump:true,airJumpUsed:false,x:X_SPAWN[0],y:0,z:X_SPAWN[2],yaw:0,pitch:0,vx:0,vy:0,vz:0,grounded:true,bodyHeight:1.70,elapsed:0,steps:0,carried:-1});
 let s=fresh(),renderer,smoke=null,strikeFX=null,eyeFX=null,rumbleAudio=null,rumbleGain=null,acc=0,last=0,jump=false,redTarget=0,tint=0,notice='',noticeUntil=0,lookSince=0,mapAt=0;
 const lookGuard=newLookGuard();let previousPose=null,perfState={},lastFilter='';
 const clearLook=()=>Object.assign(lookGuard,newLookGuard());
@@ -71,7 +71,7 @@ function updateIntro(dt){if(introState!=='playing')return;introAge=Math.min(intr
 $('#introEnter').onclick=()=>{if(introState!=='ready'||!renderer)return;introState='done';story.seen.add('intro');storyStarted=true;keys.clear();jump=false;acc=0;document.body.classList.remove('introMode');$('#intro').hidden=true;startRumble();canvas.focus();canvas.requestPointerLock();};
 let cargoStock=X_CARGO_PICKUPS.map(p=>({...p,ready:0})),carrying=null;
 let xFlashlight=false,xViewClock=0;
-let boss=null,second=null,bossLoading=false,secondLoading=false,delivered=0,encounter={...newEncounter(),hardcore:true},evolution=newEvolution(),displayBoss=null;
+let boss=null,second=null,bossLoading=false,secondLoading=false,delivered=0,encounter={...newEncounter(),hardcore:true,balanceV2:true},evolution=newEvolution(),displayBoss=null;
 cargoStock=createXCargoStock(world.blocks,encounter.seed);
 const freightFX=new World(),fxCarton=freightFX.mat('x-falling-freight','#a17a50','carton'),fxTape=freightFX.mat('x-falling-tape','#c9ab76','paint');
 buildParcel(freightFX,0,-.638,0,1.45);
@@ -179,7 +179,7 @@ function frame(now){
   else{displayBoss=second;second.opacity=v.opacity;second.reveal=evolution.active?evolution.age:-1;updateAwakenedMotion(second.motion,dt,[player],delivered,evolution.active?null:encounter.attack,v.scale,evolution.active);}
   $('#rage').disabled=evolution.active||encounter.hp<=0||delivered>=60||(delivered===35&&!second?.parts.length);
  }else displayBoss=null;
- if(active&&!evolution.active&&!encounter.finished&&displayBoss?.motion.reach>.92)cueThreatLine(story,displayBoss.form,displayBoss.motion.threatCount,encounter.time);
+ if(active&&!evolution.active&&!encounter.finished&&displayBoss)cueBossAction(story,displayBoss.form,encounter.attack,encounter.time,delivered);
  updateStory(d,active);
  const effect=encounter.impact;$('#hitFX').style.opacity=effect?String(.84*Math.max(0,1-effect.age/effect.flash)):'0';
  const hitVisible=!!effect&&effect.age<Math.max(.75,effect.staggerTime??0)&&encounter.hp>0;
@@ -206,9 +206,9 @@ function frame(now){
 $('#start').onclick=()=>{if(introState!=='done'||encounter.hp<=0)return;canvas.requestPointerLock();canvas.focus();};
 canvas.onclick=()=>{if(introState==='done'&&renderer&&encounter.hp>0&&document.pointerLockElement!==canvas)canvas.requestPointerLock();};
 $('#red').onclick=()=>{return;redTarget=1-redTarget;$('#red').textContent=redTarget?'정상 조명 전환':'적색 조명 전환';};
-$('#reset').onclick=()=>{$('#deadPanel').hidden=true;$('#hitFX').style.opacity='0';$('#hitNotice').hidden=true;$('#evolveNotice').hidden=true;$('#healthFill').style.width='100%';$('#healthValue').textContent='100 / 100';story=newStory();storyStarted=false;storyRow=null;storyChars=-1;$('#storyBox').hidden=true;$('#dodgeBox').hidden=true;s=fresh();xFlashlight=false;xViewClock=0;previousPose=null;perfState={};clearLook();Object.assign(states,createXLockerState());cargoStock=X_CARGO_PICKUPS.map(p=>({...p,ready:0}));carrying=null;keys.clear();jump=false;acc=0;encounter={...newEncounter(),hardcore:true};cargoStock=createXCargoStock(world.blocks,encounter.seed);evolution=newEvolution();delivered=0;redTarget=0;displayBoss=null;if(boss){boss.motion=newBossMotion();boss.opacity=1;boss.reveal=-1;}if(second){second.motion=newBossMotion();second.opacity=1;second.reveal=-1;}$('#wake').disabled=!boss?.parts.length||!second?.parts.length;$('#rage').disabled=true;$('#red').textContent='적색 조명 전환';beginIntro();};
+$('#reset').onclick=()=>{$('#deadPanel').hidden=true;$('#hitFX').style.opacity='0';$('#hitNotice').hidden=true;$('#evolveNotice').hidden=true;$('#healthFill').style.width='100%';$('#healthValue').textContent='100 / 100';story=newStory();storyStarted=false;storyRow=null;storyChars=-1;$('#storyBox').hidden=true;$('#dodgeBox').hidden=true;s=fresh();xFlashlight=false;xViewClock=0;previousPose=null;perfState={};clearLook();Object.assign(states,createXLockerState());cargoStock=X_CARGO_PICKUPS.map(p=>({...p,ready:0}));carrying=null;keys.clear();jump=false;acc=0;encounter={...newEncounter(),hardcore:true,balanceV2:true};cargoStock=createXCargoStock(world.blocks,encounter.seed);evolution=newEvolution();delivered=0;redTarget=0;displayBoss=null;if(boss){boss.motion=newBossMotion();boss.opacity=1;boss.reveal=-1;}if(second){second.motion=newBossMotion();second.opacity=1;second.reveal=-1;}$('#wake').disabled=!boss?.parts.length||!second?.parts.length;$('#rage').disabled=true;$('#red').textContent='적색 조명 전환';beginIntro();};
 $('#retry').onclick=()=>$('#reset').click();
-async function loadBoss(data){if(bossLoading||boss?.motion.active)return;bossLoading=true;$('#wake').disabled=true;$('#rage').disabled=true;try{await boss.load(data);delivered=0;encounter={...newEncounter(),hardcore:true};evolution=newEvolution();$('#wake').disabled=!second?.parts.length||secondLoading;$('#bossStatus').textContent='14m 보스 모델 로드 완료';}catch(e){$('#bossStatus').textContent='보스 모델 로드 실패: '+e.message;}finally{bossLoading=false;}}
+async function loadBoss(data){if(bossLoading||boss?.motion.active)return;bossLoading=true;$('#wake').disabled=true;$('#rage').disabled=true;try{await boss.load(data);delivered=0;encounter={...newEncounter(),hardcore:true,balanceV2:true};evolution=newEvolution();$('#wake').disabled=!second?.parts.length||secondLoading;$('#bossStatus').textContent='14m 보스 모델 로드 완료';}catch(e){$('#bossStatus').textContent='보스 모델 로드 실패: '+e.message;}finally{bossLoading=false;}}
 $('#bossFile').onchange=async e=>{return;const file=e.target.files[0];if(file&&file.size<20*1024*1024)await loadBoss(await file.arrayBuffer());e.target.value='';};
 async function loadSecond(data){if(secondLoading||boss?.motion.active)return;secondLoading=true;$('#secondStatus').textContent='29m 모델 GPU 준비 중';try{await second.load(data);$('#secondStatus').textContent='29m 2차 각성 모델 준비 완료';$('#wake').disabled=!boss?.parts.length||bossLoading;}catch(e){$('#secondStatus').textContent='2차 모델 로드 실패: '+e.message;}finally{secondLoading=false;}}
 $('#secondFile').onchange=async e=>{return;const file=e.target.files[0];if(file&&file.size<20*1024*1024)await loadSecond(await file.arrayBuffer());e.target.value='';};
