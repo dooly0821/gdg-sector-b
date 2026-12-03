@@ -235,7 +235,7 @@ export function move(s,keys,staticBlocks,dt,jump,surface,dynamic=[],motionCarrie
   if(forwardHop){const gain=Math.min(P.bhopCap,preSpeed+.88)/preSpeed;s.vx*=gain;s.vz*=gain;s.hopBoosted=true;}
  }
  const speedBeforeMove=Math.hypot(s.vx,s.vz),sliding=s.slideTime>0&&speedBeforeMove>P.walk;
- if(!s.grounded&&mag){
+ if(!s.grounded&&mag&&(up===1&&!side||speedBeforeMove>=P.sprint*.78||(crouch||s.hopBoosted)&&speedBeforeMove>=2.5)){
   // Camera-relative air steering: rotate the existing horizontal velocity
   // with the view, then apply a bounded strafe correction. No speed injection.
   const lateral=side*(up?.42:1),len=Math.hypot(up,lateral),ax=(Math.cos(s.yaw)*lateral-Math.sin(s.yaw)*up)/len,az=(-Math.sin(s.yaw)*lateral-Math.cos(s.yaw)*up)/len;
