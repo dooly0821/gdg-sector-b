@@ -1,3 +1,4 @@
+import {serverQa,qaTimed} from '../server/qa-net-metrics.js';
 import {randomBytes} from 'node:crypto';
 import {xHostAuthorized,xRoomKey,productionCreateScript,checkedXOperation} from '../server/sector-x-access.js';
 import {createSyncEngine} from '../server/room-sync.js';
@@ -7,9 +8,12 @@ const ttl=7200;
 // Operator-hosted production beta, separate room namespace; preview remains independent.
 const cas="local v=redis.call('GET',KEYS[1]); if not v or v~=ARGV[1] then return 0 end; redis.call('SET',KEYS[1],ARGV[2],'EX',ARGV[3]);return 1";
 const syncCas="local v=redis.call('GET',KEYS[1]); if not v then return {3} end; if v~=ARGV[1] then return {2,v} end; redis.call('SET',KEYS[1],ARGV[2],'EX',ARGV[3]);return {1}";
-const engine=createSyncEngine({read:({redis,key})=>redis(['GET',key]),compare:({redis,key},old,next)=>redis(['EVAL',syncCas,1,key,old,next,ttl]),operate:(room,body,now)=>checkedXOperation(room,body,now,false,operateXRoom),serialize:serializeXRoom,error:(message,status)=>Object.assign(new Error(message),{status})});
-export default async function handler(req,res){
- res.setHeader('Cache-Control','no-store');const production=process.env.VERCEL_ENV==='production';if((!production&&process.env.VERCEL_ENV!=='preview')||process.env.SECTOR_X_COOP_DISABLED==='1')return res.status(503).json({error:'보스 멀티 점검 중입니다.'});
+const engine=createSyncEngine({qaScope:'boss',read:({redis,key})=>redis(['GET',key]),compare:({redis,key},old,next)=>redis(['EVAL',syncCas,1,key,old,next,ttl]),operate:(room,body,now)=>checkedXOperation(room,body,now,false,operateXRoom),serialize:serializeXRoom,error:(message,status)=>Object.assign(new Error(message),{status})});
+export default function handler(req,res){
+ return serverQa?qaTimed('boss','requestMs',()=>handle(req,res)):handle(req,res);
+}
+async function handle(req,res){
+ res.setHeader('Cache-Control','no-store');const production=process.env.VERCEL_ENV==='production';if((!production&&process.env.VERCEL_ENV!=='preview'&&!serverQa)||process.env.SECTOR_X_COOP_DISABLED==='1')return res.status(503).json({error:'보스 멀티 점검 중입니다.'});
  if(req.method!=='POST')return res.status(405).json({error:'POST only'});
  try{
  const raw=typeof req.body==='string'?req.body:JSON.stringify(req.body??{});if(raw.length>12000)fail('요청이 너무 큽니다.',413);let b;try{b=JSON.parse(raw)}catch{fail('잘못된 요청',400)}
@@ -31,5 +35,5 @@ export default async function handler(req,res){
  if(b.op==='sync'){if(!Array.isArray(b.frames)||b.frames.length>48||!Number.isSafeInteger(b.seq)||b.seq<1)fail('잘못된 입력 프레임',400);return res.status(200).json(await engine.sync(key,{redis,key},b));}
  for(let i=0;i<5;i++){const raw=await redis(['GET',key]);if(!raw)fail('방 없음',404);const room=JSON.parse(raw),result=checkedXOperation(room,b,Date.now(),authorized,operateXRoom);if(Number(await redis(['EVAL',cas,1,key,raw,serializeXRoom(room),ttl]))===1)return res.status(200).json(result);}
  fail('방 동기화 경합 · 다시 시도하세요.',423);
- }catch(e){return res.status(e.status||503).json({error:e.status?e.message:'보스 테스트 서버 오류'});}
+ }catch(e){if(serverQa)serverQa.add('boss','errors',1);return res.status(e.status||503).json({error:e.status?e.message:'보스 테스트 서버 오류'});}
 }

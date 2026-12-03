@@ -1,3 +1,4 @@
+import {browserQa,qaAck} from './qa-net-metrics.js';
 import {MOTION_VERSION,MAX_MOTION_BATCH,MAX_PENDING_MOTION,packMotion,motionPose,unpackMotion,copyMotionState,MOTION_HZ} from './motion-input.js?v=20261203-aircontrol';
 import {cargoGlowCode} from './cargo-glow.js';
 import {basis} from './world.js';
@@ -23,13 +24,14 @@ function sameMotionValue(a,b){if(a===b)return true;if(a==null||b==null)return a=
 function sameMotionState(a,b){return !!a&&!!b&&Object.keys({...a,...b}).every(k=>sameMotionValue(a[k],b[k]));}
 export const retryableAction=e=>!e?.status||[408,423,429,500,502,503,504].includes(e.status);
 export class CoopClient{
- constructor(onState,onError,input){this.onState=onState;this.onError=onError;this.input=input;this.room=null;this.token=null;this.snapshot=null;this.seq=0;this.inputSeq=0;this.queue=[];this.running=false;this.busy=false;this.peers=new Map();this.remoteTracks=new Map();this.motionFrames=[];this.motionSeq=0;this.motionEpoch=null;this.motionAckPose=null;this.enableMotion=false;this.retryNotBefore=0;}
+ constructor(onState,onError,input){this.onState=onState;this.onError=onError;this.input=input;this.room=null;this.token=null;this.snapshot=null;this.seq=0;this.inputSeq=0;this.queue=[];this.running=false;this.busy=false;this.peers=new Map();this.remoteTracks=new Map();this.motionFrames=[];this.motionSeq=0;this.motionEpoch=null;this.motionAckPose=null;this.enableMotion=false;this.retryNotBefore=0;this.qaAck=qaAck('standard');}
  async request(op,extra={}){
   const sent=performance.now();this.lastRequestAt=sent;
   const res=await fetch('/api/room',{method:'POST',headers:{'Content-Type':'application/json'},cache:'no-store',body:JSON.stringify({op,room:this.room,token:this.token,layoutRevision:4,...extra}),signal:AbortSignal.timeout(op==='sync'?3000:10000)});
   let data;try{data=await res.json();}catch{const e=new Error('협동 서버 응답을 읽을 수 없습니다.');if(!res.ok)e.status=res.status;throw e;}
-  if(!res.ok){const e=new Error(data.error||'서버 연결 오류');e.status=res.status;throw e;}
+  if(!res.ok){if(browserQa)browserQa.add('standard','errors',1);const e=new Error(data.error||'서버 연결 오류');e.status=res.status;throw e;}
   const received=performance.now(),rtt=received-sent;
+  if(browserQa)browserQa.add('standard','requestMs',rtt);
   this.rtt=this.rtt==null?rtt:blend(this.rtt,rtt,.2);
   if(data.snapshot){const timing=sampleTiming(data.snapshot,sent,received);data.snapshot.netReceived=received;data.snapshot.netSample=timing.sample;data.snapshot.netRtt=rtt;data.snapshot.netTickTime=data.snapshot.serverTime-clamp(finite(data.snapshot.simLagMs),0,350);}
   return data;
@@ -45,7 +47,7 @@ export class CoopClient{
   if(prev?.room===next.room&&prev.motionEpoch===next.motionEpoch&&Number.isFinite(prev.motionAck)&&Number.isFinite(next.motionAck)&&next.motionAck<prev.motionAck)return;
   if(this.enableMotion&&next.motionProtocol===MOTION_VERSION){
    const ack=next.motionAck??0;
-   if(this.motionEpoch!==next.motionEpoch){this.motionEpoch=next.motionEpoch;this.motionFrames=[];this.motionSeq=ack;this.motionAckPose=null;if(prev?.motionEpoch!=null){this.queue=[];this.seq=next.ack??0;}}
+   if(this.motionEpoch!==next.motionEpoch){this.motionEpoch=next.motionEpoch;this.motionFrames=[];this.motionSeq=ack;this.motionAckPose=null;if(prev?.motionEpoch!=null){this.qaAck?.clear();this.queue=[];this.seq=next.ack??0;}}
    const matched=this.motionFrames.find(a=>a.frame[0]===ack);if(matched)this.motionAckPose=matched.pose;
    const drained=this.motionFrames.filter(a=>a.frame[0]<=ack).length;
    this.motionFrames=this.motionFrames.filter(a=>a.frame[0]>ack);
@@ -59,12 +61,14 @@ export class CoopClient{
   const now=data.snapshot.netReceived??performance.now(),seen=new Set();
   for(const p of data.snapshot.players??[]){if(p.id===data.snapshot.you||p.hidden||p.failed)continue;seen.add(p.id);const old=prev?.players?.find(v=>v.id===p.id);this.remoteTracks.set(p.id,appendRemote(old?.failed?null:this.remoteTracks.get(p.id),p,data.snapshot.netSample,now,data.snapshot.netTickTime??data.snapshot.serverTime));}
   for(const id of this.remoteTracks.keys())if(!seen.has(id))this.remoteTracks.delete(id);
+  if(browserQa&&prev?.phase==='playing'&&next.phase==='playing'&&prev.room===next.room&&Number.isFinite(prev.netReceived)&&Number.isFinite(next.netReceived))browserQa.add('standard','snapshotGapMs',next.netReceived-prev.netReceived);
+  this.qaAck?.accepted(data.snapshot.ack);
   this.queue=this.queue.filter(q=>q.seq>data.snapshot.ack);
   this.onState?.(data.snapshot);
  }
  async connect(op,room=null,nickname){
   if(this.running)return;
-  this.room=room;this.seq=0;this.inputSeq=0;this.failures=0;this.authFailures=0;this.connectionState='connected';this.queue=[];this.peers.clear();this.remoteTracks.clear();this.rtt=null;this.contention=0;this.retryNotBefore=0;this.dirty=false;this.motionFrames=[];this.motionSeq=0;this.motionEpoch=null;this.motionAckPose=null;
+  this.qaAck?.clear();this.room=room;this.seq=0;this.inputSeq=0;this.failures=0;this.authFailures=0;this.connectionState='connected';this.queue=[];this.peers.clear();this.remoteTracks.clear();this.rtt=null;this.contention=0;this.retryNotBefore=0;this.dirty=false;this.motionFrames=[];this.motionSeq=0;this.motionEpoch=null;this.motionAckPose=null;
   this.accept(await this.request(op,{nickname}));this.running=true;this.poll();
  }
  async action(op,extra={}){
@@ -81,7 +85,7 @@ export class CoopClient{
  usesMotion(){return this.enableMotion&&this.snapshot?.motionProtocol===MOTION_VERSION;}
  canRecordMotion(){return !this.usesMotion()||this.motionFrames.length<MAX_PENDING_MOTION;}
  recordMotion(s,keys,jump,slide,now){if(!this.usesMotion()||!this.canRecordMotion())return;this.motionFrames.push({frame:packMotion(++this.motionSeq,keys,s.yaw,s.pitch,jump,slide,this.snapshot?.motionCargoWorldId),pose:motionPose(s,now),world:captureMotionWorld(s)});}
- command(type,details={}){if(this.running&&this.snapshot?.phase==='playing'&&this.queue.length<64){if(this.usesMotion()&&(type==='jump'||type==='slide')){this.inputChanged();return;}this.queue.push({seq:++this.seq,type,...details,...(this.usesMotion()?{motionTick:this.motionSeq}: {})});this.inputChanged();}}
+ command(type,details={}){if(this.running&&this.snapshot?.phase==='playing'&&this.queue.length<64){if(this.usesMotion()&&(type==='jump'||type==='slide')){this.inputChanged();return;}this.queue.push({seq:++this.seq,type,...details,...(this.usesMotion()?{motionTick:this.motionSeq}: {})});this.qaAck?.sent(this.seq);this.inputChanged();}}
  poll(){
   if(!this.running)return;
   const run=async()=>{
@@ -107,7 +111,7 @@ export class CoopClient{
    }
   };this.runPoll=run;this.timer=setTimeout(run,70+Math.random()*70);
  }
- async leave(){const room=this.room,token=this.token;this.running=false;clearTimeout(this.timer);this.room=this.token=null;this.snapshot=null;this.pendingAction=null;this.runPoll=null;this.peers.clear();this.remoteTracks.clear();this.motionFrames=[];return retryLeave(this.request.bind(this),room,token);}
+ async leave(){const room=this.room,token=this.token;this.running=false;clearTimeout(this.timer);this.room=this.token=null;this.snapshot=null;this.pendingAction=null;this.runPoll=null;this.peers.clear();this.remoteTracks.clear();this.motionFrames=[];this.qaAck?.clear();return retryLeave(this.request.bind(this),room,token);}
 }
 export function peerLayers(client,s,dt,group,focusId=null){
  if(!client?.snapshot)return [];
