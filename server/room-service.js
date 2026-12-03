@@ -1,3 +1,4 @@
+import {serverQa,qaTimed} from './qa-net-metrics.js';
 import {requestTeamChat} from './team-chat.js';
 import {xHostAuthorized,productionRoomKey} from './sector-x-access.js';
 import {serializeXRoom} from './sector-x-room.js';
@@ -23,7 +24,7 @@ const release="if redis.call('GET',KEYS[1])==ARGV[1] then return redis.call('DEL
 const acquire="if not redis.call('SET',KEYS[1],ARGV[1],'NX','PX',ARGV[2]) then return {0} end; return {1,redis.call('GET',KEYS[2]) or ''}";
 const commit="if redis.call('GET',KEYS[1])~=ARGV[1] then return 0 end; redis.call('SET',KEYS[2],ARGV[2],'EX',ARGV[3]); redis.call('DEL',KEYS[1]); return 1";
 const cas="local current=redis.call('GET',KEYS[2]); if not current then return {3} end; if redis.call('EXISTS',KEYS[1])==1 then return {0,current} end; if current~=ARGV[1] then return {2,current} end; redis.call('SET',KEYS[2],ARGV[2],'EX',ARGV[3]); return {1}";
-const syncEngine=createSyncEngine({
+const syncEngine=createSyncEngine({qaScope:'standard',
  read:({config,stateKey})=>redis(config,['GET',stateKey]),
  compare:({config,stateKey,lockKey},previous,next)=>redis(config,['EVAL',cas,2,lockKey,stateKey,previous,next,ROOM_TTL]),
  operate:operateRoom,serialize:serializeRoom,error:(m,s)=>new RoomError(m,s)
@@ -103,7 +104,10 @@ function memory(body){
  }
  return operateRoom(rooms.get(code),body,now);
 }
-export async function roomRequest(body,{allowMemory=false}={}){
+export function roomRequest(body,opts){
+ return serverQa?qaTimed('standard','requestMs',async()=>{try{return await roomRequestImpl(body,opts);}catch(error){serverQa.add('standard','errors',1);throw error;}}):roomRequestImpl(body,opts);
+}
+async function roomRequestImpl(body,{allowMemory=false}={}){
  if(!body||typeof body!=='object'||Array.isArray(body)||!['create','join','enter','list','sync','start','ready','difficulty','sectorSelect','leave','health'].includes(body.op))throw new RoomError('잘못된 요청입니다.');
  if(body.op==='enter'&&!normalizeNickname(body.nickname))throw new RoomError('닉네임을 2~12자로 입력하세요.');
  const config=env(),configured=!!(config.url&&config.token);
