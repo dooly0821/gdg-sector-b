@@ -24,3 +24,9 @@ console.log('PASS: fixed-step interpolation at 60/120 Hz, bounded catch-up, mous
 {const g=newLookGuard();let total=0;for(let i=1;i<=1000;i++){const d=guardedLookDelta(g,2,-1,1,i,i,i);assert.deepEqual(d,[.0042,-.0021]);total+=d[0];}assert(Math.abs(total-4.2)<1e-9);assert.equal(g.dropped,0);}
 {const g=newLookGuard();let total=0;for(let i=0;i<12;i++)total+=guardedLookDelta(g,400,0,1,100,100,100)[0];assert(total<=.90&&g.dropped===11);assert.deepEqual(guardedLookDelta(g,10,0,1,220,100,220),[0,0]);assert.deepEqual(guardedLookDelta(g,10,0,1,400,400,220),[0,0]);assert.deepEqual(guardedLookDelta(g,10,0,1,401,401,401),[mouseDelta(10,1),0]);assert.deepEqual(guardedLookDelta(g,10,0,1,402,400,402),[0,0]);}
 console.log('PASS: high-rate normal input, aggregate burst bound, stale input, frame stall and timestamp reorder');
+
+// Sector X release regressions run in the existing co-op CI job.
+await import('./check-sector-x-viewmodel.mjs');
+await import('./check-sector-x-movement-sync.mjs');
+await import('./check-sector-x-loss-recovery.mjs');
+await import('./check-sector-x-coop.mjs');
