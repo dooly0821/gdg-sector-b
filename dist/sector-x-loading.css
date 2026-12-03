@@ -1,0 +1,18 @@
+/* Approved 1536×864 loading artwork. The artwork's baked progress is masked by the real stage progress. */
+#xLoading{position:fixed;inset:0;z-index:40;display:grid;place-items:center;background:#070304;overflow:hidden;color:#fff1ec;font-family:system-ui,sans-serif}
+#xLoading[hidden],body:has(#xLobby:not([hidden])) #xLoading{display:none}
+body.xBoot>:not(#xLoading):not(#xLobby):not(script){visibility:hidden}
+body.introMode #deliveryHUD,body.introMode #bossHUD{visibility:hidden}
+.xLoadingStage{position:relative;width:min(100vw,177.77778vh);aspect-ratio:16/9;container-type:inline-size;isolation:isolate;background:radial-gradient(ellipse at 50% 35%,#5d100e,#080305 70%);overflow:hidden}
+.xLoadingArt{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;pointer-events:none;user-select:none;z-index:0}
+.xLoadingFallbackTitle{position:absolute;top:25%;left:0;right:0;text-align:center;font-size:6cqw;font-weight:900;font-style:italic;letter-spacing:.04em;color:#ef594e}
+.xLoadingFallbackTitle small{display:block;font-size:2cqw;letter-spacing:.5em}
+.xLoadingReadout{position:absolute;z-index:1;left:24%;right:24%;top:75%;height:4.8%;display:flex;align-items:center;justify-content:space-between;gap:1cqw;padding:0 .6cqw;background:linear-gradient(90deg,#1a0808,#170708,#22090a);border-radius:2px;text-shadow:0 1px 3px #000}
+#xLoadingLabel{font-size:clamp(10px,1.45cqw,28px);font-weight:650;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#xLoadingLabel:before{content:'» ';color:#ff493b}
+#xLoadingPercent{font-size:clamp(12px,2.5cqw,45px);font-weight:900;font-style:italic;white-space:nowrap;text-shadow:0 0 10px #e52718}
+#xLoadingProgress{position:absolute;z-index:1;left:24.65%;top:81.6%;width:50.5%;height:4.1%;padding:.18cqw;overflow:hidden;background:#100305;border:1px solid #8c2928;transform:skewX(-26deg)}
+#xLoadingProgress i{display:block;height:100%;width:0;background:repeating-linear-gradient(120deg,#ff554a 0,#ff554a 1.2cqw,#ad0b0d 1.2cqw,#ad0b0d 2.3cqw);box-shadow:0 0 .7cqw #ff2a1c;transition:width .12s linear}
+#xLoadingError{position:absolute;z-index:2;left:18%;right:18%;top:45%;padding:1.2cqw;text-align:center;background:#150709ed;border:1px solid #b33731;box-shadow:0 0 2cqw #000;font-size:clamp(12px,1.5cqw,24px)}
+#xLoadingError[hidden]{display:none}#xLoadingError a,#xLoadingError button{display:inline-block;margin:10px 4px 0;padding:8px 14px;color:#fff0e5;background:#3b1111;border:1px solid #b33731;text-decoration:none;font:inherit}
+@media(prefers-reduced-motion:reduce){#xLoadingProgress i{transition:none}}
