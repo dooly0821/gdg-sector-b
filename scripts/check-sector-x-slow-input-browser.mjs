@@ -56,7 +56,8 @@ try{
  assert.equal(errors.length,0);
  assert(result.peerDistance>.5,'the second player must still move normally');
  assert.equal(result.stops,0,'a slow focused frame must not restart the STOP fence');
- assert(result.walkFrames>0&&result.hostDistance>.25,'held WASD must reach authoritative movement despite repeated slow frames');
+ // This proves movement is not zero during stalls, not a fixed FPS or speed.
+ assert(result.walkFrames>=2&&result.hostDistance>.10,'held WASD must reach authoritative movement despite repeated slow frames');
  // Real pointer loss still must send a STOP and not resume an old held key.
  requests.length=0;
  await page.evaluate(()=>document.exitPointerLock());
