@@ -92,7 +92,7 @@ function tick(r){r.elapsed+=DT;r.tickCount=(r.tickCount??0)+1;
   if(a?.stage==='active'||a===before&&a?.stage==='recover'&&old<1){
    const attack=a??before;if(attack){for(const p of players(r)){if(!alive(p)||p.hitGrace>0||comboFollowUpBlocked(attack,p)||r.hitIds.includes(p.id))continue;
     // In preview, an unacknowledged warning protects the client from a late hit.
-    if(p.motionMode&&p.warnAck!==e.seq)continue;const pose={...p.state,hidden:hidden(r,p),covered:behindLocker(p.state,cover)};if(attackHit(attack,pose,attack===before?old:0,attack.progress)){const z=activeZone(attack,pose);if(z){r.hitIds.push(p.id);hit(r,p,z);finishDown(r,p);}}}}
+    const z=activeZone(attack,p.state);if(!z||p.motionMode&&(p.warnAck!==e.seq||!(p.warnFloorMask&(1<<z.floorIndex))))continue;const pose={...p.state,hidden:hidden(r,p),covered:[2,4,5].includes(z.id)&&behindLocker(p.state,cover)};if(attackHit(attack,pose,attack===before?old:0,attack.progress)){r.hitIds.push(p.id);hit(r,p,z);finishDown(r,p);}}}
   }
   if(e.next===Infinity)e.next=null;
  }
@@ -108,10 +108,24 @@ export function advanceXRoom(r,now){now=Math.max(r.lastTick,now);const realGap=(
  r.debt=Math.min(.25,r.debt+delta);const steps=Math.min(15,Math.floor((r.debt+1e-9)/DT));r.debt=Math.max(0,r.debt-steps*DT);for(let i=0;i<steps&&r.phase==='playing';i++)tick(r);
 }
 export function xSnapshot(r,p){return {room:r.code,phase:r.phase,host:r.host,you:p.id,revision:r.revision,serverTime:r.lastTick,simDiscardedMs:r.discardedMs??0,elapsed:r.elapsed,delivered:r.delivered,goal:r.goal,ack:p.seq,frameAck:p.frameAck,frameAccepted:p.frameAccepted,useAck:p.useAck,useResult:p.useResult,queuedFrames:p.pending.length,inputStale:!!p.inputStale,motionCredit:p.motionCredit??0,bossPose:compactPose(r),players:players(r).map(a=>({id:a.id,name:a.name,slot:a.slot,ready:a.ready,hp:a.hp,carry:a.carry,revive:a.revive,hidden:hidden(r,a),...Object.fromEntries(['x','y','z','yaw','pitch','vx','vy','vz','grounded','bodyHeight','steps'].map(k=>[k,a.state[k]]))})),self:{...p.state,hp:p.hp,hits:p.hits,impact:p.impact,lastHit:p.lastHit,carry:p.carry,hitGrace:p.hitGrace},lockers:r.lockers,cargo:r.cargo,attack:r.encounter.attack,attackTime:r.encounter.time,attackSeq:r.encounter.seq,evolution:r.evolution};}
+function recordWarningAck(r,p,seq,now){
+ const e=r.encounter,a=e.attack;if(a?.stage!=='warn'||seq!==e.seq)return;
+ // The request is read before advanceXRoom. Use that tick's bounded forward
+ // projection so a lagged packet cannot acknowledge a warning from an older room clock.
+ const pending=Math.min(.25,Math.max(0,(now-r.lastTick)/1000)+(r.debt??0));
+ const ticks=Math.min(15,Math.floor((pending+1e-9)/DT));
+ if(e.time-a.start+ticks*DT>a.warn-.65)return;
+ const zone=activeZone(a,p.state);if(!zone)return; // only a damaging floor can be acknowledged
+ if(p.warnAck!==seq){p.warnAck=seq;p.warnFloorMask=0;}
+ // The explicit all-floor purge is one continuous, identically warned rule.
+ // Changing floors should not turn that warning off after it was seen.
+ const purge=zone.id===6&&a.zones?.length===3&&a.zones.every(z=>z.id===6);
+ p.warnFloorMask=(p.warnFloorMask??0)|(purge?7:1<<zone.floorIndex);
+}
 export function operateXRoom(r,b,now,hostAuthorized=false){check(r&&r.phase!=='closed','방을 찾을 수 없습니다.',404);
  if(b.op==='join'){advanceXRoom(r,now);check(r.phase==='lobby','이미 게임이 시작되었습니다.',409);const p=add(r,now,b.nickname);r.revision++;return {token:p.token,snapshot:xSnapshot(r,p)};}
  const p=players(r).find(p=>p.token===b.token);check(p,'방 인증 만료',401);p.lastSeen=now;
- if(b.op==='sync'&&r.phase==='playing'&&alive(p)&&Array.isArray(b.frames)&&Number.isSafeInteger(b.seq)&&b.seq>p.seq){p.motionMode=true;p.inputStale=false;if(now-p.lastInput>500)p.hitGrace=Math.max(p.hitGrace,.75);p.lastInput=now;if(r.encounter.attack?.stage==='warn'&&b.observedAttack===r.encounter.seq&&r.encounter.time-r.encounter.attack.start<=r.encounter.attack.warn-.65)p.warnAck=b.observedAttack;if(b.stop===true){discardFrames(p,p.pending,'입력 해제 · 작업 취소');p.pending=[];p.keys=[];p.jump=false;p.motionStopped=true;p.motionCredit=0;p.state.vx=p.state.vz=0;const fence=Number.isSafeInteger(b.fence)?Math.max(p.frameAccepted,Math.min(b.fence,p.frameAccepted+180)):p.frameAccepted;p.frameAck=p.frameAccepted=fence;}else{for(const raw of b.frames.slice(0,X_MAX_BATCH)){const frame=decodeXMotion(raw);if(!frame||frame.seq<=p.frameAccepted)continue;if(frame.seq!==p.frameAccepted+1||p.pending.length>=X_MAX_QUEUE)break;p.pending.push(raw);p.frameAccepted=frame.seq;p.motionStopped=false;}}}
+ if(b.op==='sync'&&r.phase==='playing'&&alive(p)&&Array.isArray(b.frames)&&Number.isSafeInteger(b.seq)&&b.seq>p.seq){p.motionMode=true;p.inputStale=false;if(now-p.lastInput>500)p.hitGrace=Math.max(p.hitGrace,.75);p.lastInput=now;if(b.stop!==true)recordWarningAck(r,p,b.observedAttack,now);if(b.stop===true){discardFrames(p,p.pending,'입력 해제 · 작업 취소');p.pending=[];p.keys=[];p.jump=false;p.motionStopped=true;p.motionCredit=0;p.state.vx=p.state.vz=0;const fence=Number.isSafeInteger(b.fence)?Math.max(p.frameAccepted,Math.min(b.fence,p.frameAccepted+180)):p.frameAccepted;p.frameAck=p.frameAccepted=fence;}else{for(const raw of b.frames.slice(0,X_MAX_BATCH)){const frame=decodeXMotion(raw);if(!frame||frame.seq<=p.frameAccepted)continue;if(frame.seq!==p.frameAccepted+1||p.pending.length>=X_MAX_QUEUE)break;p.pending.push(raw);p.frameAccepted=frame.seq;p.motionStopped=false;}}}
  advanceXRoom(r,now);check(r.players[p.id],'방 인증 만료',401);
  if(b.op==='leave'){remove(r,p);r.revision++;return {left:true};}
  if(b.op==='start'){check(r.host===p.id&&hostAuthorized,'방장 인증이 필요합니다.',403);check(r.phase==='lobby'&&players(r).length>=2,'최소 2인 대기실에서 시작하세요.',409);r.phase='loading';for(const a of players(r))a.ready=false;}

@@ -13,6 +13,9 @@ function verifyAction(){for(let i=0;i<=120;i++){
  if(p.assembly){const layers=p.hands.filter(a=>[4,5,6].includes(a.group));assert.equal(layers.length,3);assert.ok(layers.every(a=>a.matrix===layers[0].matrix));}
  for(const hand of p.hands.filter(a=>a.group===4||a.group===5)){const i=hand.group-4;const sleeve=p.hands.find(a=>a.group===8+i),socket=SOCKETS[i?'carryR':'carryL'].wrist;const hp=point(hand.matrix,socket.map((v,j)=>v+hand.offset[j])),sp=point(sleeve.matrix,socket);assert.ok(Math.hypot(...hp.map((v,j)=>v-sp[j]))<1e-5);}
  }}
+// The current reach assist can acquire the first box from spawn. Use an
+// explicitly distant position to keep the negative reach case meaningful.
+s.x=.8;s.z=18.5;
 assert.equal(beginHandling(s,nextTarget(s),w.blocks),false,'too far to physically reach');
 s.x=1.12;s.z=13.72;aim(nextTarget(s).pos);assert.ok(beginHandling(s,nextTarget(s),w.blocks));verifyAction();assert.equal(advanceHandling(s,w.blocks,1),'picked');
 let p=pose();const offsets=p.hands.filter(a=>[4,5,6,8,9].includes(a.group)).map(a=>a.offset);assert.equal(offsets.length,5);assert.ok(offsets.every(a=>a===offsets[0]));

@@ -43,7 +43,7 @@ import {cargoWaypoints,drawCargoMarkers,updateCargoGuide,updateWorldCargo} from 
 import {createSectorXLoading} from './sector-x-loading.js?v=20261203';
 import {sectorXViewmodel} from './sector-x-viewmodel.js';
 import {enterXCoop,hydrateBossPose} from './sector-x-coop-client.js?v=20261204-footing';
-import {X_REVIVE_SECONDS,X_DT,decodeXMotion,stepXMotion} from './sector-x-motion.js?v=20261204-footing';
+import {expiredXInputEdges,X_REVIVE_SECONDS,X_DT,decodeXMotion,stepXMotion} from './sector-x-motion.js?v=20261204-boss-input-edges';
 import {BOSS_CELLS} from './sector-x-boss-cells.js';
 import {buildXBodyIndex,queryXBody} from './sector-x-body-index.js';
 import {remoteAt} from './net-smoothing.js';
@@ -78,7 +78,8 @@ $('#introEnter').onclick=()=>{if(introState!=='ready'||!renderer)return;introSta
 let cargoStock=X_CARGO_PICKUPS.map(p=>({...p,ready:0})),carrying=null;
 let xFlashlight=false,xViewClock=0;
 let boss=null,second=null,bossLoading=false,secondLoading=false,delivered=0,encounter=newEncounter(),evolution=newEvolution(),displayBoss=null;
-let useQueued=false,slideQueued=false,edgeAt=0,serverPose=null,bodyIndex=null,visualPose=null,previousVisual=null,visualAt=0,spectateSlot=0,viewOffset=[0,0,0],appliedRevision=-1,networkElapsed=0,lastUseAck=0;
+const edgeAt={jump:-Infinity,slide:-Infinity,use:-Infinity};
+let useQueued=false,slideQueued=false,serverPose=null,bodyIndex=null,visualPose=null,previousVisual=null,visualAt=0,spectateSlot=0,viewOffset=[0,0,0],appliedRevision=-1,networkElapsed=0,lastUseAck=0;
 $('#spectateNext').onclick=()=>{spectateSlot++;};
 function effectivelyInCombat(snap){return !!snap.self.impact||snap.self.hp<=0||snap.phase!=='playing';}
 function applyServer(snap){if(!snap||snap.revision<=appliedRevision)return;appliedRevision=snap.revision;if(snap.useAck>lastUseAck){lastUseAck=snap.useAck;notice=snap.useResult||'작업 확인';noticeUntil=performance.now()+1800;}const yaw=s.yaw,pitch=s.pitch,old=posePoint(s),previousHits=encounter.hits,previousHP=encounter.hp;const {hp,hits,impact,lastHit,carry,hitGrace,...physics}=snap.self;
@@ -157,7 +158,7 @@ function frame(now){
  if(raw>120){clearLook();}if(raw>350){keys.clear();jump=false;useQueued=false;slideQueued=false;client.stop();acc=0;}
  if(introState==='waiting'&&client.snapshot.phase==='playing'){introState='done';story.seen.add('intro');storyStarted=true;document.body.classList.remove('introMode');$('#intro').hidden=true;acc=0;}
  if(introState==='done'&&!client.canMove){keys.clear();jump=false;useQueued=false;slideQueued=false;acc=0;}
- if(client.predictionHeld&&now-edgeAt>220){if(useQueued){notice='입력 지연 · E키를 다시 눌러주세요.';noticeUntil=now+1800;}useQueued=false;slideQueued=false;jump=false;}
+ if(client.predictionHeld){const stale=expiredXInputEdges(edgeAt,now);if(stale.use){if(useQueued){notice='입력 지연 · E키를 다시 눌러주세요.';noticeUntil=now+1800;}useQueued=false;}if(stale.slide)slideQueued=false;if(stale.jump)jump=false;}
  if(client.localNotice){notice=client.localNotice;noticeUntil=now+1800;client.localNotice='';}
  const activeTime=introState==='done'&&document.pointerLockElement===canvas&&client.canMove&&!encounter.finished;
  const tick=X_DT,budget=frameBudget(raw/1000,activeTime?acc:0,tick),d=introState==='done'?Math.min(.05,raw/1000):0;
@@ -220,7 +221,7 @@ window.addEventListener('blur',()=>{keys.clear();jump=false;});
 document.addEventListener('mousemove',e=>{const now=performance.now();if(introState!=='done'||encounter.hp<=0||document.pointerLockElement!==canvas||now-lookSince<150||document.hidden||!document.hasFocus()||e.isTrusted===false)return;const stamp=e.timeStamp>1e12?e.timeStamp-performance.timeOrigin:e.timeStamp;const [dx,dy]=sectorXLookDelta(lookGuard,e.movementX,e.movementY,1,now,stamp,last);s.yaw=Math.atan2(Math.sin(s.yaw-dx),Math.cos(s.yaw-dx));s.pitch=Math.max(-1.3,Math.min(1.3,s.pitch-dy));});
 function releasePreviewInput(){keys.clear();jump=false;useQueued=false;slideQueued=false;acc=0;previousPose=null;clearLook();lookSince=performance.now();if(document.pointerLockElement!==canvas||document.hidden||!document.hasFocus())client.stop();}
 window.addEventListener('blur',releasePreviewInput);document.addEventListener('visibilitychange',releasePreviewInput);document.addEventListener('pointerlockchange',releasePreviewInput);
-document.addEventListener('keydown',e=>{if(introState!=='done'||encounter.hp<=0||document.pointerLockElement!==canvas)return;if(blockGameplayShortcut(e)){e.preventDefault();return;}if(['Space','KeyW','KeyA','KeyS','KeyD','KeyC','KeyV','ShiftLeft','ShiftRight','KeyE','KeyF','KeyQ'].includes(e.code))e.preventDefault();keys.add(e.code);if(!e.repeat&&e.code==='KeyQ')xFlashlight=!xFlashlight;if(!e.repeat&&e.code==='Space'){jump=true;edgeAt=performance.now();}if(!e.repeat&&e.code==='KeyF')s.yaw=Math.atan2(Math.sin(s.yaw+Math.PI),Math.cos(s.yaw+Math.PI));if(!e.repeat&&e.code==='KeyV'){slideQueued=true;edgeAt=performance.now();}if(!e.repeat&&e.code==='KeyE'){useQueued=true;edgeAt=performance.now();}});
+document.addEventListener('keydown',e=>{if(introState!=='done'||encounter.hp<=0||document.pointerLockElement!==canvas)return;if(blockGameplayShortcut(e)){e.preventDefault();return;}if(['Space','KeyW','KeyA','KeyS','KeyD','KeyC','KeyV','ShiftLeft','ShiftRight','KeyE','KeyF','KeyQ'].includes(e.code))e.preventDefault();keys.add(e.code);if(!e.repeat&&e.code==='KeyQ')xFlashlight=!xFlashlight;if(!e.repeat&&e.code==='Space'){jump=true;edgeAt.jump=performance.now();}if(!e.repeat&&e.code==='KeyF')s.yaw=Math.atan2(Math.sin(s.yaw+Math.PI),Math.cos(s.yaw+Math.PI));if(!e.repeat&&e.code==='KeyV'){slideQueued=true;edgeAt.slide=performance.now();}if(!e.repeat&&e.code==='KeyE'){useQueued=true;edgeAt.use=performance.now();}});
 document.addEventListener('keyup',e=>keys.delete(e.code));
 try{renderer=new Renderer(canvas);await renderer.prepare([world,buildXDoor(),freightFX,peerWorld],(p,label)=>{$('#load').textContent=Math.round(p*100)+'% · '+label;loading.update(p*84,label);});renderer.setQuality('BALANCED');try{smoke=new SectorXSmoke(renderer.gl);}catch(e){console.warn('Sector X smoke unavailable',e);}try{strikeFX=new SectorXStrikeFX(renderer.gl);}catch(e){console.warn('Sector X strike FX unavailable',e);}try{eyeFX=new SectorXEyes(renderer.gl);}catch(e){console.warn('Sector X eyes unavailable',e);}boss=new SectorXBoss(renderer.gl);second=new SectorXBoss(renderer.gl,2);$('#bossFile').disabled=false;$('#secondFile').disabled=false;
 // Sequential preloading avoids overlapping texture uploads on a shared WebGL context.
