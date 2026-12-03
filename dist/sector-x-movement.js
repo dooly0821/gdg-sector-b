@@ -254,7 +254,7 @@ export function move(s,keys,staticBlocks,dt,jump,surface,dynamic=[],motionCarrie
     const vx=s.vx,vz=s.vz,c=Math.cos(yawDelta),sn=Math.sin(yawDelta);
     s.vx=vx*c+vz*sn;s.vz=vz*c-vx*sn;
     if(up<0&&!side&&(s.vx*ax+s.vz*az)<0){const brake=Math.max(0,1-2*dt);s.vx*=brake;s.vz*=brake;}
-    const speed=Math.hypot(s.vx,s.vz),a=Math.atan2(s.vx,s.vz),goal=Math.atan2(ax,az),delta=Math.atan2(Math.sin(goal-a),Math.cos(goal-a)),next=a+clamp(delta,-(up?22:14)*dt,(up?22:14)*dt);
+    const speed=Math.hypot(s.vx,s.vz),a=Math.atan2(s.vx,s.vz),goal=Math.atan2(ax,az),delta=Math.atan2(Math.sin(goal-a),Math.cos(goal-a)),next=a+clamp(delta,-(up?22:P.hopTurn)*dt,(up?22:14)*dt);
     s.vx=Math.sin(next)*speed;s.vz=Math.cos(next)*speed;
    }
   }
