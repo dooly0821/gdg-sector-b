@@ -208,6 +208,8 @@ export function move(s,keys,staticBlocks,dt,jump,surface,dynamic=[],motionCarrie
  if(wasSliding&&!s.slideTime)s.slideExit=P.slideExit;
  if(pressed&&!s.slideTime&&!s.slideCooldown&&Math.hypot(s.vx,s.vz)>=P.sprint*.78){s.slideTime=P.slideDuration;s.slideCooldown=P.slideDuration+P.slideRecovery;s.slideExit=0;}
  const duck=crouch||s.slideTime>0,hopHeld=crouch&&keys.has('Space');
+ const yawDelta=Number.isFinite(s.airViewYaw)?Math.atan2(Math.sin(s.yaw-s.airViewYaw),Math.cos(s.yaw-s.airViewYaw)):0;
+ s.airViewYaw=s.yaw;
  // Retire legacy scripted vaults; all jumps are controlled by gravity and input.
  s.vault=null;s.ledgeIntent=0;
  if(jump||hopHeld)s.jumpBuffer=P.jumpBuffer;else s.jumpBuffer=Math.max(0,s.jumpBuffer-dt);
@@ -233,7 +235,25 @@ export function move(s,keys,staticBlocks,dt,jump,surface,dynamic=[],motionCarrie
   if(forwardHop){const gain=Math.min(P.bhopCap,preSpeed+.88)/preSpeed;s.vx*=gain;s.vz*=gain;s.hopBoosted=true;}
  }
  const speedBeforeMove=Math.hypot(s.vx,s.vz),sliding=s.slideTime>0&&speedBeforeMove>P.walk;
- if(s.grounded||sliding){
+ if(!s.grounded&&mag&&(up===1&&!side||speedBeforeMove>=P.sprint*.78||(crouch||s.hopBoosted)&&speedBeforeMove>=2.5)){
+  // Camera-relative air steering: rotate the existing horizontal velocity
+  // with the view, then apply a bounded strafe correction. No speed injection.
+  const lateral=side*(up?.42:1),len=Math.hypot(up,lateral),ax=(Math.cos(s.yaw)*lateral-Math.sin(s.yaw)*up)/len,az=(-Math.sin(s.yaw)*lateral-Math.cos(s.yaw)*up)/len;
+  if(speedBeforeMove>.05){
+   const initialAngle=Math.atan2(s.vx,s.vz);
+   if(up===1&&!side){s.vx=ax*speedBeforeMove;s.vz=az*speedBeforeMove;}
+   else{
+    const vx=s.vx,vz=s.vz,c=Math.cos(yawDelta),sn=Math.sin(yawDelta);
+    s.vx=vx*c+vz*sn;s.vz=vz*c-vx*sn;
+    if(up<0&&!side&&(s.vx*ax+s.vz*az)<0){const brake=Math.max(0,1-2*dt);s.vx*=brake;s.vz*=brake;}
+    const speed=Math.hypot(s.vx,s.vz),a=Math.atan2(s.vx,s.vz),goal=Math.atan2(ax,az),delta=Math.atan2(Math.sin(goal-a),Math.cos(goal-a)),next=a+clamp(delta,-(up?22:P.hopTurn)*dt,(up?22:14)*dt);
+    s.vx=Math.sin(next)*speed;s.vz=Math.cos(next)*speed;
+   }
+   const turn=Math.atan2(s.vx,s.vz)-initialAngle;if(Math.abs(Math.atan2(Math.sin(turn),Math.cos(turn)))>.05)s.hopTurnGrace=.22;
+  }
+  // Low-speed air correction only; fast existing momentum is conserved.
+  if(speedBeforeMove<P.airWish&&!sliding)accelerate(s,ax,az,P.airWish,P.airAccel,dt);
+ }else if(s.grounded||sliding){
   const speed=speedBeforeMove;
   const alignment=mag&&speed>.01?(s.vx*x+s.vz*z)/speed:0;
   if(sliding){

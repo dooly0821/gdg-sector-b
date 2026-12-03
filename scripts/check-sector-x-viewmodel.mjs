@@ -99,3 +99,20 @@ for(const hz of [60,120]){
  assert(p.grounded&&!p.airJumpUsed,'landing recharges aerial jump');
 }
 console.log('PASS Sector X action-gated dialogue, 20% scheduled attack damage, recovery scaling and one airborne jump at 60/120Hz');
+
+const {sectorXLookDelta}=await import('../dist/sector-x-look.js');
+const {newLookGuard}=await import('../dist/frame-pacing.js');
+const look=newLookGuard();assert.deepEqual(sectorXLookDelta(look,12,0,1,400,200,200),[0,0]);assert.notDeepEqual(sectorXLookDelta(look,12,0,1,400,399,200),[0,0]);assert.deepEqual(sectorXLookDelta(look,1200,0,1,401,400,200),[0,0]);
+for(const hz of [60,120]){
+ const dt=1/hz,k=new Set(['KeyW','ShiftLeft']),ground=[baseFloor],p=makeWalker(0,0,60);p.xDoubleJump=true;p.vz=-7;
+ xMove(p,k,ground,dt,true,()=>0);for(let i=0;i<Math.round(hz*.20);i++)xMove(p,k,ground,dt,false,()=>0);
+ p.yaw=Math.PI/2;xMove(p,k,ground,dt,true,()=>0);assert(p.airJumpUsed);assert(p.vx<-6.9&&Math.abs(p.vz)<1e-8,'double jump 90 degree forward turn');assert(Math.abs(Math.hypot(p.vx,p.vz)-7)<1e-8);
+ p.yaw=-Math.PI/2;xMove(p,k,ground,dt,false,()=>0);assert(p.vx>6.9&&Math.abs(p.vz)<1e-8,'180 degree turn immediately after second jump');
+ p.yaw=0;xMove(p,k,ground,dt,false,()=>0);xMove(p,new Set(['KeyW','KeyD']),ground,dt,false,()=>0);assert(p.vx>0&&p.vx<3&&p.vz<-6,'fine diagonal correction');
+ xMove(p,new Set(['KeyW','KeyA']),ground,dt,false,()=>0);assert(p.vx<1e-8,'reverse lateral correction');assert(Math.abs(Math.hypot(p.vx,p.vz)-7)<1e-8);
+ xMove(p,new Set(['KeyD']),ground,dt,false,()=>0);assert(p.vx>0&&p.vz<-6,'small strafe-only correction');
+ const speed=Math.hypot(p.vx,p.vz);xMove(p,new Set(['KeyW','KeyA','KeyD']),ground,dt,false,()=>0);assert(Math.abs(p.vx)<1e-8&&Math.abs(Math.hypot(p.vx,p.vz)-speed)<1e-8,'opposing strafe cancels');
+ const q=makeWalker(0,1,60);q.xDoubleJump=true;q.grounded=false;q.airViewYaw=0;q.yaw=Math.PI/2;q.vz=-10;
+ xMove(q,new Set(['KeyA']),ground,dt,false,()=>0);assert(q.vx<-9&&Math.abs(Math.hypot(q.vx,q.vz)-10)<1e-8,'strafe and mouse turn conserve momentum');
+}
+console.log('PASS Sector X immediate 90/180 degree airborne turns, precision A/D, speed conservation and fresh mouse after stalls at 60/120Hz');

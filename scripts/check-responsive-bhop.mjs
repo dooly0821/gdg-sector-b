@@ -28,3 +28,19 @@ for(const count of [2,3,4]){
  for(const p of Object.values(room.players)){const s=snapshot(room,p).self;assert(angle(s,-1,0)<.02&&Math.abs(speed(s)-10)<1e-6,'server turn '+count+' '+JSON.stringify({x:s.x,y:s.y,z:s.z,vx:s.vx,vz:s.vz}));}
  console.log('PASS authoritative bhop direction change '+count+' players');
 }
+
+const {copyMotionState}=await import('../dist/motion-input.js');
+for(const hz of [60,120]){
+ const dt=1/hz,s=make({yaw:0,vz:-10,airViewYaw:0});
+ s.yaw=Math.PI/2;move(s,new Set(['KeyW']),[],dt,false,flat);assert(angle(s,-1,0)<1e-7&&Math.abs(speed(s)-10)<1e-7,'one-tick mouse turn');
+ s.yaw=-Math.PI/2;move(s,new Set(['KeyW']),[],dt,false,flat);assert(angle(s,1,0)<1e-7&&Math.abs(speed(s)-10)<1e-7,'one-tick reversal');
+ s.yaw=0;move(s,new Set(['KeyW']),[],dt,false,flat);
+ move(s,new Set(['KeyW','KeyD']),[],dt,false,flat);assert(s.vx>0&&s.vx<4&&s.vz<-9,'fine right strafe');
+ move(s,new Set(['KeyW','KeyA']),[],dt,false,flat);assert(Math.abs(s.vx)<1e-7,'fine opposite correction');
+ const checkpoint=copyMotionState({},s);assert.equal(checkpoint.airViewYaw,s.yaw);
+ const restored=Object.assign(make(),checkpoint,{yaw:Math.PI/2});s.yaw=Math.PI/2;
+ for(const p of [s,restored])move(p,new Set(['KeyA']),[],dt,false,flat);
+ assert(Math.abs(s.vx-restored.vx)<1e-9&&Math.abs(s.vz-restored.vz)<1e-9,'authoritative yaw checkpoint replay');
+ assert(Math.abs(speed(s)-10)<1e-7,'no midair speed injection');
+}
+console.log('PASS Sector B immediate air turn, precision A/D and deterministic yaw checkpoint replay at 60/120Hz');

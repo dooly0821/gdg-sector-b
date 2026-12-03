@@ -12,5 +12,5 @@ export function unpackMotion(frame){
 export function motionPose(s,t){return {t,x:s.x,y:s.y,z:s.z,cx:s.netAppliedX??0,cz:s.netAppliedZ??0,grounded:!!s.grounded,vault:!!s.vault,physics:copyMotionState({},s)};}
 
 // Full deterministic movement checkpoint, server-owned; never accepted from clients.
-export const MOTION_STATE_KEYS=['x','y','z','vx','vy','vz','grounded','bodyHeight','steps','vault','onRail','slideTime','slideCooldown','slideExit','jumpBuffer','hopBoosted','hopTurnGrace','wasSlideKey','wasDuck','collisionRecovery','escapeRoute','escapeRetry','escapeStall','ledgeIntent'];
+export const MOTION_STATE_KEYS=['x','y','z','vx','vy','vz','grounded','bodyHeight','steps','vault','onRail','slideTime','slideCooldown','slideExit','jumpBuffer','hopBoosted','hopTurnGrace','airViewYaw','wasSlideKey','wasDuck','collisionRecovery','escapeRoute','escapeRetry','escapeStall','ledgeIntent'];
 export function copyMotionState(target,source){for(const k of MOTION_STATE_KEYS){if(source[k]===undefined)delete target[k];else target[k]=k==='escapeRoute'&&Array.isArray(source[k])?source[k].map(p=>p.slice()):source[k];}return target;}
