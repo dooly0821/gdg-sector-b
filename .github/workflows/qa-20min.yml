@@ -1,0 +1,52 @@
+name: Isolated 20-minute QA
+on:
+  pull_request:
+    branches: [main]
+jobs:
+  hell:
+    if: github.head_ref == 'qa/hell-boss-20min-20261203'
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    strategy:
+      fail-fast: false
+      matrix:
+        players: [2, 3, 4]
+    env:
+      QA_PLAYERS: ${{ matrix.players }}
+      QA_LAYOUT: '4'
+      QA_LEVEL: hell
+      QA_SECONDS: '1200'
+      QA_CASE: motion
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node scripts/check-endurance-12min.mjs
+      - if: always()
+        run: node scripts/check-haunt-endurance.mjs
+  boss:
+    if: github.head_ref == 'qa/hell-boss-20min-20261203'
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node scripts/check-sector-x-movement-sync.mjs
+      - run: node scripts/check-sector-x-loss-recovery.mjs
+      - run: node scripts/check-sector-x-coop.mjs
+      - run: node scripts/check-sector-x-handoff.mjs
+  live-readonly:
+    if: github.head_ref == 'qa/hell-boss-20min-20261203'
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node scripts/check-live-health.mjs
+      - run: |
+          node --input-type=module -e "const root='https://gdg-sector-b.vercel.app';const html=await (await fetch(root+'/',{cache:'no-store',signal:AbortSignal.timeout(12000)})).text();const app=await (await fetch(root+'/app.js?v=20261203-lobby-handoff',{cache:'no-store',signal:AbortSignal.timeout(12000)})).text();console.log('LIVE_UI',JSON.stringify({handoff:html.includes('20261203-lobby-handoff'),legacyButton:app.includes('sector-coop-beta'),sectorSelect:app.includes('sectorSelect')})); const r=await fetch(root+'/api/sector-x-room',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({op:'config'}),signal:AbortSignal.timeout(12000)}); console.log('LIVE_BOSS_CONFIG',r.status,await r.text());"

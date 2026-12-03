@@ -11,7 +11,7 @@ let seed=20261201;Math.random=()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)
 const dt=1/60,started=performance.now(),level=process.env.QA_LEVEL??'normal',blocks=createScene(level,2)[0].blocks,nav=indexBlocks(blocks.concat(worldBounds)),routes=upperRoutes(blocks),body={r:.28,y:0,h:1.7};
 const distance=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z);
 function roomFor(){let now=100000;const {room,player}=createRoom('HAUNT3',now,'QA Worker 1',2),players=[player];
- for(let i=2;i<=3;i++){const j=operateRoom(room,{op:'join',nickname:'QA Worker '+i,layoutRevision:2},now);players.push(Object.values(room.players).find(p=>p.token===j.token));}
+ for(let i=2;i<=Number(process.env.QA_PLAYERS??3);i++){const j=operateRoom(room,{op:'join',nickname:'QA Worker '+i,layoutRevision:2},now);players.push(Object.values(room.players).find(p=>p.token===j.token));}
  operateRoom(room,{op:'start',token:player.token,level},now);for(const p of players)operateRoom(room,{op:'ready',token:p.token},now);return {room,players,now};}
 function send(ctx,p,keys,commands=[]){return operateRoom(ctx.room,{op:'sync',token:p.token,inputSeq:(p.lastInputSeq??0)+1,input:{keys,yaw:p.state.yaw,pitch:p.state.pitch,warningAck:warningList(p.state).map(w=>w.id)},commands},ctx.now);}
 function advance(ctx,ms){ctx.now+=ms;for(const p of ctx.players)p.lastSeen=ctx.now;tickRoom(ctx.room,ctx.now);}
@@ -28,8 +28,8 @@ if(process.env.QA_TARGETED==='1'){
 }
 // Natural director, actual server movement and AI, no forced spawn or invulnerability.
 // A simple escape bot uses collision-free steering, periodic jump, and real revive/use.
-let total=0,rounds=0,maxTick=0,maxWarp=0,maxVertical=0,captures=0,revives=0,spawns=0,warnings=0,signals=0,lures=0,activeTicks=0,pursuitTicks=0,states=new Set(),kinds=new Set(),maxBytes=0,stalls=0;const maxTime=180;
-while(total<maxTime&&rounds<12){
+let total=0,rounds=0,maxTick=0,maxWarp=0,maxVertical=0,captures=0,revives=0,spawns=0,warnings=0,signals=0,lures=0,activeTicks=0,pursuitTicks=0,states=new Set(),kinds=new Set(),maxBytes=0,stalls=0;const maxTime=Number(process.env.QA_SECONDS??180);
+while(total<maxTime&&rounds<Math.max(12,Math.ceil(maxTime/15))){
  const ctx=roomFor(),q=ctx.room.shared;rounds++;let lastEvent=0,seen=new Set(),motion=new Map(),old=new Map();
  for(let t=0;t<maxTime*10&&total<maxTime&&ctx.room.phase==='playing';t++){
   for(const [i,p] of ctx.players.entries()){
@@ -52,7 +52,7 @@ while(total<maxTime&&rounds<12){
    motion.set(p.id,{x:s.x,z:s.z,angle});s.yaw=angle;s.pitch=0;const commands=[];
    if(t%90===i*10&&!s.flashlight)commands.push({seq:p.commandSeq+1,type:'torch'});
    else if(s.flashlight&&near&&distance(s,near)<12&&t%40===i*5)commands.push({seq:p.commandSeq+1,type:'signal',yaw:angle,pitch:0});
-   else if(t%43===i*4&&keys.includes('KeyW'))commands.push({seq:p.commandSeq+1,type:'jump'});
+   else if(t%43===i*4&&keys.includes('KeyW'))commands.push({seq:p.commandSeq+1,type:'jump'});else if(t%60===i*7&&keys.includes('ShiftLeft'))commands.push({seq:p.commandSeq+1,type:'slide'});
    send(ctx,p,keys,commands);
   }
   for(let j=0;j<6;j++){
