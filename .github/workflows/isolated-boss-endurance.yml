@@ -1,0 +1,29 @@
+name: Isolated 4-player Boss endurance
+on:
+  pull_request:
+    branches: [qa/isolated-net-diagnostics]
+    paths:
+      - .github/workflows/isolated-boss-endurance.yml
+      - scripts/check-qa-net-metrics.mjs
+permissions:
+  contents: read
+jobs:
+  endure:
+    name: Boss (${{ matrix.stage }}) 20-minute loopback
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        stage: [early, awakened]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Sustain four isolated HTTP clients for 1200 seconds
+        run: node scripts/check-qa-net-metrics.mjs
+        env:
+          QA_SCENARIO: 4-boss
+          QA_BOSS_STAGE: ${{ matrix.stage }}
+          QA_SECONDS: '1200'
