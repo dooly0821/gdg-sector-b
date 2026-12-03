@@ -45,3 +45,13 @@
  #modal .access-panel.art-ready #sector-code-input{position:static;width:100%;height:36px;padding:5px!important;border:1px solid #a94b40!important;font-size:12px!important;margin:6px 0!important}
  #modal .access-panel.art-ready #sector-code-note{position:static;width:auto;font-size:12px}
 }
+
+/* Keep guest view free of baked-in host controls and preserve the original plate edges. */
+#modal .access-panel.art-ready[data-kind="guest"] .access-art{height:11cqw;background-size:100% auto}
+#modal .access-panel.art-ready[data-kind="guest"] .access-mode-note{top:8.2cqw;left:1.7%;width:96.6%;height:2.9cqw;margin:0!important;box-sizing:border-box;background:#1a0b0b;color:#e3c9bc;padding:.35cqw 2.1cqw;z-index:1}
+#modal .access-panel.art-ready .access-controls button,#modal .access-panel.art-ready [data-action="sector-redeem"]{clip-path:none!important;transform:none!important}
+#modal .access-panel.art-ready[data-state="granted"] [data-action="sector-code"]{background:linear-gradient(160deg,#45352a,#170d0c 65%,#34241c)!important;border:2px solid #b28b62!important;color:#f0d7bf!important;font-size:clamp(10px,1.6cqw,24px)!important;font-family:"Noto Serif KR","Batang",serif!important;font-weight:800}
+@container (max-width:550px){
+ #modal .access-panel.art-ready[data-kind="guest"] .access-art{height:auto}
+ #modal .access-panel.art-ready[data-kind="guest"] .access-mode-note{height:auto;width:auto;padding:0;background:none}
+}
