@@ -38,6 +38,11 @@ export async function profileRequest(body,{redis,prefix,now=Date.now(),roomKey=r
  const profile=async()=>{const raw=await redis(['GET',key]);return raw?JSON.parse(raw):{hellUnlocked:false};};
  const getRoom=async()=>{if(!roomCodeOk(body.room)||!tokenOk(body.token))throw error('잘못된 방 인증입니다.',400);const raw=await redis(['GET',roomKey(body.room)]);return raw?JSON.parse(raw):null;};
  if(body.op==='status')return profile();
+ if(body.op==='operatorStatus'){
+  if(prefix!=='gdg:progress:v1:')return {operatorAuthorized:false};
+  const owner=await redis(['GET',prefix+'operator-owner:'+operatorCodeDigest]);
+  return {operatorAuthorized:owner===id&&(await profile()).hellUnlocked===true};
+ }
  if(body.op==='claim'){
   const proof=verifyHellClear(await getRoom(),body.token);
   for(let attempt=0;attempt<3;attempt++){

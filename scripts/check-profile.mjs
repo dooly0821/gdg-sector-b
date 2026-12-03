@@ -40,3 +40,9 @@ assert.equal((await invite(key)).unlockedAt,456);
 await assert.rejects(()=>invite(other),{status:409});
 assert.equal((await profileRequest({op:'status',key},{redis:opRedis,prefix:'gdg:progress:v1:'})).hellUnlocked,true);
 console.log('PASS: operator invitation production-only and first-browser binding');
+
+const opStatus=(key,prefix='gdg:progress:v1:')=>profileRequest({op:'operatorStatus',key},{redis:opRedis,prefix,operatorCodeDigest:sampleDigest});
+assert.equal((await opStatus(key)).operatorAuthorized,true);
+assert.equal((await opStatus(other)).operatorAuthorized,false);
+assert.equal((await opStatus(key,'gdg:preview:progress:v1:')).operatorAuthorized,false);
+console.log('PASS operator status distinguishes saved personal unlock from owner binding');

@@ -9,7 +9,7 @@ import {mapMarkup,mapMarkers} from './facility-map.js';
 import {tickShiftEvents,worldLighting,specialLabel} from './shift-events.js';
 import {sectorName,clock,telemetry,progressBar,decorateManual,updateHud} from './ui-art.js';
 import {normalizeNickname,escapeNickname} from './nickname.js';
-import {progressRequest} from './progress.js';
+import {progressRequest} from './progress.js?v=20261203-access-repair';
 import {PUBLIC_SERVERS,serverName} from './public-servers.js';
 import {CoopClient,peerLayers,applyCoopSnapshot,interpolateCoopHaunt,advanceCoopPrediction,coopRenderPosition} from './multiplayer.js';
 import {REVIVE_SECONDS,findReviveTarget,reviveGauge} from './revive.js';
@@ -115,12 +115,12 @@ function openAccessCode(){
  if(inRoom&&coop.snapshot.host!==coop.snapshot.you)return;
  const parent=$('#paneBody .access-art');if(!parent)return;
  if(parent.querySelector('#sector-code-input')){parent.querySelector('#sector-code-input').focus();return;}
- const form=document.createElement('div');form.className='sector-code-form';form.innerHTML='<label for="sector-code-input">접근 코드를 입력하십시오</label><input id="sector-code-input" type="text" maxlength="64" autocomplete="off" spellcheck="false" placeholder="X-XXXXXXXX-XXXXXXXX-XXXXXXXX-XXXXXXXX"><button type="button" class="primary" data-action="sector-redeem">접근 권한 인증</button><p id="sector-code-note" role="status"></p>';parent.append(form);parent.closest('.access-panel').classList.add('code-open');form.querySelector('input').focus();
+ const form=document.createElement('div');form.className='sector-code-form';form.innerHTML='<label for="sector-code-input">접근 코드를 입력하십시오</label><input id="sector-code-input" type="text" maxlength="64" autocomplete="off" spellcheck="false" placeholder="X-XXXXXXXX-XXXXXXXX-XXXXXXXX-XXXXXXXX"><button type="button" class="primary" data-action="sector-redeem">접근 권한 인증</button><p id="sector-code-note" role="status"></p>';parent.append(form);parent.closest('.access-panel').classList.add('code-open');form.querySelector('input').addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();void redeemAccess(form.querySelector('[data-action="sector-redeem"]'));}});form.querySelector('input').focus();
 }
 async function redeemAccess(button){
  const input=$('#sector-code-input'),note=$('#sector-code-note');if(!input||!note||button.disabled)return;
  button.disabled=true;note.textContent='코드 확인 중…';
- try{const v=await progressRequest('redeem',{code:input.value});accessProfile=v;if(!note.isConnected)return;note.textContent=v.hellUnlocked?'ACCESS GRANTED · 개인 권한 저장 완료':'인증 실패';input.value='';const snap=coop?.snapshot;if(snap&&snap.host===snap.you&&coop?.token){await progressRequest('authorizeRoom',{room:snap.room,token:coop.token});if(note.isConnected)note.textContent='ACCESS GRANTED · 방장 인증 완료';}refreshAccess(!!snap);}
+ try{const v=await progressRequest('redeem',{code:input.value});accessProfile=v;if(!note.isConnected)return;note.textContent=v.hellUnlocked?'ACCESS GRANTED · 개인 권한 저장 완료':'인증 실패';input.value='';const snap=coop?.snapshot;if(snap&&snap.host===snap.you&&coop?.token){try{await progressRequest('authorizeRoom',{room:snap.room,token:coop.token});if(note.isConnected)note.textContent='ACCESS GRANTED · 방장 인증 완료';}catch(e){if(note.isConnected)note.textContent='개인 해금 저장 완료 · 방장 인증: '+e.message;}}refreshAccess(!!snap);}
  catch(e){if(note.isConnected)note.textContent=e.message||'인증 실패';}finally{button.disabled=false;}
 }
 async function authorizeAccess(button){
