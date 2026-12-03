@@ -1,4 +1,4 @@
-// Preview-only client. Server owns HP, cargo, attack clocks and physics checkpoints.
+// Isolated Sector X beta client. Server owns HP, cargo, attack clocks and physics checkpoints.
 import {encodeXMotion,decodeXMotion,X_MAX_BATCH,X_PREDICTION_LIMIT} from './sector-x-motion.js';
 import {appendRemote,remoteAt} from './net-smoothing.js';
 import {basis} from './world.js';
@@ -37,7 +37,8 @@ export class XCoopClient{
 }
 export async function enterXCoop(){
  const $=s=>document.querySelector(s),box=$('#xLobby'),notice=$('#xLobbyNotice'),roster=$('#xLobbyRoster'),controls=$('#xLobbyControls'),start=$('#xLobbyStart'),join=$('#xJoin'),create=$('#xCreate'),leave=$('#xLobbyLeave'),code=$('#xRoomCode'),invite=$('#xInvite'),nick=$('#xNickname'),retry=$('#xReconnect');
- let client=null,busy=false,finished=false;box.hidden=false;try{nick.value=localStorage.getItem('gdg.nickname')??'';}catch{}
+ let client=null,busy=false,finished=false,production=false;box.hidden=false;create.disabled=join.disabled=retry.disabled=true;
+ try{const {value}=await api({op:'config'});production=value.production===true;$('#xLobbyMode').textContent=production?'운영자 제한 베타 · 방장 인증 후 팀원 참가':'테스트 전용 · 본섭 방과 분리';invite.parentElement.hidden=production;create.disabled=join.disabled=retry.disabled=false;}catch(e){notice.textContent=e.message;return await new Promise(()=>{});}try{nick.value=localStorage.getItem('gdg.nickname')??'';}catch{}
  let saved=readSession();retry.hidden=!saved;
  return await new Promise(resolve=>{
  function show(s){$('#xLobbyRoom').textContent=s.room;roster.replaceChildren(...s.players.map(p=>{const row=document.createElement('p');row.textContent=(p.id===s.host?'♛ ':'')+p.name+(p.id===s.you?' (나)':'')+' · '+(p.ready?'준비 완료':'대기');return row;}));start.hidden=s.host!==s.you;start.disabled=s.players.length<2;notice.textContent='접속 '+s.players.length+' / 4 · '+s.phase;

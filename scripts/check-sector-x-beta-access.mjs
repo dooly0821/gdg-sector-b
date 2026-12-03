@@ -1,0 +1,16 @@
+import assert from 'node:assert/strict';
+import {createHash} from 'node:crypto';
+import {xHostAuthorized,xRoomKey,productionRoomKey,checkedXOperation,productionCreateScript} from '../server/sector-x-access.js';
+const key='a'.repeat(64),guest='b'.repeat(64),id=createHash('sha256').update(key).digest('hex'),other=createHash('sha256').update(guest).digest('hex');
+const redis=async cmd=>{assert.equal(cmd[0],'GET');const k=cmd[1];if(k.includes('operator-owner:'))return id;if(k.endsWith(id)||k.endsWith(other))return JSON.stringify({hellUnlocked:true});return null;};
+assert.equal(await xHostAuthorized({key},redis,true),true);
+assert.equal(await xHostAuthorized({key:guest},redis,true),false);
+assert.equal(await xHostAuthorized({invite:'fake'},redis,true),false);
+assert.equal(await xHostAuthorized({key:guest},redis,false),true);
+assert.equal(xRoomKey('AABBCCDD',true),productionRoomKey);
+assert.equal(xRoomKey('EEFF1122',true),productionRoomKey);
+assert.notEqual(xRoomKey('AABBCCDD',false),productionRoomKey);
+assert.throws(()=>checkedXOperation({code:'AABBCCDD'},{room:'EEFF1122'},1,false,()=>true),{status:404});
+assert.equal(checkedXOperation({code:'AABBCCDD'},{room:'AABBCCDD'},1,true,(_r,_b,_n,a)=>a),true);
+assert.ok(productionCreateScript.includes("r.phase~='closed'"));
+console.log('PASS Sector X: operator-only production host, isolated single-slot key, old-room code rejection');

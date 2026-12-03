@@ -21,7 +21,7 @@ function add(r,now,name){const slot=[0,1,2,3].find(i=>!players(r).some(p=>p.slot
 export function createXRoom(code,now,name,seed){const r={code,epoch:rand(12),host:null,phase:'lobby',players:{},lastTick:now,revision:0,elapsed:0,debt:0,delivered:0,goal:70,discardedMs:0,shared:{},lockers:createXLockerState(),cargo:X_CARGO_PICKUPS.map(p=>({...p,ready:0})),encounter:newEncounter(seed),evolution:newEvolution(),hitIds:[],lastAttackSeq:0,motion1:newBossMotion(),motion2:newBossMotion(),tickCount:0,bossForm:0};r.encounter.next=null;const p=add(r,now,name);return {room:r,player:p};}
 const hidden=(r,p)=>!!(xLockerHidden(p.state,r.lockers)||xShelfHidden(p.state,world.blocks));
 function drop(r,p){if(p.carry!==null){const c=r.cargo.find(x=>x.id===p.carry);if(c)c.ready=Math.min(c.ready,r.elapsed);p.carry=null;}}
-function remove(r,p){drop(r,p);delete r.players[p.id];if(r.host===p.id)r.host=players(r).sort((a,b)=>a.slot-b.slot)[0]?.id??null;if(!r.host)r.phase='closed';else if(r.phase==='loading'&&players(r).length<2)r.phase='lobby';}
+function remove(r,p){drop(r,p);delete r.players[p.id];if(r.host===p.id)r.host=players(r).sort((a,b)=>a.slot-b.slot)[0]?.id??null;if(!r.host)r.phase='closed';else if(r.phase==='loading'&&players(r).length<2){r.phase='lobby';for(const a of players(r))a.ready=false;}}
 function use(r,p){
  if(!alive(p)||r.phase!=='playing'||r.delivered>=r.goal)return '작업할 수 없는 상태입니다.';
  if(r.evolution.active)return '각성 중 · 잠시 대기';
@@ -88,7 +88,7 @@ function tick(r){r.elapsed+=DT;r.tickCount=(r.tickCount??0)+1;
   const before=e.attack,old=before?.progress??0;stepEncounter(e,DT,{...selected,hidden:true},r.delivered);
   if(e.seq!==r.lastAttackSeq){r.lastAttackSeq=e.seq;r.hitIds=[];}
   const a=e.attack;
-  if(a?.stage==='active'||before?.stage==='recover'&&old<1){
+  if(a?.stage==='active'||a===before&&a?.stage==='recover'&&old<1){
    const attack=a??before;if(attack){for(const p of players(r)){if(!alive(p)||p.hitGrace>0||r.hitIds.includes(p.id))continue;
     // In preview, an unacknowledged warning protects the client from a late hit.
     if(p.motionMode&&p.warnAck!==e.seq)continue;const pose={...p.state,hidden:hidden(r,p),covered:behindLocker(p.state,cover)};if(attackHit(attack,pose,attack===before?old:0,attack.progress)){const z=activeZone(attack,pose);if(z){r.hitIds.push(p.id);hit(r,p,z);finishDown(r,p);}}}}
