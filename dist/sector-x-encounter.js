@@ -5,7 +5,9 @@ export const ATTACKS=Object.freeze([
  {id:2,name:'강제 화물 검수',warn:4,active:2.8,recover:4},
  {id:3,name:'화물 폭격',warn:4,active:1.2,recover:4},
  {id:4,name:'수평 절단',warn:3.5,active:4,recover:3.5},
- {id:5,name:'비상 검수',warn:4.5,active:3,recover:4}
+ {id:5,name:'비상 검수',warn:4.5,active:3,recover:4},
+ {id:6,name:'전층 말살 검수',warn:11,active:2.2,recover:3},
+ {id:7,name:'십자 절단',warn:3.8,active:2.4,recover:2.8}
 ]);
 const C=[-14,63],clamp=(x,a=0,b=1)=>Math.max(a,Math.min(b,x)),wrap=a=>Math.atan2(Math.sin(a),Math.cos(a));
 export const phaseFor=n=>n<20?-1:n<35?0:n<50?1:n<60?2:n<70?3:4;
@@ -26,21 +28,23 @@ function targetOnFloor(p,f){
 }
 // Seeded, reproducible scheduling; never derive randomness from client frame rate.
 const randomFor=(seed,seq,salt=0)=>{let v=(seed^Math.imul(seq+1,0x9e3779b9)^Math.imul(salt+1,0x85ebca6b))>>>0;v=Math.imul(v^(v>>>16),0x7feb352d);v=Math.imul(v^(v>>>15),0x846ca68b);return ((v^(v>>>16))>>>0)/4294967296;};
-export function buildAttack(p,phase,seq,time,combo=false,seed=0,last=null){
+export function buildAttack(p,phase,seq,time,combo=false,seed=0,last=null,hardcore=false){
  const here=floorIndex(p.y),r=n=>randomFor(seed,seq,n),other=(here+1+Math.floor(r(1)*2))%3;
  const chosen=r(2)<(combo?.42:.72)?here:other;
- const multi=phase>=2&&r(3)<(phase===3?.36:.23);
- const floors=multi?[here,other,...(phase===3&&r(4)<.55?[(3-here-other)]:[])]:[chosen];
+ const purge=hardcore&&(seq%(phase>=2?2:phase===1?3:4)===1);
+ const multi=purge||(hardcore?phase>=1&&r(3)<[0,.40,.65,.85][phase]:phase>=2&&r(3)<(phase===3?.36:.23));
+ const floors=purge?[0,1,2]:multi?[here,other,...(phase===3&&r(4)<(hardcore?.8:.55)?[(3-here-other)]:[])]:[chosen];
  const zones=floors.map((f,i)=>{
-  let pool=FLOOR_PATTERNS[f].slice(0,phase>=2?3:2);
+  let pool=purge?[{id:6,name:'전층 말살 · 은신 필수'}]:FLOOR_PATTERNS[f].slice(0,hardcore||phase>=2?3:2);
+  if(hardcore&&!purge)pool.push({id:7,name:'십자 절단'});
   const prior=last?.find(z=>z.floorIndex===f);
   if(prior&&pool.length>1)pool=pool.filter(z=>z.id!==prior.id);
   const pat=pool[Math.floor(r(10+i)*pool.length)],def=ATTACKS[pat.id-1],target=targetOnFloor(p,f),angle=Math.atan2(target.x-C[0],target.z-C[1]);
-  return {...def,...pat,...target,floor:f*4.5,floorIndex:f,angle:[2,4].includes(pat.id)?angle-1.25:angle,warn:def.warn+r(20+i)*.65,recover:def.recover+r(30+i)*.6};
+  return {...def,...pat,...target,floor:f*4.5,floorIndex:f,angle:[2,4].includes(pat.id)?angle-1.25:angle,warn:purge?(phase>=2?8.5:11):hardcore?Math.max(2.8,def.warn-phase*.18):def.warn+r(20+i)*.65,recover:hardcore?Math.max(1.6,def.recover-phase*.4):def.recover+r(30+i)*.6};
  });
- const first=zones[0];return {...first,zones,name:multi?(floors.length===3?'전층 동시 검수':'다층 동시 검수'):first.name,start:time,hit:false,progress:0,stage:'warn',warn:Math.max(...zones.map(z=>z.warn)),active:Math.max(...zones.map(z=>z.active)),recover:Math.max(...zones.map(z=>z.recover))};
+ const first=zones[0];return {...first,zones,name:purge?'전층 말살 검수':multi?(floors.length===3?'전층 동시 검수':'다층 동시 검수'):first.name,start:time,hit:false,progress:0,stage:'warn',warn:Math.max(...zones.map(z=>z.warn)),active:Math.max(...zones.map(z=>z.active)),recover:Math.max(...zones.map(z=>z.recover))};
 }
-function start(s,p,phase){s.attack=buildAttack(p,phase,s.seq++,s.time,s.combo,s.seed,s.lastZones);s.lastZones=s.attack.zones.map(z=>({floorIndex:z.floorIndex,id:z.id}));}
+function start(s,p,phase){s.attack=buildAttack(p,phase,s.seq++,s.time,s.combo,s.seed,s.lastZones,s.hardcore===true);s.lastZones=s.attack.zones.map(z=>({floorIndex:z.floorIndex,id:z.id}));}
 export function activeZone(a,p){return a?.zones?.find(z=>z.floorIndex===floorIndex(p.y))??(!a?.zones&&a&&floorIndex(a.floor??0)===floorIndex(p.y)?a:null);}
 export function zoneProgress(a,z,progress){return clamp(progress*a.active/z.active);}
 
@@ -57,6 +61,8 @@ export function attackHit(a,p,oldProgress,progress){
  if(p.hidden||p.dead)return false;
  if(a.zones){const z=activeZone(a,p);if(!z||oldProgress*a.active>=z.active)return false;return attackHit(z,p,zoneProgress(a,z,oldProgress),zoneProgress(a,z,progress));}
  if(floorIndex(p.y)!==floorIndex(a.floor??0))return false;
+ if(a.id===6)return true;
+ if(a.id===7)return Math.min(Math.abs(p.x-a.x),Math.abs(p.z-a.z))<=2.1;
  if(p.covered&&[2,4,5].includes(a.id))return false;
  const dx=p.x-C[0],dz=p.z-C[1],r=Math.hypot(dx,dz),theta=Math.atan2(dx,dz);
  const f=floorIndex(p.y)*4.5,h=p.y-f;
@@ -73,10 +79,10 @@ export function attackHit(a,p,oldProgress,progress){
  return Math.abs(wrap(theta-a.angle))<.43;
 }
 // Bounded horizontal impulses and brief input modifiers; no teleports, camera writes or Y impulses.
-export const attackDamage=(id,phase)=> (phase>=3?[40,30,45,40,35]:phase>=2?[35,25,40,35,30]:[30,20,35,30,25])[id-1]??0;
+export const attackDamage=(id,phase)=>id===6?100:id===7?(phase>=2?48:36):(phase>=3?[40,30,45,40,35]:phase>=2?[35,25,40,35,30]:[30,20,35,30,25])[id-1]??0;
 export function makeImpact(id,phase,p,a){
  const strong=phase>=2,scale=strong?1:.65;
- const specs={1:[strong?2.4:1.35,.42,.48,.85,.75,strong?.48:.30],2:[strong?1.7:1.0,.34,.48,1.05,.85,strong?.42:.26],3:[strong?2.25:1.5,.40,.50,.95,.75,strong?.52:.34],4:[strong?2.0:1.25,.36,.52,.85,.75,strong?.46:.30],5:[strong?1.8:1.1,.36,.55,1.25,1.1,strong?.44:.28]};
+ const specs={1:[strong?2.4:1.35,.42,.48,.85,.75,strong?.48:.30],2:[strong?1.7:1.0,.34,.48,1.05,.85,strong?.42:.26],3:[strong?2.25:1.5,.40,.50,.95,.75,strong?.52:.34],4:[strong?2.0:1.25,.36,.52,.85,.75,strong?.46:.30],5:[strong?1.8:1.1,.36,.55,1.25,1.1,strong?.44:.28],6:[0,0,0,0,0,0],7:[1.9,.34,.48,.85,.75,.38]};
  const [distance,knockTime,slow,slowTime,sprintTime,staggerTime]=specs[id]??[0,0,0,0,0,0];
  let dx=p.x-C[0],dz=p.z-C[1],len=Math.hypot(dx,dz);
  if(id===3&&Number.isFinite(a.x)&&Number.isFinite(a.z)){const centers=[[a.x,a.z],[a.x+5,a.z+3],[a.x-5,a.z-3]].sort((v,w)=>Math.hypot(p.x-v[0],p.z-v[1])-Math.hypot(p.x-w[0],p.z-w[1]));dx=p.x-centers[0][0];dz=p.z-centers[0][1];len=Math.hypot(dx,dz);}
@@ -112,7 +118,7 @@ export function stepEncounter(s,dt,p,delivered){
  s.time+=clamp(dt,0,.05);
  if(!p.hidden&&!p.dead)s.lastVisible={x:p.x,y:p.y,z:p.z};
  if(phase===4){s.finished=true;s.attack=null;s.impact=null;return s;}
- if(phase!==s.phase){s.phase=phase;if(!Number.isFinite(s.next))s.next=s.time+8;else if(!s.attack)s.next=Math.min(s.next,s.time+4);}
+ if(phase!==s.phase){s.phase=phase;if(!Number.isFinite(s.next))s.next=s.time+(s.hardcore?5:8);else if(!s.attack)s.next=Math.min(s.next,s.time+4);}
  if(s.hp<=0)return s;
  if(!s.attack&&s.time>=s.next){
   start(s,s.lastVisible??{x:-14,y:0,z:83},phase);
@@ -128,7 +134,7 @@ export function stepEncounter(s,dt,p,delivered){
   if(age>=a.warn+a.active+a.recover){
    s.attack=null;
    if(phase===3&&!s.combo&&randomFor(s.seed,s.seq,71)<.62){s.combo=true;s.next=s.time+1.5+randomFor(s.seed,s.seq,72)*1.5;}
-   else{s.combo=false;const min=[12,8,4.5,3][phase],spread=[12,9,6,5][phase];s.next=s.time+min+randomFor(s.seed,s.seq,73)*spread;}
+   else{s.combo=false;const min=(s.hardcore?[5,3.5,1.4,.8]:[12,8,4.5,3])[phase],spread=(s.hardcore?[3,2,1.5,1.2]:[12,9,6,5])[phase];s.next=s.time+min+randomFor(s.seed,s.seq,73)*spread;}
   }
  }
  return s;
@@ -148,13 +154,15 @@ export function attackVisual(s){
  return {info,target};
 }
 // Tips are derived from the exact damage rule, not the animation name.
-export const ATTACK_LABELS=Object.freeze({1:'충격파 · 점프',2:'휩쓸기 · 범위 이탈',3:'낙하 · 원 밖으로',4:'절단 · 앉기',5:'검수 · 부채꼴 이탈'});
+export const ATTACK_LABELS=Object.freeze({1:'충격파 · 점프',2:'휩쓸기 · 범위 이탈',3:'낙하 · 원 밖으로',4:'절단 · 앉기',5:'검수 · 부채꼴 이탈',6:'전층 즉사 · 은신 필수',7:'십자 절단 · 표시 밖으로'});
 export const DODGE_TIPS=Object.freeze({
  1:'충격파가 발밑을 지나기 직전 Space로 점프하거나 은신하세요.',
  2:'위험 범위 밖으로 달리거나 중앙 기준 캐비넷 뒤에 엄폐하세요. 앉기만으로는 피할 수 없습니다.',
  3:'표시된 세 원 밖으로 이동하세요. 낙하가 끝날 때까지 다시 들어가지 마세요.',
  4:'C로 앉거나 중앙 기준 캐비넷 뒤에 몸을 완전히 숨기세요. 위험 범위 밖도 안전합니다.',
- 5:'부채꼴 옆으로 벗어나거나 중앙 기준 캐비넷 뒤로 엄폐하세요.'
+ 5:'부채꼴 옆으로 벗어나거나 중앙 기준 캐비넷 뒤로 엄폐하세요.',
+ 6:'1~3층 전역 공격! 캐비넷 안에서 문을 닫거나 선반 아래에서 C로 앉아 은신하세요. 점프·층 이동·캐비넷 뒤 엄폐는 무효입니다.',
+ 7:'바닥의 십자 위험선 밖으로 이동하세요. 점프나 앉기만으로는 피할 수 없습니다.'
 });
 export function dodgeTip(s,f){
  const a=s.attack;if(!a||a.stage==='recover'||s.hp<=0||s.finished)return null;

@@ -221,6 +221,10 @@ void main(){
     rim=1.-smoothstep(.08,.21,abs(dist-2.8));
     float crosshair=(1.-smoothstep(.06,.14,min(abs(v.x),abs(v.y))))*float(length(v)<1.1);
     rim=max(rim,crosshair);
+   }else if(id>6.5){
+    vec2 v=abs(P.xz-target.xz);float crossDistance=min(v.x,v.y);mask=(1.-smoothstep(2.1,2.18,crossDistance))*(preview?.72:1.);rim=1.-smoothstep(.08,.19,abs(crossDistance-2.1));
+   }else if(id>5.5){
+    float stripe=1.-smoothstep(.11,.33,abs(mod((P.x+P.z)*.7,2.)-1.));mask=preview?.34+.53*stripe:.88;rim=preview?stripe*.75:.5;
    }else{
     mask=(1.-smoothstep(.43,.46,da))*(preview?.58:1.);
     rim=1.-smoothstep(.018,.048,abs(da-.43));
@@ -397,7 +401,7 @@ export class Renderer{
    const transparent=[];
    for(const actor of pose.actors){
     if(actor.root&&!planes.every(p=>p[0]*actor.root[0]+p[1]*actor.root[1]+p[2]*actor.root[2]+p[3]>-3.1))continue;
-    const r=actor.root;setGlow(actor.prop&&actor.group===1?actor.cargoGlow??0:0,r?(r[0]-eye[0])**2+(r[1]-eye[1])**2+(r[2]-eye[2])**2:0);
+    const r=actor.root;setGlow(actor.prop?actor.cargoGlow??0:0,r?(r[0]-eye[0])**2+(r[1]-eye[1])**2+(r[2]-eye[2])**2:0);
     if(actor.skinName&&this.skins?.has(actor.skinName)){if(actor.skin)this.skins.draw(u,actor.skin,actor.opacity,pose.clay);continue;}
     gl.uniform1f(u.character,actor.prop?0:1);
     gl.uniform1f(u.actorOpacity,actor.opacity??1);

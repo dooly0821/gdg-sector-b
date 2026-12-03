@@ -1,6 +1,7 @@
 // Sector X cooperative simulation. Independent of Sector B and its room keys.
 import {randomBytes} from 'node:crypto';
 import {createSectorX,X_SPAWN,X_CARGO_PICKUPS,createXLockerState,xDoorBlocks,xLockerHidden,xShelfHidden,xLockerTarget,useXLocker,advanceXLockers,xDeliveryTarget} from '../dist/sector-x-map.js';
+import {createXCargoStock,respawnXCargo} from '../dist/sector-x-cargo-spawn.js';
 import {X_REVIVE_SECONDS,X_DT,decodeXMotion,stepXMotion,X_MAX_BATCH,X_MAX_QUEUE,X_INPUT_TIMEOUT_MS,X_MOTION_CREDIT,X_HOLD_FRESH_SECONDS} from '../dist/sector-x-motion.js';
 import {BOSS_CELLS} from '../dist/sector-x-boss-cells.js';
 import {touchingBody} from '../dist/sector-x-body.js';
@@ -18,9 +19,9 @@ const players=r=>Object.values(r.players);
 function spawn(slot){return {x:X_SPAWN[0]+(slot-1.5)*.85,y:0,z:X_SPAWN[2],yaw:0,pitch:0,vx:0,vy:0,vz:0,grounded:true,bodyHeight:1.7,elapsed:0,steps:0,carried:-1};}
 function add(r,now,name){const slot=[0,1,2,3].find(i=>!players(r).some(p=>p.slot===i));check(slot!==undefined,'방이 가득 찼습니다.',409);check(typeof name==='string'&&name.trim().length>=2&&name.trim().length<=12,'닉네임은 2~12자입니다.');name=name.trim();check(!players(r).some(p=>p.name.toLowerCase()===name.toLowerCase()),'중복 닉네임입니다.',409);
  const p={id:rand(6),token:rand(24),slot,name,state:spawn(slot),hp:100,hits:0,impact:null,hitGrace:0,lastHit:'',contactCooldown:0,warnAck:0,frameAck:0,frameAccepted:0,pending:[],motionMode:false,motionCredit:0,motionStopped:false,lastMotionAt:0,lastSeen:now,lastInput:now,seq:0,useAck:0,useResult:'',keys:[],jump:false,ready:false,carry:null,revive:0};r.players[p.id]=p;if(!r.host)r.host=p.id;return p;}
-export function createXRoom(code,now,name,seed){const r={code,epoch:rand(12),host:null,phase:'lobby',players:{},lastTick:now,revision:0,elapsed:0,debt:0,delivered:0,goal:70,discardedMs:0,shared:{},lockers:createXLockerState(),cargo:X_CARGO_PICKUPS.map(p=>({...p,ready:0})),encounter:newEncounter(seed),evolution:newEvolution(),hitIds:[],lastAttackSeq:0,motion1:newBossMotion(),motion2:newBossMotion(),tickCount:0,bossForm:0};r.encounter.next=null;const p=add(r,now,name);return {room:r,player:p};}
+export function createXRoom(code,now,name,seed){const r={code,epoch:rand(12),host:null,phase:'lobby',players:{},lastTick:now,revision:0,elapsed:0,debt:0,delivered:0,goal:70,discardedMs:0,shared:{},lockers:createXLockerState(),cargo:X_CARGO_PICKUPS.map(p=>({...p,ready:0})),encounter:newEncounter(seed),evolution:newEvolution(),hitIds:[],lastAttackSeq:0,motion1:newBossMotion(),motion2:newBossMotion(),tickCount:0,bossForm:0};r.encounter.next=null;r.encounter.hardcore=true;r.cargo=createXCargoStock(world.blocks,r.encounter.seed);const p=add(r,now,name);return {room:r,player:p};}
 const hidden=(r,p)=>!!(xLockerHidden(p.state,r.lockers)||xShelfHidden(p.state,world.blocks));
-function drop(r,p){if(p.carry!==null){const c=r.cargo.find(x=>x.id===p.carry);if(c)c.ready=Math.min(c.ready,r.elapsed);p.carry=null;}}
+function drop(r,p){if(p.carry!==null){const c=r.cargo.find(x=>x.id===p.carry);if(c&&!r.encounter.hardcore)c.ready=Math.min(c.ready,r.elapsed);p.carry=null;}}
 function remove(r,p){drop(r,p);delete r.players[p.id];if(r.host===p.id)r.host=players(r).sort((a,b)=>a.slot-b.slot)[0]?.id??null;if(!r.host)r.phase='closed';else if(r.phase==='loading'&&players(r).length<2){r.phase='lobby';for(const a of players(r))a.ready=false;}}
 function use(r,p){
  if(!alive(p)||r.phase!=='playing'||r.delivered>=r.goal)return '작업할 수 없는 상태입니다.';
@@ -30,7 +31,7 @@ function use(r,p){
  if(players(r).some(a=>!alive(a)&&Math.abs(a.state.y-s.y)<.65&&Math.hypot(a.state.x-s.x,a.state.z-s.z)<1.5))return '팀원 구조 · E키 '+X_REVIVE_SECONDS+'초 유지';
  if(hidden(r,p))return useXLocker(s,r.lockers);
  const bay=xDeliveryTarget(s);if(p.carry!==null&&bay){p.carry=null;r.delivered=Math.min(r.goal,r.delivered+1);return '배송 완료 · '+bay.label+' · '+r.delivered+'/'+r.goal;}
- if(p.carry===null){const c=r.cargo.find(c=>c.ready<=r.elapsed&&Math.abs(s.y-c.y)<.65&&Math.hypot(s.x-c.x,s.z-c.z)<2);if(c){p.carry=c.id;c.ready=r.elapsed+8;return '화물 집기 완료';}const l=xLockerTarget(s);if(l)return useXLocker(s,r.lockers,l);}
+ if(p.carry===null){const c=r.cargo.find(c=>c.ready<=r.elapsed&&Math.abs(s.y-c.y)<.65&&Math.hypot(s.x-c.x,s.z-c.z)<2);if(c){p.carry=c.id;if(r.encounter.hardcore)respawnXCargo(r.cargo,c,r.elapsed,world.blocks,r.encounter.seed);else c.ready=r.elapsed+8;return '화물 집기 완료';}const l=xLockerTarget(s);if(l)return useXLocker(s,r.lockers,l);}
  return p.carry!==null?'가까운 배송 구역으로 이동하세요.':'화물 또는 캐비넷에 가까이 이동하세요.';
 }
 function discardFrames(p,frames,reason){for(const f of frames??[]){const input=decodeXMotion(f);if(input&&input.useSeq>p.useAck){p.useAck=input.useSeq;p.useResult=reason;}}}

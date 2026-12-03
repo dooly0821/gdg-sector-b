@@ -48,3 +48,13 @@ for(const name of ['sector-x.html','sector-x-coop.html']){
  assert(html.includes('id="xCargoGuide"'));assert(html.includes('drawCargoMarkers(g,waypoints,f+1,tx,tz)'));assert(html.includes('cargoWaypoints(s,cargoStock,'+(name.includes('coop')?'networkElapsed':'s.elapsed')+')'));
 }
 console.log('PASS Sector X cargo navigation: three floors, distance, direction, respawn and authoritative clock');
+
+const {createXCargoStock,cargoSpawnPools,respawnXCargo}=await import('../dist/sector-x-cargo-spawn.js');
+const {createSectorX}=await import('../dist/sector-x-map.js');
+const {buildAttack,attackHit,attackDamage,floorWarning}=await import('../dist/sector-x-encounter.js');
+const xworld=createSectorX(),pools=cargoSpawnPools(xworld.blocks),cargo=createXCargoStock(xworld.blocks,42);
+assert.equal(cargo.length,9);assert.deepEqual([0,4.5,9].map(y=>cargo.filter(c=>c.y===y).length),[3,3,3]);
+assert(pools.every(p=>p.length>=6));const old={...cargo[0]};respawnXCargo(cargo,cargo[0],5,xworld.blocks,42);assert.equal(cargo[0].ready,15);assert(Math.hypot(cargo[0].x-old.x,cargo[0].z-old.z)>=5);
+for(const phase of [0,1,2,3]){const a=buildAttack({x:-14,y:0,z:95},phase,1,0,false,42,null,true);assert.equal(a.zones.length,3);assert(a.zones.every(z=>z.id===6));for(const y of [0,4.5,9]){assert(attackHit(a,{x:0,y,z:70,grounded:false,covered:true},0,.2));assert(!attackHit(a,{x:0,y,z:70,hidden:true},0,.2));}assert.equal(attackDamage(6,phase),100);}
+assert(attackHit({id:7,floor:0,x:0,z:70},{x:1,y:0,z:80},0,.1));assert(!attackHit({id:7,floor:0,x:0,z:70},{x:4,y:0,z:80},0,.1));
+console.log('PASS Sector X hardcore: three-floor hiding-only purge, cross strike, 9 random cargo, respawn',pools.map(p=>p.length));

@@ -99,6 +99,8 @@ export function armPose(attack,t,form=1){
  if(a===2){l=[-.55*prep-.42*hit,-.64*hit,-.30*prep];rr=[-.25*prep+.28*hit,.40*hit,.14];}
  if(a===3){l=[-.90*prep+.42*hit,-.24*hit,-.38*prep];rr=[-.74*prep+.45*hit,.25*hit,.30*prep];}
  if(a===4){l=[-.22*prep,-.55*prep+.82*hit,-.42*hit];rr=[-.30*prep,.43*prep-.82*hit,.42*hit];}
+ if(a===6){l=[-1.08*prep+.82*hit,-.25*prep,-.58*prep];rr=[-1.08*prep+.82*hit,.25*prep,.58*prep];}
+ if(a===7){l=[-.7*prep-.25*hit,.72*hit,-.38*prep];rr=[-.7*prep-.25*hit,-.72*hit,.38*prep];}
  if(a===5){l=[-.48*prep-.48*hit,-.34*hit,-.25*hit];rr=[-.48*prep-.48*hit,.34*hit,.25*hit];}
  if(phase==='recover'){l=[.035*r,0,-.045*r];rr=[.035*r,0,.045*r];}
  return {left:l.map(v=>v*k),right:rr.map(v=>v*k)};

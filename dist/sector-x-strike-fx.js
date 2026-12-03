@@ -2,7 +2,7 @@
 // floor projections and these visible strike fronts. No physics or camera writes.
 const C=[-14,63],TAU=Math.PI*2,MAX=384;
 const clamp=(x,a=0,b=1)=>Math.max(a,Math.min(b,x));
-const colors={1:[1,.35,.075],2:[1,.55,.14],3:[1,.22,.06],4:[1,.09,.12],5:[.85,.18,.28]};
+const colors={1:[1,.35,.075],2:[1,.55,.14],3:[1,.22,.06],4:[1,.09,.12],5:[.85,.18,.28],6:[1,.035,.02],7:[1,.18,.08]};
 function supported(x,z,f){
  if(x<-42.8||x>14.8||z<25.2||z>100.8)return false;
  return f===0||x<=-35||x>=7||z<=33||z>=93;
@@ -26,6 +26,8 @@ export function strikeSegments(s){
   if(z.id===1){const r=2+49*t;ring(C[0],C[1],r,f,.78,1,.95,96);}
   else if(z.id===2||z.id===4){const angle=z.angle+2.5*t;ray(angle,f,z.id===4?1.42:2.15,z.id,.98);ray(angle-.10,f,z.id===4?1.18:1.6,z.id,.44);}
   else if(z.id===3){const u=clamp(elapsed/.45),opacity=(1-u)*.9+.1;for(const [dx,dz] of [[0,0],[5,3],[-5,-3]]){ring(z.x+dx,z.z+dz,Math.max(.22,2.9*u),f,.36+.85*(1-u),3,opacity,24);}}
+  else if(z.id===6){for(const zz of [30,45,60,75,95])for(let x=-42;x<14;x+=3) add(x,zz,x+3,zz,f,.65,6,.8);}
+  else if(z.id===7){for(const off of [-2.1,2.1]){for(let x=-42;x<14;x+=3)add(x,z.z+off,x+3,z.z+off,f,1.2,7,.85);for(let zz=26;zz<100;zz+=3)add(z.x+off,zz,z.x+off,zz+3,f,1.2,7,.85);}}
   else {ray(z.angle-.43,f,1.6,5,.82);ray(z.angle+.43,f,1.6,5,.82);ray(z.angle,f,.65,5,.48);}
  }
  return rows.slice(0,MAX);
