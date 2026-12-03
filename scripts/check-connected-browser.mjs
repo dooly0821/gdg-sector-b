@@ -4,10 +4,12 @@ import {spawn} from 'node:child_process';
 const level=process.env.QA_LEVEL??'normal',count=Number(process.env.QA_PLAYERS||1),base='http://127.0.0.1:8099';
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 const server=spawn(process.execPath,['server/index.mjs'],{env:{...process.env,PORT:'8099',UPSTASH_REDIS_REST_URL:'',UPSTASH_REDIS_REST_TOKEN:'',KV_REST_API_URL:'',KV_REST_API_TOKEN:''},stdio:'inherit'});
-let browser;const pages=[],errors=[],statuses={},latencies=[];
+let browser,releaseLastReady=()=>{};const pages=[],errors=[],statuses={},latencies=[];
+const lastReadyGate=new Promise(resolve=>{releaseLastReady=resolve;});
+let withheldReady=false,hostReadyReply=false,hostReadyRetries=0;
 try{
  for(let i=0;i<80;i++){try{if((await fetch(base)).ok)break;}catch{}await sleep(100);}
- browser=await chromium.launch({headless:true,args:['--no-sandbox','--enable-webgl','--use-angle=swiftshader','--enable-unsafe-swiftshader','--disable-background-timer-throttling','--disable-renderer-backgrounding','--disable-backgrounding-occluded-windows']});
+ browser=await chromium.launch({executablePath:process.env.QA_CHROMIUM_PATH||undefined,headless:true,args:['--no-sandbox','--enable-webgl','--use-angle=swiftshader','--enable-unsafe-swiftshader','--disable-background-timer-throttling','--disable-renderer-backgrounding','--disable-backgrounding-occluded-windows']});
  for(let i=0;i<count;i++){
   const context=await browser.newContext({viewport:{width:640,height:480}});
   const page=await context.newPage();pages.push(page);page.on('pageerror',e=>errors.push(e.message));
@@ -17,8 +19,13 @@ try{
   let active=false,seq=0;
   await page.route('**/api/room',async route=>{
    const req=route.request(),body=req.postDataJSON();const start=performance.now();
+   if(count>1&&body.op==='ready'){
+    if(i===0&&hostReadyRetries++===0){await route.fulfill({status:423,contentType:'application/json',body:JSON.stringify({error:'QA one retryable ready response'})});return;}
+    if(i===count-1){withheldReady=true;await lastReadyGate;}
+   }
    if(body.op==='sync'&&active){seq++;if(seq===6){statuses[423]=(statuses[423]??0)+1;await route.fulfill({status:423,contentType:'application/json',body:JSON.stringify({error:'QA contention'})});return;}if(seq===10)await sleep(650);else await sleep([25,50,85,125][seq%4]);}
    const res=await route.fetch();const status=res.status();statuses[status]=(statuses[status]??0)+1;
+   if(body.op==='ready'&&i===0&&status===200)hostReadyReply=true;
    if(body.op==='sync'&&status===200){const data=await res.json();active=data.snapshot?.phase==='playing';if(active)latencies.push(performance.now()-start);}
    await route.fulfill({response:res});
   });
@@ -33,15 +40,29 @@ try{
   }
   await pages[0].waitForFunction(n=>window.qa.state().players===n,count);
   await pages[0].locator('[data-action="coop-difficulty-'+level+'"]').click();await sleep(600);await pages[0].locator('[data-action="coop-start"]').click();
+  for(let t=0;t<750&&!(hostReadyReply&&withheldReady);t++)await sleep(200);
+  assert(hostReadyReply&&withheldReady&&hostReadyRetries>=2,'fixture must retry host ready and delay the last player');
+  await pages[0].waitForFunction(()=>qa.state().phase==='loading'&&(qa.state().mode==='game'||document.querySelector('#load-detail').textContent.includes('팀원 준비 대기')),null,{timeout:12000});
+  const waiting=await pages[0].evaluate(()=>({mode:qa.state().mode,loading:!document.querySelector('#loading').hidden,locked:document.pointerLockElement===document.querySelector('#world')}));
+  assert.deepEqual(waiting,{mode:'loading',loading:true,locked:false},'must not show live controls before all players are ready');
+  releaseLastReady();
  }
  await Promise.all(pages.map(p=>p.waitForFunction(()=>window.qa.state().mode==='game'&&(!window.qa.state().phase||window.qa.state().phase==='playing')&&!!window.qa.state().frame,{},{timeout:150000})));
  const before=await Promise.all(pages.map(p=>p.evaluate(()=>qa.state())));
  console.log('BROWSER_LAYOUT '+JSON.stringify(before.map(x=>({layout:x.layout,worldUpper:x.worldUpper,gl:x.gl}))));
  assert(before.every(x=>x.layout===4&&x.worldUpper&&x.gl),'layout revision 4, connected geometry and WebGL required');
+ if(count>1){
+  const host=pages[0];await host.bringToFront();
+  const origin=await host.evaluate(()=>{const {x,z}=qa.state();return {x,z};});
+  await host.keyboard.down('KeyW');
+  try{await host.waitForFunction(o=>{const {x,z}=qa.state();return Math.hypot(x-o.x,z-o.z)>.10;},origin,{timeout:18000});}
+  finally{await host.keyboard.up('KeyW');}
+  console.log('PASS ready barrier, retryable readiness, and first WASD movement for '+count+' players');
+ }
  await Promise.all(pages.map(p=>p.evaluate(()=>qa.measure())));
  const started=performance.now(),frames=pages.map(()=>[]),heaps=pages.map(()=>[]),glErrors=[],lost=[],observations=[];
  let iteration=0;
- while(performance.now()-started<45000){
+ while(performance.now()-started<(process.env.QA_READY_ONLY==='1'?4500:45000)){
   await Promise.all(pages.map(p=>p.evaluate(i=>qa.controls(i),iteration++)));
   await sleep(700);
   const result=await Promise.all(pages.map(p=>p.evaluate(()=>({m:qa.measure(),s:qa.state()}))));
@@ -53,6 +74,7 @@ try{
  console.log('FRAME_BROWSER '+JSON.stringify({level,count,wallSeconds:(performance.now()-started)/1000,clients:out,errors,glErrors,lost,statuses}));
  assert(out.every(x=>x.frames>0&&x.final?.difficulty===level),'frame and difficulty evidence required');assert.equal(errors.length,0);assert.equal(glErrors.length,0);assert.equal(lost.length,0);
 }finally{
+ releaseLastReady();
  const leaves=await Promise.allSettled(pages.map(p=>p.evaluate(()=>qa.leave())));
  // Drain pending intercepted network requests before destroying browser contexts.
  const drains=await Promise.allSettled(pages.map(p=>p.unrouteAll({behavior:'wait'})));
