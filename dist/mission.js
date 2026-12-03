@@ -12,7 +12,7 @@ import {buildDressing} from './dressing.js';
 import {buildLowShelters} from './low-shelters.js';
 import {traceBox} from './contact.js';
 import {buildLockers,lockerDoorBlocks,advanceLockers,closedLocker} from './lockers.js';
-import {PHYSICS,move,worldBounds} from './movement.js?v=20261203-aircontrol';
+import {PHYSICS,move,worldBounds} from './movement.js';
 import {World,unit,dot,vsub} from './world.js';
 import {buildStorage} from './storage.js';
 import {buildArchitecture} from './architecture.js';
