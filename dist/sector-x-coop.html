@@ -155,13 +155,20 @@ function updateDodge(){
 function frame(now){
  const raw=Math.max(0,now-last);last=now;
  if(document.hidden){keys.clear();jump=false;useQueued=false;slideQueued=false;client.stop();acc=0;previousPose=null;clearLook();if(rumbleGain&&rumbleAudio)rumbleGain.gain.setTargetAtTime(0,rumbleAudio.currentTime,.07);requestAnimationFrame(frame);return;}
- if(raw>120){clearLook();}if(raw>350){keys.clear();jump=false;useQueued=false;slideQueued=false;client.stop();acc=0;}
+ const focused=document.hasFocus()&&document.pointerLockElement===canvas,longFrame=raw>350;
+ if(raw>120)clearLook();
+ // Rendering stalls are not focus loss: preserve continuous keys in the
+ // focused tab and let the next legal motion packet carry them.
+ if(longFrame){acc=0;previousPose=null;}
  if(introState==='waiting'&&client.snapshot.phase==='playing'){introState='done';story.seen.add('intro');storyStarted=true;document.body.classList.remove('introMode');$('#intro').hidden=true;acc=0;}
- if(introState==='done'&&!client.canMove){keys.clear();jump=false;useQueued=false;slideQueued=false;acc=0;}
- if(client.predictionHeld){const stale=expiredXInputEdges(edgeAt,now);if(stale.use){if(useQueued){notice='입력 지연 · E키를 다시 눌러주세요.';noticeUntil=now+1800;}useQueued=false;}if(stale.slide)slideQueued=false;if(stale.jump)jump=false;}
+ if(introState==='done'&&!client.canMove){
+  if(!focused||client.closed||client.snapshot.phase!=='playing'||encounter.hp<=0){keys.clear();jump=false;useQueued=false;slideQueued=false;}
+  acc=0;
+ }
+ if(longFrame||client.predictionHeld||client.stopFence!==null){const stale=expiredXInputEdges(edgeAt,now);if(stale.use){if(useQueued){notice='입력 지연 · E키를 다시 눌러주세요.';noticeUntil=now+1800;}useQueued=false;}if(stale.slide)slideQueued=false;if(stale.jump)jump=false;}
  if(client.localNotice){notice=client.localNotice;noticeUntil=now+1800;client.localNotice='';}
- const activeTime=introState==='done'&&document.pointerLockElement===canvas&&client.canMove&&!encounter.finished;
- const tick=X_DT,budget=frameBudget(raw/1000,activeTime?acc:0,tick),d=introState==='done'?Math.min(.05,raw/1000):0;
+ const activeTime=introState==='done'&&focused&&client.canMove&&!encounter.finished;
+ const tick=X_DT,budget=frameBudget(longFrame?Math.min(raw/1000,tick*3):raw/1000,activeTime?acc:0,tick),d=introState==='done'?Math.min(.05,raw/1000):0;
  if(introState==='playing')updateIntro(Math.min(.10,raw/1000));if(introState!=='done'){requestAnimationFrame(frame);return;}
  adaptiveFrame(perfState,raw,now,true);const renderScale=perfState.adaptiveScale??1,active=activeTime;document.body.classList.toggle('playingX',active);
  const body=queryXBody(bodyIndex,s);

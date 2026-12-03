@@ -48,3 +48,5 @@ await import('./check-sector-x-warning-ack.mjs');
 await import('./check-sector-x-expert-input.mjs');
 
 await import('./check-navigation-query-parity.mjs');
+
+await import('./check-coop-first-motion.mjs');
