@@ -1,0 +1,38 @@
+name: Isolated awakened Boss profile
+on:
+  pull_request:
+    branches: [qa/boss-endurance-validated]
+    paths:
+      - .github/workflows/isolated-boss-profile.yml
+      - scripts/check-boss-core-profile.mjs
+      - scripts/check-qa-net-metrics.mjs
+permissions:
+  contents: read
+jobs:
+  cpu:
+    name: Awakened simulation CPU attribution
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node scripts/check-boss-core-profile.mjs
+  webgl:
+    name: Awakened software WebGL and three HTTP peers
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --no-save --no-package-lock playwright
+      - run: npx playwright install chromium
+      - run: node scripts/check-qa-net-metrics.mjs
+        env:
+          QA_SCENARIO: 4-boss
+          QA_BOSS_STAGE: awakened
+          QA_SECONDS: '35'
+          QA_WEBGL: '1'
