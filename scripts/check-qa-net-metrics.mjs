@@ -149,16 +149,37 @@ try{
   }else while(performance.now()-warmStart<4000){await Promise.all(peers.map((_,i)=>tick(i)));await sleep(90);}
   const warmupMs=Math.round(performance.now()-warmStart);
   await reset();
-  if(webgl){await page.evaluate(()=>gdgQaMetrics.reset());browserInput=setInterval(()=>{void (async()=>{try{await page.keyboard.down('w');await page.keyboard.press('Space');await sleep(180);await page.keyboard.up('w');}catch{browserErrors.page++;}})();},1700);}
+  if(webgl){
+   await page.mouse.click(320,240);
+   await page.evaluate(()=>{
+    gdgQaMetrics.reset();
+    const samples=[];let last=performance.now();
+    const probe={running:true,samples,awakened:0,locked:0};window.gdgWebglFixtureFrames=probe;
+    function tick(now){
+     if(!probe.running)return;
+     if(document.visibilityState==='visible'&&document.querySelector('#intro').hidden&&document.querySelector('#bossStatus').textContent.includes('진화체')){
+      if(samples.length<10000)samples.push(now-last);
+      probe.awakened++;
+      if(document.pointerLockElement===document.querySelector('#view'))probe.locked++;
+     }
+     last=now;requestAnimationFrame(tick);
+    }
+    requestAnimationFrame(tick);
+   });
+   browserInput=setInterval(()=>{void (async()=>{try{await page.keyboard.down('w');await page.keyboard.press('Space');await sleep(180);await page.keyboard.up('w');}catch{browserErrors.page++;}})();},1700);}
   measured=true;
   const steady=performance.now(),acceptedAtStart=samples.map(p=>p.accepted),executedAtStart=samples.map(p=>p.frameAck??0),elapsedAtStart=samples[0].roomElapsed,discardedAtStart=samples[0].discarded;
   console.log(JSON.stringify({type:'steady_begin_utc',utc:new Date().toISOString(),scope,stage:scope==='boss'?stage:null,count,plannedSeconds:seconds}));
   await Promise.all(peers.map(async(_,i)=>{await sleep(i*11);while(performance.now()-steady<1000*seconds){const at=performance.now();await tick(i);await sleep(Math.max(8,105-(performance.now()-at)));}}));
   if(webgl){
    clearInterval(browserInput);await page.keyboard.up('w');
-   const browserReport=await page.evaluate(()=>({histograms:gdgQaMetrics.snapshot(),playing:document.body.classList.contains('playingX'),locked:document.pointerLockElement===document.querySelector('#view'),phase:document.querySelector('#bossStatus').textContent.includes('진화체')?'awakened':'other'}));
+   const browserReport=await page.evaluate(()=>{
+    const probe=window.gdgWebglFixtureFrames;probe.running=false;
+    const frames=probe.samples.slice().sort((a,b)=>a-b),q=p=>Math.round(frames[Math.min(frames.length-1,Math.ceil(frames.length*p)-1)]??0);
+    return {histograms:gdgQaMetrics.snapshot(),renderedFrameIntervals:{count:frames.length,p50Ms:q(.5),p95Ms:q(.95),p99Ms:q(.99),lockedFrames:probe.locked},playing:document.body.classList.contains('playingX'),locked:document.pointerLockElement===document.querySelector('#view'),phase:document.querySelector('#bossStatus').textContent.includes('진화체')?'awakened':'other'};
+   });
    console.log(JSON.stringify({type:'boss_webgl_render_sample',browserReport,errors:browserErrors,resolution:'640x480 software WebGL, one rendered browser and three HTTP peers'}));
-   assert(browserReport.histograms['boss.frameMs']?.count>0,'no active browser frame samples');
+   assert(browserReport.renderedFrameIntervals.count>0,'no visible awakened scene frame samples');
   }
   const server=await(await fetch(base+'/__gdg_qa_metrics')).json(),snap=client.snapshot();
   assert(server[scope+'.syncCasMs']?.count>0);assert(snap[scope+'.requestMs']?.count>=peers.length*10);
