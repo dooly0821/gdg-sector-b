@@ -31,3 +31,8 @@ for(const n of [2,3,4]){
  r.phase='lobby';operateXRoom(r,{op:'leave',token:h.token},initial+1000);assert.notEqual(r.host,h.id);assert.throws(()=>operateXRoom(r,{op:'start',token:h.token},initial+1000,true),{status:401});
 }
 console.log('PASS Sector X 2/3/4: authorization, ready barrier, cargo idempotency, individual hits, evolution, stale input, host migration');
+
+import {encodeXMotion} from '../dist/sector-x-motion.js';
+import {serializeXRoom} from '../server/sector-x-room.js';
+{const {room:r,player:h}=createXRoom('11223344',initial,'HOST',42),g=operateXRoom(r,{op:'join',nickname:'GUEST'},initial);operateXRoom(r,{op:'start',token:h.token},initial,true);operateXRoom(r,{op:'ready',token:h.token},initial);operateXRoom(r,{op:'ready',token:g.token},initial);const frames=Array.from({length:6},(_,i)=>encodeXMotion(i+1,new Set(['KeyW']),0,0,false));operateXRoom(r,{op:'sync',token:h.token,seq:1,frames},initial+100);assert.equal(h.frameAck,6);assert.equal(h.frameAccepted,6);assert.ok(h.state.z<95);const z=h.state.z;operateXRoom(r,{op:'sync',token:h.token,seq:1,frames},initial+100);assert.equal(h.state.z,z);operateXRoom(r,{op:'sync',token:h.token,seq:2,frames:[],stop:true,fence:9},initial+100);assert.equal(h.frameAck,9);assert.equal(h.pending.length,0);assert.equal(h.keys.length,0);r.delivered=20;advanceXRoom(r,initial+200);assert.equal(r.bossForm,1);const copy=JSON.parse(serializeXRoom(r));assert.ok(Array.isArray(copy.motion1.root));advanceXRoom(copy,initial+300);assert.equal(xSnapshot(copy,copy.players[h.id]).bossPose.bones.length,80);}
+console.log('PASS Sector X motion ACK, stop fence, boss pose persistence');

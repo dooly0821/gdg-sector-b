@@ -1,5 +1,5 @@
 import {randomBytes,createHash} from 'node:crypto';
-import {createXRoom,operateXRoom,xSnapshot} from '../server/sector-x-room.js';
+import {createXRoom,operateXRoom,xSnapshot,serializeXRoom} from '../server/sector-x-room.js';
 const fail=(m,status)=>{throw Object.assign(new Error(m),{status});};
 const hash=s=>createHash('sha256').update(s).digest('hex');
 const ttl=7200;
@@ -15,11 +15,11 @@ export default async function handler(req,res){
  const redis=async cmd=>{const q=await fetch(url.replace(/\/$/,''),{method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:JSON.stringify(cmd),signal:AbortSignal.timeout(3000)});const d=await q.json();if(!q.ok||d.error)fail('테스트 저장소 오류',503);return d.result;};
  const prefix='gdg:preview:sector-x:v1:',now=Date.now();
  const auth=async()=>{if(typeof b.key!=='string'||!/^[a-f0-9]{64}$/.test(b.key))return false;const raw=await redis(['GET','gdg:preview:progress:v1:profile:'+hash(b.key)]);return !!raw&&JSON.parse(raw).hellUnlocked===true;};
- if(b.op==='create'){if(!(await auth()))fail('방장 해금 인증이 필요합니다.',403);for(let i=0;i<5;i++){const code=randomBytes(4).toString('hex').toUpperCase(),{room,player}=createXRoom(code,now,b.nickname);if(await redis(['SET',prefix+code,JSON.stringify(room),'NX','EX',ttl]))return res.status(200).json({token:player.token,snapshot:xSnapshot(room,player)});}fail('방 생성 실패',503);}
+ if(b.op==='create'){if(!(await auth()))fail('방장 해금 인증이 필요합니다.',403);for(let i=0;i<5;i++){const code=randomBytes(4).toString('hex').toUpperCase(),{room,player}=createXRoom(code,now,b.nickname);if(await redis(['SET',prefix+code,serializeXRoom(room),'NX','EX',ttl]))return res.status(200).json({token:player.token,snapshot:xSnapshot(room,player)});}fail('방 생성 실패',503);}
  if(typeof b.room!=='string'||!/^[A-F0-9]{8}$/.test(b.room))fail('방 코드 오류',400);
  if(b.op!=='join'&&(typeof b.token!=='string'||!/^[a-f0-9]{48}$/.test(b.token)))fail('방 인증 오류',401);
  const authorized=b.op==='start'?await auth():false,key=prefix+b.room;
- for(let i=0;i<5;i++){const raw=await redis(['GET',key]);if(!raw)fail('방 없음',404);const room=JSON.parse(raw),result=operateXRoom(room,b,Date.now(),authorized);if(Number(await redis(['EVAL',cas,1,key,raw,JSON.stringify(room),ttl]))===1)return res.status(200).json(result);}
+ for(let i=0;i<5;i++){const raw=await redis(['GET',key]);if(!raw)fail('방 없음',404);const room=JSON.parse(raw),result=operateXRoom(room,b,Date.now(),authorized);if(Number(await redis(['EVAL',cas,1,key,raw,serializeXRoom(room),ttl]))===1)return res.status(200).json(result);}
  fail('방 동기화 경합 · 다시 시도하세요.',423);
  }catch(e){return res.status(e.status||503).json({error:e.status?e.message:'보스 테스트 서버 오류'});}
 }
