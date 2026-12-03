@@ -35,3 +35,16 @@ for(const name of ['sector-x.html','sector-x-coop.html']){
  assert(html.includes('body class="xBoot"'));assert(html.includes('id="xLoadingProgress"'));assert(html.includes('boss-loading.webp'));assert(html.includes('beginIntro();loading.finish()'));assert(html.includes('loading.fail('));assert(html.includes('loading.update(p*84,label)'));
 }
 console.log('PASS Sector X shared loading UI: monotonic real stages, bootstrap visibility, failure path, intro handoff');
+
+const {cargoWaypoints}=await import('../dist/sector-x-cargo-nav.js');
+const stock=[{id:1,x:0,y:0,z:-3,ready:0},{id:2,x:4,y:9,z:0,ready:0},{id:3,x:0,y:0,z:1,ready:8}];
+const player={x:0,y:0,z:0,yaw:0};
+const way=cargoWaypoints(player,stock,2);
+assert.deepEqual(way.map(p=>p.id),[1,2,3]);assert.equal(way[0].distance,3);assert.equal(way[0].angle,0);assert.equal(way[1].floor,3);assert.equal(way[1].distance,Math.hypot(4,9));assert.equal(way[2].available,false);assert.equal(way[2].wait,6);
+assert.equal(cargoWaypoints(player,stock,8)[0].id,3);
+assert.equal(stock[2].ready,8);assert.equal(cargoWaypoints({ ...player,yaw:Math.PI/2},stock,2)[0].angle,-Math.PI/2);
+for(const name of ['sector-x.html','sector-x-coop.html']){
+ const html=readFileSync(new URL('../dist/'+name,import.meta.url),'utf8');
+ assert(html.includes('id="xCargoGuide"'));assert(html.includes('drawCargoMarkers(g,waypoints,f+1,tx,tz)'));assert(html.includes('cargoWaypoints(s,cargoStock,'+(name.includes('coop')?'networkElapsed':'s.elapsed')+')'));
+}
+console.log('PASS Sector X cargo navigation: three floors, distance, direction, respawn and authoritative clock');

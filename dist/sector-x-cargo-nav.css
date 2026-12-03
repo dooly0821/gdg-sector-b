@@ -1,0 +1,9 @@
+#xCargoGuide{position:fixed;right:20px;bottom:18px;width:190px;z-index:4;padding:7px 8px;background:#180e10ed;border:1px solid #8e5143;color:#f3dfc8;font:12px system-ui,sans-serif;pointer-events:none}
+#xCargoGuide[hidden],#xCargoGuide [hidden]{display:none!important}body.introMode #xCargoGuide,body.xBoot #xCargoGuide,body.sectorAccessDenied #xCargoGuide{visibility:hidden}
+#xCargoGuide strong{display:block;font-size:11px;color:#ffc77c;margin-bottom:4px}
+#xCargoGuide [data-cargo-row]{display:flex;gap:6px;align-items:center;min-height:23px;border-top:1px solid #70423466}
+#xCargoGuide i{display:inline-block;width:14px;text-align:center;color:#ffca53;font-style:normal;font-weight:900}
+#xCargoGuide b{margin-left:auto;color:#ffdc7f;font-variant-numeric:tabular-nums}
+#xCargoGuide .nearest{background:#a75c2026;color:#ffe5a7}#xCargoGuide .waiting,#xCargoGuide .waiting b{color:#a59b98}
+#xCargoGuide small{display:block;font-size:9px;color:#bdb0a0;margin-top:4px}
+@media(max-width:760px){#xCargoGuide{right:8px;bottom:8px;width:130px;font-size:10px;padding:5px}#xCargoGuide strong,#xCargoGuide small{font-size:9px}}
