@@ -1,4 +1,7 @@
 import {requestTeamChat} from './team-chat.js';
+import {xHostAuthorized,productionRoomKey} from './sector-x-access.js';
+import {serializeXRoom} from './sector-x-room.js';
+import {selectSectorX,buildSectorXTransfer,commitSectorXScript} from './sector-x-handoff.js';
 import {randomBytes} from 'node:crypto';
 import {createSyncEngine} from './room-sync.js';
 import {normalizeNickname} from '../dist/nickname.js';
@@ -54,7 +57,28 @@ async function durable(config,body){
    if(!status.joinable)throw new RoomError(status.count>=4?'서버가 가득 찼습니다.':'이미 근무가 진행 중입니다.',409);
    if(status.phase==='empty'){const created=createRoom(code,now,body.nickname,body.layoutRevision);room=created.room;result={token:created.player.token,snapshot:snapshot(room,created.player)};}
    else result=operateRoom(room,{op:'join',nickname:body.nickname,layoutRevision:body.layoutRevision},now);
-  }else{if(!room)throw new RoomError('방을 찾을 수 없습니다.',404);result=operateRoom(room,body,now);}
+  }else{
+   if(!room)throw new RoomError('방을 찾을 수 없습니다.',404);
+   const bossOperation=body.op==='sectorSelect'||(body.op==='start'&&(body.sectorX===true||room.sectorXSelected===room.host&&!!room.host||room.phase==='sector-x'));
+   if(bossOperation){
+    const p=Object.values(room.players).find(p=>p.token===body.token);
+    if(!p)throw new RoomError('방 연결이 만료되었습니다.',401);
+    if(body.op==='start'&&room.phase==='sector-x'){result={snapshot:snapshot(room,p)};}
+    else{
+     if(process.env.VERCEL_ENV!=='production'||process.env.SECTOR_X_COOP_DISABLED==='1')throw new RoomError('운영 보스 모드 인증이 필요합니다.',403);
+     operateRoom(room,{op:'sync',token:body.token},now);
+     const authorized=await xHostAuthorized(body,cmd=>redis(config,cmd),true);
+     if(body.op==='sectorSelect'){const selected=selectSectorX(room,body.token,authorized);result={snapshot:snapshot(room,selected)};}
+     else{
+      const x=buildSectorXTransfer(room,body.token,authorized,randomBytes(4).toString('hex').toUpperCase(),now);
+      room.shared.stateless=true;const raw=serializeRoom(room);
+      const outcome=Number(await redis(config,['EVAL',commitSectorXScript,3,lockKey,stateKey,productionRoomKey,token,raw,serializeXRoom(x),now,ROOM_TTL]));
+      if(outcome!==1)throw new RoomError(outcome===0?'다른 운영자 보스방이 진행 중입니다.':'방 상태 동기화 중입니다. 다시 시도하세요.',outcome===0?409:423);
+      committed=true;syncEngine.remember(cacheKey(config,stateKey),raw);return {snapshot:snapshot(room,p)};
+     }
+    }
+   }else result=operateRoom(room,body,now);
+  }
   room.shared.stateless=true;
   const raw=serializeRoom(room);if(!await redis(config,['EVAL',commit,2,lockKey,stateKey,token,raw,ROOM_TTL]))throw new RoomError('방 상태 동기화 중입니다.',423);
   committed=true;syncEngine.remember(cacheKey(config,stateKey),raw);return result;
@@ -80,7 +104,7 @@ function memory(body){
  return operateRoom(rooms.get(code),body,now);
 }
 export async function roomRequest(body,{allowMemory=false}={}){
- if(!body||typeof body!=='object'||Array.isArray(body)||!['create','join','enter','list','sync','start','ready','difficulty','leave','health'].includes(body.op))throw new RoomError('잘못된 요청입니다.');
+ if(!body||typeof body!=='object'||Array.isArray(body)||!['create','join','enter','list','sync','start','ready','difficulty','sectorSelect','leave','health'].includes(body.op))throw new RoomError('잘못된 요청입니다.');
  if(body.op==='enter'&&!normalizeNickname(body.nickname))throw new RoomError('닉네임을 2~12자로 입력하세요.');
  const config=env(),configured=!!(config.url&&config.token);
  if(body.op==='health'){
@@ -89,6 +113,7 @@ export async function roomRequest(body,{allowMemory=false}={}){
  }
  if(!configured&&!allowMemory)throw new RoomError('협동 서버의 공유 저장소가 아직 연결되지 않았습니다. 싱글플레이는 정상 이용할 수 있습니다.',503);
  if(!['create','join','enter','list'].includes(body.op)&&(typeof body.token!=='string'||body.token.length!==48))throw new RoomError('잘못된 입장 인증입니다.',401);
+ if(!configured&&(body.op==='sectorSelect'||body.sectorX===true))throw new RoomError('운영 보스 모드 인증이 필요합니다.',403);
  return configured?durable(config,body):memory(body);
 }
 

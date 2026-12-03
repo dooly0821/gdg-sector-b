@@ -30,3 +30,4 @@ await import('./check-sector-x-viewmodel.mjs');
 await import('./check-sector-x-movement-sync.mjs');
 await import('./check-sector-x-loss-recovery.mjs');
 await import('./check-sector-x-coop.mjs');
+await import('./check-sector-x-handoff.mjs');
