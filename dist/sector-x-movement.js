@@ -17,9 +17,12 @@ function heightSpan(b,x,z){
  return Math.sqrt(Math.max(0,P.radius*P.radius-dx*dx));
 }
 function railTop(b,x,z){const span=b[7]?heightSpan(b,x,z):0;return Math.max(blockHeight(b,z-span,1),blockHeight(b,z+span,1));}
-function railSupport(b,x,z){return b[6]==='rail'&&contact(x,z,b,.15);}
+// Foot support is intentionally more forgiving than the unchanged body collider.
+const RAIL_SUPPORT=.34,STAIR_THICKNESS=.17;
+function railSupport(b,x,z){return b[6]==='rail'&&contact(x,z,b,RAIL_SUPPORT);}
+function stairBottom(b,x,z){const axis=b[8].axis??1,a=axis===0?x:z,side=axis===0?z:x,lo=axis===0?b[1]:b[0],hi=axis===0?b[3]:b[2],off=side-clamp(side,lo,hi),span=Math.sqrt(Math.max(0,P.radius*P.radius-off*off));return Math.min(stairTop(b,axis===0?a-span:x,axis===1?a-span:z),stairTop(b,axis===0?a+span:x,axis===1?a+span:z))-STAIR_THICKNESS;}
 function overlaps(y,b,z,x,height=P.height){
- if(b[6]==='stair-ramp')return y<stairTop(b,x,z)-.012&&y+height>(b[8].base??0)+.012;
+ if(b[6]==='stair-ramp')return y<stairTop(b,x,z)-.012&&y+height>stairBottom(b,x,z)+.012;
  if(!b[7])return y<b[5]-.012&&y+height>b[4]+.012;
  const span=heightSpan(b,x,z);
  return y<Math.max(blockHeight(b,z-span,1),blockHeight(b,z+span,1))-.012&&
@@ -143,7 +146,7 @@ function recoverOverlap(s,blocks,dt,keys,surface){
 function candidateStep(s,blocks,dx,dz,surface){
  const oldX=s.x,oldZ=s.z,oldY=s.y;s.x+=dx;s.z+=dz;
  // Only allow a step if the top is accessible and the full body fits.
- if(s.grounded){let top=surface(s.x,s.z,s.y);for(const b of blocks){if(b[6]==='stair-ramp'&&contact(s.x,s.z,b,P.radius-.035)){const h=stairTop(b,s.x,s.z);if(h<=s.y+P.stepHeight)top=Math.max(top,h);}else if(b[6]!=='rail'&&b[6]!=='stair-ramp'&&b[5]>s.y+.012&&b[5]<=s.y+P.stepHeight&&contact(s.x,s.z,b,P.radius+.005))top=Math.max(top,b[5]);else if(railSupport(b,s.x,s.z)&&railSupport(b,oldX,oldZ)&&Math.abs(railTop(b,oldX,oldZ)-oldY)<.20){const h=railTop(b,s.x,s.z);if(h<=s.y+P.stepHeight)top=Math.max(top,h);}}
+ if(s.grounded){let top=surface(s.x,s.z,s.y);for(const b of blocks){if(b[6]==='stair-ramp'&&contact(s.x,s.z,b,P.radius-.035)){const h=stairTop(b,s.x,s.z);if(h<=s.y+P.stepHeight)top=Math.max(top,h);}else if(b[6]!=='rail'&&b[6]!=='stair-ramp'&&b[5]>s.y+.012&&b[5]<=s.y+P.stepHeight&&contact(s.x,s.z,b,P.radius+.005))top=Math.max(top,b[5]);else if(railSupport(b,s.x,s.z)&&(s.onRail||railSupport(b,oldX,oldZ)&&Math.abs(railTop(b,oldX,oldZ)-oldY)<.20)){const h=railTop(b,s.x,s.z);if(h>=oldY-.20&&h<=oldY+P.stepHeight)top=Math.max(top,h);}}
   if(top>s.y&&top-s.y<=P.stepHeight&&!blocks.some(b=>overlaps(top,b,s.z,s.x,s.bodyHeight)&&contact(s.x,s.z,b,P.radius-.002)))s.y=top;
  }
 
@@ -193,9 +196,11 @@ function advanceVertical(s,blocks,dt,surface,wasGrounded,existing=null){
  let floor=surface(s.x,s.z,old);
  // Legacy ramp queries include an accessibility margin, not permission to snap upward on a fall.
  if(floor>old+(s.vy<=0?.065:.025))floor=0;
- for(const b of blocks){if(!contact(s.x,s.z,b,P.radius-.035))continue;const top=supportTop(b,s.x,s.z);if((b[6]!=='rail'||railSupport(b,s.x,s.z))&&top<=old+(s.vy<=0?.065:.025)&&top>=floor&&!blocks.some(c=>c!==b&&!existing?.has(c)&&overlaps(top,c,s.z,s.x,s.bodyHeight)&&contact(s.x,s.z,c,P.radius-.002)))floor=top;
+ for(const b of blocks){const rail=b[6]==='rail',bodyContact=contact(s.x,s.z,b,P.radius-.035);if(!(rail?railSupport(b,s.x,s.z):bodyContact))continue;const top=supportTop(b,s.x,s.z);if(top<=old+(s.vy<=0?.065:.025)&&top>=floor&&!blocks.some(c=>c!==b&&!existing?.has(c)&&overlaps(top,c,s.z,s.x,s.bodyHeight)&&contact(s.x,s.z,c,P.radius-.002)))floor=top;
+  // The wider rail footing must not create an invisible overhead collider.
+  if(!bodyContact)continue;
   const span=b[7]?heightSpan(b,s.x,s.z):0;
-  const bottom=Math.min(blockHeight(b,s.z-span,0),blockHeight(b,s.z+span,0));
+  const bottom=b[6]==='stair-ramp'?stairBottom(b,s.x,s.z):Math.min(blockHeight(b,s.z-span,0),blockHeight(b,s.z+span,0));
   if(s.vy>0&&old+s.bodyHeight<=bottom+.012&&next+s.bodyHeight>=bottom){next=Math.min(next,bottom-s.bodyHeight-.002);s.vy=0;}}
  if(s.vy<=0&&(next<=floor+.003||(wasGrounded&&old-floor<=P.groundSnap&&old>=floor))){s.y=floor;s.vy=0;s.grounded=true;}else{s.y=next;s.grounded=false;}
  s.onRail=s.grounded&&blocks.some(b=>railSupport(b,s.x,s.z)&&Math.abs(railTop(b,s.x,s.z)-s.y)<.035);
@@ -270,7 +275,7 @@ export function move(s,keys,staticBlocks,dt,jump,surface,dynamic=[],motionCarrie
  let mx=s.vx+(impact?.knockX??0),mz=s.vz+(impact?.knockZ??0),speed=Math.hypot(mx,mz);if(speed>P.bhopCap){mx*=P.bhopCap/speed;mz*=P.bhopCap/speed;speed=P.bhopCap;}
  const ox=s.x,oy=s.y,oz=s.z,wasGrounded=s.grounded;
  // Limit repeated sweep checks to reachable colliders; keep full recovery/support geometry.
- const reach=P.radius+speed*dt+.035,local=blocks.filter(b=>b[0]<=ox+reach&&b[2]>=ox-reach&&b[1]<=oz+reach&&b[3]>=oz-reach);
+ const reach=Math.max(P.radius,RAIL_SUPPORT)+speed*dt+.035,local=blocks.filter(b=>b[0]<=ox+reach&&b[2]>=ox-reach&&b[1]<=oz+reach&&b[3]>=oz-reach);
  const slices=Math.max(1,Math.ceil(speed*dt/.035));for(let i=0;i<slices;i++)solve(s,local,impact?mx*dt/slices:s.vx*dt/slices,impact?mz*dt/slices:s.vz*dt/slices,surface);
  // Bound the whole tick too, rather than accumulating solver pushes per slice.
  if(Math.hypot(s.x-ox,s.z-oz)>speed*dt+.018){s.x=ox;s.y=oy;s.z=oz;s.vx=s.vz=0;}
