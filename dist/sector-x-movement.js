@@ -213,9 +213,12 @@ export function move(s,keys,staticBlocks,dt,jump,surface,dynamic=[],motionCarrie
  if(wasSliding&&!s.slideTime)s.slideExit=P.slideExit;
  if(pressed&&!s.slideTime&&!s.slideCooldown&&Math.hypot(s.vx,s.vz)>=P.sprint*.78){s.slideTime=P.slideDuration;s.slideCooldown=P.slideDuration+P.slideRecovery;s.slideExit=0;}
  const duck=crouch||s.slideTime>0,hopHeld=crouch&&keys.has('Space');
+ // Explicit second Space edge only: auto-bhop continues to use the original ground jump buffer.
+ if(s.xDoubleJump&&s.grounded)s.airJumpUsed=false;
+ const airJump=!!(s.xDoubleJump&&!s.grounded&&jump&&!s.airJumpUsed&&!impact?.staggered);
  // Retire legacy scripted vaults; all jumps are controlled by gravity and input.
  s.vault=null;s.ledgeIntent=0;
- if(jump||hopHeld)s.jumpBuffer=P.jumpBuffer;else s.jumpBuffer=Math.max(0,s.jumpBuffer-dt);
+ if(airJump)s.jumpBuffer=0;else if(jump||hopHeld)s.jumpBuffer=P.jumpBuffer;else s.jumpBuffer=Math.max(0,s.jumpBuffer-dt);
  const blocks=[...nearbyBlocks(movementBlocks(staticBlocks),s.x,s.z),...dynamic,...bounds];
  const current=s.bodyHeight??P.height,target=duck?1.06:P.height;
  const height=current+clamp(target-current,-dt*6.8,dt*5.5);
@@ -237,6 +240,7 @@ export function move(s,keys,staticBlocks,dt,jump,surface,dynamic=[],motionCarrie
   s.slideExit=0;
   if(forwardHop){const gain=Math.min(P.bhopCap,preSpeed+.88)/preSpeed;s.vx*=gain;s.vz*=gain;s.hopBoosted=true;}
  }
+ if(airJump){s.airJumpUsed=true;s.vy=Math.sqrt(2*P.gravity*(duck?.85:1.0))+P.gravity*dt*.5;s.onRail=false;s.jumpBuffer=0;}
  const speedBeforeMove=Math.hypot(s.vx,s.vz),sliding=s.slideTime>0&&speedBeforeMove>P.walk;
  if(s.grounded||sliding){
   const speed=speedBeforeMove;
@@ -281,6 +285,7 @@ export function move(s,keys,staticBlocks,dt,jump,surface,dynamic=[],motionCarrie
  if(Math.hypot(s.x-ox,s.z-oz)>speed*dt+.018){s.x=ox;s.y=oy;s.z=oz;s.vx=s.vz=0;}
  s.steps+=Math.hypot(s.x-ox,s.z-oz);
  advanceVertical(s,blocks,dt,surface,wasGrounded);
+ if(s.xDoubleJump&&s.grounded)s.airJumpUsed=false;
  s.elapsed+=dt;
 }
 

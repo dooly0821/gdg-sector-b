@@ -28,7 +28,7 @@ function targetOnFloor(p,f){
 }
 // Seeded, reproducible scheduling; never derive randomness from client frame rate.
 const randomFor=(seed,seq,salt=0)=>{let v=(seed^Math.imul(seq+1,0x9e3779b9)^Math.imul(salt+1,0x85ebca6b))>>>0;v=Math.imul(v^(v>>>16),0x7feb352d);v=Math.imul(v^(v>>>15),0x846ca68b);return ((v^(v>>>16))>>>0)/4294967296;};
-export function buildAttack(p,phase,seq,time,combo=false,seed=0,last=null,hardcore=false){
+export function buildAttack(p,phase,seq,time,combo=false,seed=0,last=null,hardcore=false,balanceV2=false){
  const here=floorIndex(p.y),r=n=>randomFor(seed,seq,n),other=(here+1+Math.floor(r(1)*2))%3;
  const chosen=r(2)<(combo?.42:.72)?here:other;
  const purge=hardcore&&(seq%(phase>=2?2:phase===1?3:4)===1);
@@ -40,11 +40,11 @@ export function buildAttack(p,phase,seq,time,combo=false,seed=0,last=null,hardco
   const prior=last?.find(z=>z.floorIndex===f);
   if(prior&&pool.length>1)pool=pool.filter(z=>z.id!==prior.id);
   const pat=pool[Math.floor(r(10+i)*pool.length)],def=ATTACKS[pat.id-1],target=targetOnFloor(p,f),angle=Math.atan2(target.x-C[0],target.z-C[1]);
-  return {...def,...pat,...target,floor:f*4.5,floorIndex:f,angle:[2,4].includes(pat.id)?angle-1.25:angle,warn:purge?(phase>=2?8.5:11):hardcore?Math.max(2.8,def.warn-phase*.18):def.warn+r(20+i)*.65,recover:hardcore?Math.max(1.6,def.recover-phase*.4):def.recover+r(30+i)*.6};
+  return {...def,...pat,...target,damageScale:balanceV2?1.2:1,floor:f*4.5,floorIndex:f,angle:[2,4].includes(pat.id)?angle-1.25:angle,warn:purge?(phase>=2?8.5:11):hardcore?Math.max(2.8,def.warn-phase*.18):def.warn+r(20+i)*.65,recover:hardcore?Math.max(1.6,def.recover-phase*.4)/(balanceV2?1.2:1):def.recover+r(30+i)*.6};
  });
  const first=zones[0];return {...first,zones,name:purge?'전층 말살 검수':multi?(floors.length===3?'전층 동시 검수':'다층 동시 검수'):first.name,start:time,hit:false,progress:0,stage:'warn',warn:Math.max(...zones.map(z=>z.warn)),active:Math.max(...zones.map(z=>z.active)),recover:Math.max(...zones.map(z=>z.recover))};
 }
-function start(s,p,phase){s.attack=buildAttack(p,phase,s.seq++,s.time,s.combo,s.seed,s.lastZones,s.hardcore===true);s.lastZones=s.attack.zones.map(z=>({floorIndex:z.floorIndex,id:z.id}));}
+function start(s,p,phase){s.attack=buildAttack(p,phase,s.seq++,s.time,s.combo,s.seed,s.lastZones,s.hardcore===true,s.balanceV2===true);s.lastZones=s.attack.zones.map(z=>({floorIndex:z.floorIndex,id:z.id}));}
 export function activeZone(a,p){return a?.zones?.find(z=>z.floorIndex===floorIndex(p.y))??(!a?.zones&&a&&floorIndex(a.floor??0)===floorIndex(p.y)?a:null);}
 export function zoneProgress(a,z,progress){return clamp(progress*a.active/z.active);}
 
@@ -88,7 +88,7 @@ export function makeImpact(id,phase,p,a){
  if(id===3&&Number.isFinite(a.x)&&Number.isFinite(a.z)){const centers=[[a.x,a.z],[a.x+5,a.z+3],[a.x-5,a.z-3]].sort((v,w)=>Math.hypot(p.x-v[0],p.z-v[1])-Math.hypot(p.x-w[0],p.z-w[1]));dx=p.x-centers[0][0];dz=p.z-centers[0][1];len=Math.hypot(dx,dz);}
  if(id===4){[dx,dz]=[dz,-dx];}
  if(len<.001){dx=Math.sin(a.angle);dz=Math.cos(a.angle);len=1;}
- return {age:0,distance,knockTime,dx:dx/len,dz:dz/len,slow,slowTime,sprintTime,staggerTime,flash:.52,damage:attackDamage(id,phase),name:a.name};
+ return {age:0,distance,knockTime,dx:dx/len,dz:dz/len,slow,slowTime,sprintTime,staggerTime,flash:.52,damage:Math.min(100,Math.round(attackDamage(id,phase)*(a.damageScale??1))),name:a.name};
 }
 export function tickImpact(s,dt,hidden=false){
  const e=s.impact;if(!e||s.hp<=0||hidden){if(hidden||s.hp<=0)s.impact=null;return null;}
@@ -133,8 +133,8 @@ export function stepEncounter(s,dt,p,delivered){
   a.stage='recover';a.progress=1;a.recoveryProgress=clamp((age-a.warn-a.active)/a.recover);
   if(age>=a.warn+a.active+a.recover){
    s.attack=null;
-   if(phase===3&&!s.combo&&randomFor(s.seed,s.seq,71)<.62){s.combo=true;s.next=s.time+1.5+randomFor(s.seed,s.seq,72)*1.5;}
-   else{s.combo=false;const min=(s.hardcore?[5,3.5,1.4,.8]:[12,8,4.5,3])[phase],spread=(s.hardcore?[3,2,1.5,1.2]:[12,9,6,5])[phase];s.next=s.time+min+randomFor(s.seed,s.seq,73)*spread;}
+   if(phase===3&&!s.combo&&randomFor(s.seed,s.seq,71)<.62){s.combo=true;s.next=s.time+(1.5+randomFor(s.seed,s.seq,72)*1.5)/(s.balanceV2?1.2:1);}
+   else{s.combo=false;const min=(s.hardcore?[5,3.5,1.4,.8]:[12,8,4.5,3])[phase],spread=(s.hardcore?[3,2,1.5,1.2]:[12,9,6,5])[phase];s.next=s.time+(min+randomFor(s.seed,s.seq,73)*spread)/(s.balanceV2?1.2:1);}
   }
  }
  return s;

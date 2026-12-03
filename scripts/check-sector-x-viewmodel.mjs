@@ -80,3 +80,22 @@ for(const flight of xFlights.filter(f=>f.base===0)){
  const below=makeWalker(flight.x,0,high);below.vy=8;below.grounded=false;let peak=0;for(let i=0;i<90;i++){xMove(below,new Set(),geom,1/120,false,()=>0);peak=Math.max(peak,below.y+below.bodyHeight);}assert(peak<xStairTop(ramp,flight.x,high)-.10,'jump must stop at underside '+flight.id);
 }
 console.log('PASS Sector X rail seam, 60/120 Hz bunnyhop, all four lower stair underpasses and ceiling safety');
+
+const {cueBossAction,newStory}=await import('../dist/sector-x-story.js');
+const {makeImpact}=await import('../dist/sector-x-encounter.js');
+const narrative=newStory();assert(cueBossAction(narrative,1,{id:1,start:5,stage:'warn'},5,20));narrative.queue=[];assert(!cueBossAction(narrative,1,{id:1,start:5,stage:'warn'},6,20));assert(!cueBossAction(narrative,1,{id:2,start:10,stage:'warn'},10,20));assert(cueBossAction(narrative,1,{id:3,start:50,stage:'warn'},50,35));narrative.queue=[];assert(!cueBossAction(narrative,1,{id:3,start:100,stage:'warn'},100,35));
+for(const phase of [0,1,2,3]){
+ const a=buildAttack({x:-14,y:0,z:95},phase,0,0,false,42,null,true,true),prior=buildAttack({x:-14,y:0,z:95},phase,0,0,false,42,null,true,false);
+ assert.equal(a.warn,prior.warn);assert(a.recover<prior.recover);for(const z of a.zones)assert.equal(makeImpact(z.id,phase,{x:0,z:70},z).damage,Math.min(100,Math.round(1.2*attackDamage(z.id,phase))));
+}
+for(const hz of [60,120]){
+ const p=makeWalker(0,0,60);p.xDoubleJump=true;const dt=1/hz,ground=[baseFloor],k=new Set(['KeyW','ShiftLeft']);
+ p.vz=-7;xMove(p,k,ground,dt,true,()=>0);assert(p.vy>0&&!p.grounded&&!p.airJumpUsed);
+ for(let i=0;i<Math.round(hz*.30);i++)xMove(p,new Set(['KeyW','KeyC','Space']),ground,dt,false,()=>0);
+ assert(!p.airJumpUsed,'held Space cannot consume aerial jump');
+ xMove(p,k,ground,dt,true,()=>0);assert(p.airJumpUsed&&p.vy>5);
+ const v=p.vy;xMove(p,k,ground,dt,true,()=>0);assert(p.vy<v,'third jump rejected');
+ for(let i=0;i<hz*2;i++)xMove(p,new Set(),ground,dt,false,()=>0);
+ assert(p.grounded&&!p.airJumpUsed,'landing recharges aerial jump');
+}
+console.log('PASS Sector X action-gated dialogue, 20% scheduled attack damage, recovery scaling and one airborne jump at 60/120Hz');
