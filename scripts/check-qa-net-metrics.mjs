@@ -12,6 +12,8 @@ const seconds=Number(process.env.QA_SECONDS||45);
 assert(Number.isInteger(seconds)&&seconds>=5&&seconds<=1200);
 const cases=[['standard',2,'normal'],['standard',3,'hell'],['standard',4,'hell'],['boss',4,'boss']];
 const scenario=process.env.QA_SCENARIO??'all',stage=process.env.QA_BOSS_STAGE??'early';
+const webgl=process.env.QA_WEBGL==='1';
+if(webgl)assert(scenario==='4-boss'&&stage==='awakened','WebGL fixture targets awakened Boss only');
 assert(['all','2-normal','3-hell','4-hell','4-boss'].includes(scenario),'unsupported QA_SCENARIO');
 assert(['early','awakened'].includes(stage),'unsupported QA_BOSS_STAGE');
 const selected=cases.filter(([scope,n,level])=>scenario==='all'||scenario===n+'-'+level);
@@ -56,7 +58,7 @@ const port=await ephemeral(),base='http://127.0.0.1:'+port;
 const env={...process.env,PORT:String(port),GDG_QA_METRICS:'1',UPSTASH_REDIS_REST_URL:redisUrl,UPSTASH_REDIS_REST_TOKEN:'synthetic-qa',KV_REST_API_URL:'',KV_REST_API_TOKEN:''};
 delete env.VERCEL;delete env.VERCEL_ENV;delete env.SECTOR_X_COOP_DISABLED;
 const child=fork(new URL('../server/index.mjs',import.meta.url),[],{env,stdio:['ignore','ignore','inherit','ipc']});
-const started=performance.now();
+const started=performance.now();let browser,page,heartbeat,browserInput;const browserErrors={page:0,request:0};
 async function request(scope,body){
  const res=await fetch(base+(scope==='boss'?'/api/sector-x-room':'/api/room'),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body),signal:AbortSignal.timeout(2500)});
  return {status:res.status,data:await res.json()};
@@ -69,10 +71,30 @@ try{
  for(const [scope,count,level] of selected){
   const awakened=scope==='boss'&&stage==='awakened';
   const cold=performance.now(),host=await required(scope,{op:'create',nickname:'QA Worker',layoutRevision:4,key}),room=host.snapshot.room;
-  const peers=[host];for(let i=1;i<count;i++)peers.push(await required(scope,{op:'join',room,nickname:'QA Worker '+i,layoutRevision:4}));
+  const peers=[host];for(let i=1;i<count-(webgl?1:0);i++)peers.push(await required(scope,{op:'join',room,nickname:'QA Worker '+i,layoutRevision:4}));
+  if(webgl){
+   const {chromium}=await import('playwright');
+   browser=await chromium.launch({headless:true,args:['--no-sandbox','--enable-webgl','--use-angle=swiftshader','--enable-unsafe-swiftshader','--disable-background-timer-throttling','--disable-renderer-backgrounding','--disable-backgrounding-occluded-windows']});
+   page=await browser.newPage({viewport:{width:640,height:480}});
+   page.on('pageerror',()=>browserErrors.page++);
+   page.on('requestfailed',e=>{if(e.url().startsWith(base))browserErrors.request++;});
+   await page.goto(base+'/sector-x-coop.html?gdgQa=1');
+   await page.locator('#xNickname').fill('QA WebGL');
+   await page.locator('#xRoomCode').fill(room);
+   await page.locator('#xJoin').click();
+   await page.waitForFunction(()=>document.querySelector('#xLobbyNotice').textContent.includes('4 / 4'),null,{timeout:20000});
+  }
   await required(scope,{op:'start',room,token:host.token,key,...(scope==='standard'?{level}:{})});
   let warmPhase;for(const p of peers)warmPhase=(await required(scope,{op:'ready',room,token:p.token})).snapshot.phase;
-  assert.equal(warmPhase,'playing');
+  if(webgl){
+   assert.equal(warmPhase,'loading');
+   heartbeat=setInterval(()=>{void Promise.allSettled(peers.map(p=>request(scope,{op:'status',room,token:p.token})));},5000);
+   await page.locator('#introEnter').waitFor({state:'visible',timeout:150000});
+   clearInterval(heartbeat);
+   await page.locator('#introEnter').click();
+   await page.waitForFunction(()=>document.body.classList.contains('playingX'),null,{timeout:20000});
+   console.log(JSON.stringify({type:'boss_webgl_playing',utc:new Date().toISOString(),players:count,renderedClients:1,simulatedClients:3}));
+  }else assert.equal(warmPhase,'playing');
   if(scope==='standard'){const p=peers[0];const first=await required(scope,{op:'sync',room,token:p.token,inputSeq:1,input:{keys:[],yaw:0,pitch:0},commands:[]});assert.equal(first.snapshot.difficulty.level,level);}
   // Mutate only this fixture's private in-memory Redis emulator.
   const id=xRoomKey(room,false);
@@ -83,7 +105,7 @@ try{
   }
   if(awakened)seedDeliveries(20);
   const setupMs=Math.round(performance.now()-cold);
-  const client=createQaMetrics();let measured=false;const warmStart=performance.now(),samples=Array.from({length:count},()=>({n:1,frame:0,accepted:0,acts:0,last:0,acks:new Map(),status:{}}));
+  const client=createQaMetrics();let measured=false;const warmStart=performance.now(),samples=Array.from({length:peers.length},()=>({n:1,frame:0,accepted:0,acts:0,last:0,acks:new Map(),status:{}}));
   async function tick(i){const p=peers[i],s=samples[i],n=++s.n;const angle=(Math.floor(n/9)+i/4)*.35,yaw=Math.atan2(Math.sin(angle),Math.cos(angle)),keys=[n%21<13?'KeyW':'KeyD',...(n%5<3?['ShiftLeft']:[]),...(n%31===2?['KeyV']:[])];
    const action=n%26===3;if(action)s.acts++;
    if(action&&measured){if(s.acks.size>=64)s.acks.delete(s.acks.keys().next().value);s.acks.set(s.acts,performance.now());}
@@ -126,12 +148,41 @@ try{
    console.log(JSON.stringify({type:'awakened_confirmed_utc',utc:new Date().toISOString(),delivered:55,players:count,bossForm:2}));
   }else while(performance.now()-warmStart<4000){await Promise.all(peers.map((_,i)=>tick(i)));await sleep(90);}
   const warmupMs=Math.round(performance.now()-warmStart);
-  await reset();measured=true;
+  await reset();
+  if(webgl){
+   await page.mouse.click(320,240);
+   await page.evaluate(()=>{
+    gdgQaMetrics.reset();
+    const samples=[];let last=performance.now();
+    const probe={running:true,samples,awakened:0,locked:0};window.gdgWebglFixtureFrames=probe;
+    function tick(now){
+     if(!probe.running)return;
+     if(document.visibilityState==='visible'&&document.querySelector('#intro').hidden&&document.querySelector('#bossStatus').textContent.includes('진화체')){
+      if(samples.length<10000)samples.push(now-last);
+      probe.awakened++;
+      if(document.pointerLockElement===document.querySelector('#view'))probe.locked++;
+     }
+     last=now;requestAnimationFrame(tick);
+    }
+    requestAnimationFrame(tick);
+   });
+   browserInput=setInterval(()=>{void (async()=>{try{await page.keyboard.down('w');await page.keyboard.press('Space');await sleep(180);await page.keyboard.up('w');}catch{browserErrors.page++;}})();},1700);}
+  measured=true;
   const steady=performance.now(),acceptedAtStart=samples.map(p=>p.accepted),executedAtStart=samples.map(p=>p.frameAck??0),elapsedAtStart=samples[0].roomElapsed,discardedAtStart=samples[0].discarded;
   console.log(JSON.stringify({type:'steady_begin_utc',utc:new Date().toISOString(),scope,stage:scope==='boss'?stage:null,count,plannedSeconds:seconds}));
   await Promise.all(peers.map(async(_,i)=>{await sleep(i*11);while(performance.now()-steady<1000*seconds){const at=performance.now();await tick(i);await sleep(Math.max(8,105-(performance.now()-at)));}}));
+  if(webgl){
+   clearInterval(browserInput);await page.keyboard.up('w');
+   const browserReport=await page.evaluate(()=>{
+    const probe=window.gdgWebglFixtureFrames;probe.running=false;
+    const frames=probe.samples.slice().sort((a,b)=>a-b),q=p=>Math.round(frames[Math.min(frames.length-1,Math.ceil(frames.length*p)-1)]??0);
+    return {histograms:gdgQaMetrics.snapshot(),renderedFrameIntervals:{count:frames.length,p50Ms:q(.5),p95Ms:q(.95),p99Ms:q(.99),lockedFrames:probe.locked},playing:document.body.classList.contains('playingX'),locked:document.pointerLockElement===document.querySelector('#view'),phase:document.querySelector('#bossStatus').textContent.includes('진화체')?'awakened':'other'};
+   });
+   console.log(JSON.stringify({type:'boss_webgl_render_sample',browserReport,errors:browserErrors,resolution:'640x480 software WebGL, one rendered browser and three HTTP peers'}));
+   assert(browserReport.renderedFrameIntervals.count>0,'no visible awakened scene frame samples');
+  }
   const server=await(await fetch(base+'/__gdg_qa_metrics')).json(),snap=client.snapshot();
-  assert(server[scope+'.syncCasMs']?.count>0);assert(snap[scope+'.requestMs']?.count>=count*10);
+  assert(server[scope+'.syncCasMs']?.count>0);assert(snap[scope+'.requestMs']?.count>=peers.length*10);
   const inputAccepted=samples.map((p,i)=>p.accepted-acceptedAtStart[i]);
   const inputExecuted=samples.map((p,i)=>(p.frameAck??0)-executedAtStart[i]);
   const activeSnapshots=samples.map(p=>p.active??0),awakenedSnapshots=samples.map(p=>p.awake??0),warningSnapshots=samples.map(p=>p.warnings??0);
@@ -144,4 +195,4 @@ try{
   }
   await Promise.allSettled(peers.map(p=>request(scope,{op:'leave',room,token:p.token})));
  }
-}finally{child.kill();redis.close();}
+}finally{clearInterval(heartbeat);clearInterval(browserInput);await browser?.close();child.kill();redis.close();}
