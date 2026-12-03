@@ -1,1 +1,47 @@
 .sector-access{border:1px solid #8c3b38!important;background:linear-gradient(110deg,#211011,#171817)!important;color:#f1ded6;padding:12px;margin:12px 0}.sector-access h3{color:#ff9a82}.sector-access p{margin:6px 0;font-size:13px}.sector-access small{display:block;color:#c7b4a9;margin:6px 0}.sector-access input{width:100%;box-sizing:border-box;background:#0e1110;border:1px solid #83524d;color:#f6e9dc;padding:8px;font:12px ui-monospace,monospace;margin:6px 0}.sector-access button{margin:4px 5px 4px 0}.sector-access [hidden]{display:none!important}.sector-code-form label{display:block;font-size:12px;color:#e5cec3}
+/* Reference artwork is loaded only on demand in the mode-selection menu. The controls remain real DOM controls. */
+#modal .access-panel{container-type:inline-size;padding:0!important;border:0!important;background:#130b0b!important;margin:12px 0;overflow:hidden}
+#modal .access-art{position:relative;padding:12px;min-width:0;isolation:isolate}
+#modal .access-panel .access-controls{display:flex;flex-wrap:wrap;gap:6px}
+#modal .access-panel.art-ready .access-art{padding:0;height:16.4cqw;background:#120909 url('./assets/sector-x-ui/access-panel.webp') top center/100% auto no-repeat;overflow:hidden}
+#modal .access-panel.art-ready.code-open .access-art{height:33.33cqw}
+#modal .access-panel.art-ready[data-kind="guest"] .access-art{height:11.5cqw}
+#modal .access-panel.art-ready:not(.code-open) .access-art::after{content:"";position:absolute;bottom:0;left:0;width:100%;height:1.55cqw;background:url('./assets/sector-x-ui/access-panel.webp') bottom center/100% auto no-repeat;pointer-events:none;z-index:1}
+#modal .access-panel.art-ready h3{position:absolute;width:1px;height:1px;clip-path:inset(50%);overflow:hidden;margin:0!important;padding:0!important;border:0!important}
+#modal .access-panel.art-ready [data-access-state]{position:absolute;left:7.8%;top:5.65cqw;width:65%;margin:0!important;padding:0!important;color:#f4d7ce;font-family:"Noto Serif KR","Batang","바탕",serif;font-size:clamp(11px,1.65cqw,25px);font-weight:700;line-height:1.25;white-space:nowrap;text-shadow:0 1px 6px #000;overflow:hidden;text-overflow:ellipsis}
+#modal .access-panel.art-ready[data-state="granted"] [data-access-state]{color:#b3e5b7}
+#modal .access-panel.art-ready .access-controls{display:contents}
+#modal .access-panel.art-ready .access-controls button,#modal .access-panel.art-ready [data-action="sector-redeem"]{position:absolute!important;margin:0!important;padding:0!important;min-width:0!important;min-height:0!important;max-width:none!important;max-height:none!important;line-height:1.15;box-sizing:border-box;display:block!important;cursor:pointer;z-index:2;appearance:none;filter:none!important;box-shadow:none!important}
+#modal .access-panel.art-ready [data-action="sector-code"]{left:3.6%;top:9.05cqw;width:32.55%;height:4.9cqw;border:0!important;background:transparent!important;color:transparent!important;font-size:0!important}
+#modal .access-panel.art-ready [data-action="sector-solo"],#modal .access-panel.art-ready [data-action="sector-authorize"]{left:37.2%;top:9.05cqw;width:29.4%;height:5.35cqw}
+#modal .access-panel.art-ready [data-action="sector-solo"]:disabled{border:0!important;background:transparent!important;color:transparent!important;font-size:0!important;opacity:1!important;cursor:not-allowed}
+#modal .access-panel.art-ready [data-action="sector-solo"]:not(:disabled),#modal .access-panel.art-ready [data-action="sector-authorize"]{border:2px solid #8f5643!important;background:linear-gradient(160deg,#522121,#180a0a 60%,#39100e)!important;color:#f0d7bf!important;font-family:"Noto Serif KR","Batang",serif!important;font-size:clamp(10px,1.65cqw,24px)!important;font-weight:800;text-shadow:0 1px 5px #000}
+#modal .access-panel.art-ready[data-state="granted"] [data-action="sector-authorize"]{color:#b7e3b6!important;border-color:#66916b!important}
+#modal .access-panel.art-ready .access-controls button:not(:disabled):hover,#modal .access-panel.art-ready [data-action="sector-redeem"]:not(:disabled):hover{outline:2px solid #e36543;outline-offset:-3px;box-shadow:inset 0 0 24px #ff451e50!important}
+#modal .access-panel.art-ready button:focus-visible{outline:2px solid #ffd0a0!important;outline-offset:-3px}
+#modal .access-panel.art-ready .access-mode-note{position:absolute;left:4.1%;top:14.65cqw;width:62%;margin:0!important;font-size:clamp(9px,1cqw,15px);line-height:1.25}
+#modal .access-panel.art-ready[data-kind="solo"] .access-mode-note{clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
+#modal .access-panel.art-ready[data-kind="host"] .access-mode-note{background:#1a0d0d;color:#e4c3b7;padding:2px 5px}
+#modal .access-panel.art-ready[data-kind="guest"] .access-mode-note{top:8.2cqw;left:4%;color:#edc8bd;background:#1c0e0e;padding:3px 8px;width:80%}
+#modal .access-panel.art-ready .sector-code-form{position:absolute;inset:0;pointer-events:none}
+#modal .access-panel.art-ready .sector-code-form label{position:absolute;width:1px;height:1px;clip-path:inset(50%);overflow:hidden}
+#modal .access-panel.art-ready #sector-code-input{pointer-events:auto;position:absolute;left:4.5%;top:19.35cqw;width:91.2%;height:2.48cqw;margin:0!important;padding:0 .9cqw!important;border:0!important;border-radius:0!important;box-shadow:none!important;background:#0e0708!important;color:#f9e3d6!important;font-size:clamp(11px,1.45cqw,21px)!important;line-height:1.2;min-height:0!important;box-sizing:border-box}
+#modal .access-panel.art-ready #sector-code-input:focus{outline:1px solid #fa7257}
+#modal .access-panel.art-ready #sector-code-input::placeholder{color:#b4a4a0}
+#modal .access-panel.art-ready [data-action="sector-redeem"]{pointer-events:auto;left:4.4%;top:23.65cqw;width:28%;height:5.3cqw;background:transparent!important;border:0!important;color:transparent!important;font-size:0!important}
+#modal .access-panel.art-ready [data-action="sector-redeem"]:disabled{opacity:.55!important;cursor:wait}
+#modal .access-panel.art-ready #sector-code-note{position:absolute;left:36%;top:24.4cqw;width:57%;font-size:clamp(10px,1.2cqw,17px);line-height:1.4;color:#fbe3d7;margin:0!important;pointer-events:none;text-shadow:0 2px 4px #000}
+#modal .access-panel.art-ready #sector-code-note:not(:empty){background:#160909e8;border-left:2px solid #c95943;padding:6px}
+@container (max-width: 550px){
+ #modal .access-panel.art-ready .access-art,#modal .access-panel.art-ready.code-open .access-art,#modal .access-panel.art-ready[data-kind="guest"] .access-art{height:auto;padding:7cqw 10px 12px;background:#190b0c}
+ #modal .access-panel.art-ready .access-art::before{content:"";position:absolute;inset:0 0 auto;height:5.1cqw;background:url('./assets/sector-x-ui/access-panel.webp') top center/100% auto no-repeat}
+ #modal .access-panel.art-ready:not(.code-open) .access-art::after{display:none}
+ #modal .access-panel.art-ready [data-access-state],#modal .access-panel.art-ready[data-kind="guest"] .access-mode-note,#modal .access-panel.art-ready .access-mode-note,#modal .access-panel.art-ready[data-kind="solo"] .access-mode-note{position:static;width:auto;height:auto;clip-path:none;white-space:normal;font-size:12px;margin:5px 0!important;padding:0;background:none}
+ #modal .access-panel.art-ready .access-controls{display:flex;gap:5px}
+ #modal .access-panel.art-ready .access-controls button,#modal .access-panel.art-ready [data-action="sector-redeem"],#modal .access-panel.art-ready [data-action="sector-solo"]:disabled,#modal .access-panel.art-ready [data-action="sector-code"]{position:static!important;width:auto!important;height:auto!important;min-height:38px!important;padding:8px!important;font-size:12px!important;color:#f3d7c7!important;border:1px solid #a94b40!important;background:linear-gradient(#5b1814,#200a0b)!important}
+ #modal .access-panel.art-ready [data-action="sector-solo"]:disabled{opacity:.45!important}
+ #modal .access-panel.art-ready .sector-code-form{position:static;pointer-events:auto}
+ #modal .access-panel.art-ready .sector-code-form label{position:static;clip-path:none;width:auto;height:auto}
+ #modal .access-panel.art-ready #sector-code-input{position:static;width:100%;height:36px;padding:5px!important;border:1px solid #a94b40!important;font-size:12px!important;margin:6px 0!important}
+ #modal .access-panel.art-ready #sector-code-note{position:static;width:auto;font-size:12px}
+}

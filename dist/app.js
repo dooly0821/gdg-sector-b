@@ -97,20 +97,25 @@ function difficultyChoices(level,mode,locked=false){
 let accessProfile=null,accessTimer=null;
 function stopAccessPoll(){clearTimeout(accessTimer);accessTimer=null;}
 function accessSection(multiplayer=false,isHost=true){
- return '<section class="gdg-section sector-access"><h3>SECTOR X · 기밀 구역</h3><p data-access-state role="status">접근 권한 확인 중…</p>'+(isHost?'<button class="secondary" data-action="sector-code">🔒 보스 모드 · 접근 코드 입력</button>':'<small>방장만 접근 권한을 인증할 수 있습니다.</small>')+(multiplayer&&isHost?'<button class="secondary" data-action="sector-authorize">방장 권한 인증</button>':'')+(!multiplayer?'<button class="primary" data-action="sector-solo" disabled>SECTOR X · 싱글 시작</button>':'')+'<small>'+(multiplayer?'멀티 보스전은 동기화 검수 후 개방됩니다.':'보스 모드 싱글 베타')+'</small></section>';
+ const kind=!multiplayer?'solo':isHost?'host':'guest';
+ return '<section class="gdg-section sector-access access-panel" data-kind="'+kind+'"><div class="access-art"><h3>SECTOR X · 기밀 구역</h3><p data-access-state role="status">접근 권한 확인 중…</p><div class="access-controls">'+(isHost?'<button class="secondary" data-action="sector-code">🔒 보스 모드 · 접근 코드 입력</button>':'')+(multiplayer&&isHost?'<button class="secondary" data-action="sector-authorize">방장 권한 인증</button>':'')+(!multiplayer?'<button class="primary" data-action="sector-solo" disabled>SECTOR X · 싱글 시작</button>':'')+'</div><small class="access-mode-note">'+(multiplayer?(isHost?'멀티 보스전 · 동기화 검수 후 개방':'방장만 접근 권한을 인증할 수 있습니다.'):'보스 모드 싱글 베타')+'</small></div></section>';
+}
+function prepareAccessArt(){
+ const panel=$('#paneBody .access-panel');if(!panel||panel.dataset.artRequested)return;
+ panel.dataset.artRequested='1';const im=new Image();im.onload=()=>{if(panel.isConnected)panel.classList.add('art-ready');};im.src='./assets/sector-x-ui/access-panel.webp';
 }
 function refreshAccess(multiplayer=false){
- stopAccessPoll();const node=$('#paneBody [data-access-state]');if(!node)return;
+ stopAccessPoll();const node=$('#paneBody [data-access-state]');if(!node)return;prepareAccessArt();
  const snap=coop?.snapshot,token=coop?.token;
  const job=multiplayer&&snap&&token?progressRequest('roomStatus',{room:snap.room,token}):progressRequest('status');
- job.then(v=>{if(!node.isConnected)return;if(multiplayer&&snap){node.textContent=v.hostAuthorized?'ACCESS GRANTED · 방장 인증 완료 · 팀원 입장 권한 준비':'ACCESS DENIED · 방장 인증 필요';}else{accessProfile=v;node.textContent=v.hellUnlocked?'ACCESS GRANTED · 개인 해금 저장됨':'ACCESS DENIED · 헬 클리어 코드 필요';const start=$('#paneBody [data-action="sector-solo"]');if(start)start.disabled=!v.hellUnlocked;}}).catch(()=>{if(node.isConnected)node.textContent='권한 확인 불가 · 일반 근무 이용 가능';}).finally(()=>{if(multiplayer&&node.isConnected&&pane==='coop'&&mode==='menu'&&coop?.snapshot?.phase==='lobby'&&coop.snapshot.you!==coop.snapshot.host)accessTimer=setTimeout(()=>refreshAccess(true),6000);});
+ job.then(v=>{if(!node.isConnected)return;if(multiplayer&&snap){node.closest('.access-panel').dataset.state=v.hostAuthorized?'granted':'denied';node.textContent=v.hostAuthorized?'ACCESS GRANTED · 방장 인증 완료 · 팀원 입장 권한 준비':'ACCESS DENIED · 방장 인증 필요';}else{accessProfile=v;node.closest('.access-panel').dataset.state=v.hellUnlocked?'granted':'denied';node.textContent=v.hellUnlocked?'ACCESS GRANTED · 개인 해금 저장됨':'ACCESS DENIED · 헬 클리어 코드 필요';const start=$('#paneBody [data-action="sector-solo"]');if(start)start.disabled=!v.hellUnlocked;}}).catch(()=>{if(node.isConnected)node.textContent='권한 확인 불가 · 일반 근무 이용 가능';}).finally(()=>{if(multiplayer&&node.isConnected&&pane==='coop'&&mode==='menu'&&coop?.snapshot?.phase==='lobby'&&coop.snapshot.you!==coop.snapshot.host)accessTimer=setTimeout(()=>refreshAccess(true),6000);});
 }
 function openAccessCode(){
  const inRoom=!!coop?.snapshot;
  if(inRoom&&coop.snapshot.host!==coop.snapshot.you)return;
- const parent=$('#paneBody .sector-access');if(!parent)return;
+ const parent=$('#paneBody .access-art');if(!parent)return;
  if(parent.querySelector('#sector-code-input')){parent.querySelector('#sector-code-input').focus();return;}
- const form=document.createElement('div');form.className='sector-code-form';form.innerHTML='<label for="sector-code-input">접근 코드를 입력하십시오</label><input id="sector-code-input" type="text" maxlength="64" autocomplete="off" spellcheck="false" placeholder="X-XXXXXXXX-XXXXXXXX-XXXXXXXX-XXXXXXXX"><button type="button" class="primary" data-action="sector-redeem">접근 권한 인증</button><p id="sector-code-note" role="status"></p>';parent.append(form);form.querySelector('input').focus();
+ const form=document.createElement('div');form.className='sector-code-form';form.innerHTML='<label for="sector-code-input">접근 코드를 입력하십시오</label><input id="sector-code-input" type="text" maxlength="64" autocomplete="off" spellcheck="false" placeholder="X-XXXXXXXX-XXXXXXXX-XXXXXXXX-XXXXXXXX"><button type="button" class="primary" data-action="sector-redeem">접근 권한 인증</button><p id="sector-code-note" role="status"></p>';parent.append(form);parent.closest('.access-panel').classList.add('code-open');form.querySelector('input').focus();
 }
 async function redeemAccess(button){
  const input=$('#sector-code-input'),note=$('#sector-code-note');if(!input||!note||button.disabled)return;
