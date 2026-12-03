@@ -13,6 +13,7 @@ for(const count of [2,3,4]){
  assert.equal(snapshot(room,team[1]).sectorXSelected,true);
  operateRoom(room,{op:'difficulty',token:host.token,level:'hard'},now);
  assert.equal(snapshot(room,host).sectorXSelected,false);
+ assert.equal(snapshot(room,team[1]).sectorXSelected,false);
  selectSectorX(room,host.token,true);
  assert.throws(()=>buildSectorXTransfer(room,host.token,false,'AABBCCDD',now),{status:403});
  const x=buildSectorXTransfer(room,host.token,true,'AABBCCDD',now);

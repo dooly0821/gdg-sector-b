@@ -58,3 +58,24 @@ for(const count of [2,3,4]){
   console.log('CHAT_MATRIX_OK',a.code,count,'sync+send, scope, lifecycle, expired/left membership');
  }
 }
+
+ // Real Redis: transfer must write both room states or neither.
+{
+ const {commitSectorXScript,selectSectorX,buildSectorXTransfer}=await import('../server/sector-x-handoff.js');
+ const {serializeXRoom}=await import('../server/sector-x-room.js');
+ const t=Date.now(),{room,player}=createRoom('GDGS22',t,'HOST',4);
+ operateRoom(room,{op:'join',nickname:'GUEST',layoutRevision:4},t);
+ selectSectorX(room,player.token,true);
+ const original=serializeRoom(room),x=buildSectorXTransfer(room,player.token,true,'AABBCCDD',t),next=serializeRoom(room),boss=serializeXRoom(x);
+ const k='test:x:source',lock=k+':lock',target='test:x:target',lease='lease';
+ await redis(['SET',k,original]);await redis(['SET',lock,lease]);
+ const commit=owner=>redis(['EVAL',commitSectorXScript,3,lock,k,target,owner,next,boss,t,7200]);
+ assert.equal(await commit('wrong'),-1);assert.equal(await redis(['GET',k]),original);assert.equal(await redis(['GET',target]),null);
+ const active=JSON.stringify({phase:'playing',lastTick:t});await redis(['SET',target,active]);
+ assert.equal(await commit(lease),0);assert.equal(await redis(['GET',k]),original);assert.equal(await redis(['GET',target]),active);
+ await redis(['SET',target,JSON.stringify({phase:'complete',lastTick:t})]);
+ assert.equal(await commit(lease),1);assert.equal(await redis(['GET',k]),next);assert.equal(await redis(['GET',target]),boss);assert.equal(await redis(['GET',lock]),null);
+ assert.equal(await commit(lease),-1);
+ await redis(['DEL',k,target,lock]);
+ console.log('PASS Sector X atomic Redis transfer, lease rejection, active room preservation, no duplicate commit');
+}
