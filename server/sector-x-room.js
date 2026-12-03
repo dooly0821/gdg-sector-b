@@ -3,7 +3,8 @@ import {randomBytes} from 'node:crypto';
 import {createSectorX,X_SPAWN,X_CARGO_PICKUPS,createXLockerState,xDoorBlocks,xLockerHidden,xShelfHidden,xLockerTarget,useXLocker,advanceXLockers,xDeliveryTarget} from '../dist/sector-x-map.js';
 import {X_DT,decodeXMotion,stepXMotion,X_MAX_BATCH,X_MAX_QUEUE} from '../dist/sector-x-motion.js';
 import {BOSS_CELLS} from '../dist/sector-x-boss-cells.js';
-import {nearbyBodyCells,touchingBody} from '../dist/sector-x-body.js';
+import {touchingBody} from '../dist/sector-x-body.js';
+import {buildXBodyIndex,queryXBody} from '../dist/sector-x-body-index.js';
 import {newEncounter,stepEncounter,attackHit,activeZone,makeImpact,stepBodyContact,behindLocker} from '../dist/sector-x-encounter.js';
 import {newEvolution,stepEvolution,newBossMotion,awakenBoss,updateBossMotion,updateAwakenedMotion} from '../dist/sector-x-boss.js';
 const rand=n=>randomBytes(n).toString('hex');
@@ -36,9 +37,9 @@ function bossPose(r){
 }
 function bodyNear(r,p){
  const pose=bossPose(r);if(!pose)return [];
- let cached=poseCache.get(r);if(!cached||cached.tick!==r.tickCount){cached={tick:r.tickCount,players:new Map()};poseCache.set(r,cached);}
- const prev=cached.players.get(p.id);if(prev)return prev;
- const cells=nearbyBodyCells(BOSS_CELLS[pose.form-1],pose,p.state);cached.players.set(p.id,cells);return cells;
+ if(Math.hypot(p.state.x+14,p.state.z-63)>46)return [];
+ let cached=poseCache.get(r);if(!cached||cached.tick!==r.tickCount){cached={tick:r.tickCount,index:buildXBodyIndex(BOSS_CELLS[pose.form-1],pose)};poseCache.set(r,cached);}
+ return queryXBody(cached.index,p.state);
 }
 function finishDown(r,p){if(p.hp>0)return;drop(r,p);p.keys=[];p.jump=false;p.pending=[];p.frameAck=p.frameAccepted;p.state.vx=p.state.vy=p.state.vz=0;p.revive=0;}
 function tick(r){r.elapsed+=DT;r.tickCount=(r.tickCount??0)+1;
@@ -79,9 +80,10 @@ function tick(r){r.elapsed+=DT;r.tickCount=(r.tickCount??0)+1;
  else{r.bossForm=2;updateAwakenedMotion(r.motion2,DT,targets,r.delivered,r.evolution.active?null:e.attack,v.scale,r.evolution.active);}
 }
 export function serializeXRoom(r){return JSON.stringify(r,(k,v)=>ArrayBuffer.isView(v)?Array.from(k==='bones'||k==='contactBones'?v.subarray(0,80):v):v);}
-function compactPose(r){const m=r.bossForm===2?r.motion2:r.motion1;if(!r.bossForm||!m.root)return null;const rounded=a=>Array.from(a??[],v=>Math.round(v*100000)/100000);return {form:r.bossForm,active:m.active,t:m.t,target:m.target,gesture:m.gesture,reach:m.reach??0,threatCount:m.threatCount??0,root:rounded(m.root),bones:rounded(Array.from(m.bones??[]).slice(0,80)),contactBones:rounded(Array.from(m.contactBones??[]).slice(0,80))};}
+function compactPose(r){const m=r.bossForm===2?r.motion2:r.motion1;if(!r.bossForm||!m.root)return null;const rounded=a=>Array.from(a??[],v=>Math.round(v*100000)/100000);return {form:r.bossForm,active:m.active,t:m.t,yaw:m.yaw,headYaw:m.headYaw,pitch:m.pitch,target:m.target,gesture:m.gesture,reach:m.reach??0,threatCount:m.threatCount??0,root:rounded(m.root),bones:rounded(Array.from(m.bones??[]).slice(0,80)),contactBones:rounded(Array.from(m.contactBones??[]).slice(0,80))};}
 export function advanceXRoom(r,now){now=Math.max(r.lastTick,now);const delta=Math.min(.25,(now-r.lastTick)/1000);r.lastTick=now;
  for(const p of players(r)){if(now-p.lastSeen>90000){remove(r,p);continue;}if(now-p.lastInput>350){p.keys=[];p.jump=false;p.pending=[];p.frameAck=p.frameAccepted;}}
+ if(r.phase==='loading'&&players(r).length>=2&&players(r).every(p=>p.ready)){r.phase='playing';r.debt=0;for(const p of players(r))p.lastInput=now;return;}
  if(r.phase!=='playing')return;
  r.debt=Math.min(.25,r.debt+delta);const steps=Math.min(15,Math.floor((r.debt+1e-9)/DT));r.debt=Math.max(0,r.debt-steps*DT);for(let i=0;i<steps&&r.phase==='playing';i++)tick(r);
 }
