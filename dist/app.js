@@ -1,3 +1,4 @@
+import {browserQa} from './qa-net-metrics.js';
 import {TeamChatClient,chatCompositionKey} from './team-chat.js';
 import {activeSignal,signalPower,signalRainbow,renderSignalFeedback,clearSignalFeedback} from './signal-feedback.js';
 import {warningList,warningLabel,acknowledgeWarnings} from './threat-warning.js';
@@ -189,7 +190,7 @@ function onCoopState(snap){
  if(snap.phase==='lobby'){if(coopStarting){if(mode!=='loading')returnCoopLobby();return;}if(mode==='menu'&&pane==='coop'){const key=JSON.stringify([snap.host,snap.you,snap.players.map(p=>[p.id,p.name,p.ready,p.failed]),snap.quota,snap.difficulty?.level,coop?.chosenDifficulty,snap.sectorXSelected]);if(coop.lobbyKey!==key){coop.lobbyKey=key;coopLobby();}}return;}
  if(!coopStarting&&mode==='menu'&&['loading','playing'].includes(snap.phase)){
   coopStarting=true;coopEnding=false;coopEventSeq=0;soloSession=session;session=newShift();applyCoopSnapshot(session,snap,true);$('#modal').hidden=true;$('#start').click();
- }else if(coopStarting&&session){const old=posePoint(session),wasHidden=session.coopHidden;applyCoopSnapshot(session,snap,false,worlds?.[0]?.blocks,coop);if(wasDown!==!!session.failed||wasHidden!==session.coopHidden||Math.hypot(...posePoint(session).map((v,i)=>v-old[i]))>.45)session.renderPrevious=null;else session.renderPrevious=shiftPrevious(session.renderPrevious,old,posePoint(session));if(pane==='map'&&$('#live-map')){const markers=$('#live-map .gdg-map-markers');if(markers)markers.innerHTML=mapMarkersNow();else $('#live-map').innerHTML=plan();textIfChanged($('#facility-progress'),'배송 '+deliveryCount(session)+' / '+missionTotal(session)+' · '+sectorName(session));}}
+ }else if(coopStarting&&session){const old=posePoint(session),wasHidden=session.coopHidden;applyCoopSnapshot(session,snap,false,worlds?.[0]?.blocks,coop);if(browserQa&&snap.phase==='playing'&&!wasDown&&!session.failed&&wasHidden===session.coopHidden&&Math.hypot(...posePoint(session).map((v,i)=>v-old[i]))>1.2)browserQa.add('standard','largeCorrections',1);if(wasDown!==!!session.failed||wasHidden!==session.coopHidden||Math.hypot(...posePoint(session).map((v,i)=>v-old[i]))>.45)session.renderPrevious=null;else session.renderPrevious=shiftPrevious(session.renderPrevious,old,posePoint(session));if(pane==='map'&&$('#live-map')){const markers=$('#live-map .gdg-map-markers');if(markers)markers.innerHTML=mapMarkersNow();else $('#live-map').innerHTML=plan();textIfChanged($('#facility-progress'),'배송 '+deliveryCount(session)+' / '+missionTotal(session)+' · '+sectorName(session));}}
  if(!coopStarting||!session)return;
  if(snap.phase==='playing'&&snap.chatAvailable&&coop?.token)teamChat.start(snap.room,coop.token,snap.you);
  const me=snap.players.find(p=>p.id===snap.you),team=$('#coop-team');
@@ -482,6 +483,7 @@ function frame(now){if(mode!=='game')return;const rawDt=Math.max(0,(now-last)/10
  pose.actors=[...hauntLayers(s,name=>renderer?.skins?.has(name)),...lockerLayers(s,LOCKER_DOOR_GROUP),...(hiddenLocker?[]:workerLegLayers(s)),...peerLayers(coop,s,dt,TEAM_WORKER_GROUP)];pose.rescueActors=coopStarting?rescueLayers(coop?.snapshot?.players,coop?.snapshot?.you,TEAM_WORKER_GROUP):[];pose.clock=visualTime;const lighting=worldLighting(s);pose.gridPower=lighting.power;pose.ambientBoost=lighting.ambientBoost;pose.softwareLight=lighting.softwareLight;pose.zonePowers=zonePowers(s);pose.localPower=zonePower(s,s.x,s.z);const lure=activeSignal(s);if(s.flashlight&&lure){const reduced=reducedLureMotion.matches;pose.flashlight=(pose.flashlight??0)*(reduced?1.65:signalPower(lure,s.elapsed));pose.torchRainbow=signalRainbow(lure,s.elapsed,reduced);}
  if(hiddenLocker){pose.hands=[];if(Math.floor(s.elapsed*1.6)>Math.floor((s.elapsed-dt)*1.6)&&s.haunt.some(a=>Math.hypot(a.x-s.x,a.z-s.z)<8))beep(43,.15,'sine',.055);}
  // Hysteresis: lower render resolution only after sustained slow frames.
+ if(browserQa&&coopStarting&&coop?.snapshot?.phase==='playing')browserQa.add('standard','frameMs',rawDt*1000);
  const frameMs=adaptiveFrame(s,rawDt*1000,now,coopStarting);
  pose.lowCostShadow=(s.adaptiveScale??1)<.85;pose.adaptiveLite=(s.adaptiveScale??1)<=.70||s.frameAverage>45&&s.slowFrames>=3;
  const perfRenderStart=performance.now();renderer.render(eye,view,parcelPositions(s,pose.hidden,Boolean(renderer.gl)),pose,settings.scale*(s.adaptiveScale??1));
