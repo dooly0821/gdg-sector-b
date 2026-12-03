@@ -27,3 +27,11 @@ for(const name of ['sector-x.html','sector-x-coop.html']){
  assert.equal(checked.status,0,checked.stderr);
 }
 console.log('PASS Sector X first-person state selection, dead/hidden suppression, cargo fallback, HTML module syntax');
+
+const {loadingProgress}=await import('../dist/sector-x-loading.js');
+assert.equal(loadingProgress(0,83.16),83);assert.equal(loadingProgress(85,20),85);assert.equal(loadingProgress(93,NaN),93);assert.equal(loadingProgress(99,150),100);
+for(const name of ['sector-x.html','sector-x-coop.html']){
+ const html=readFileSync(new URL('../dist/'+name,import.meta.url),'utf8');
+ assert(html.includes('body class="xBoot"'));assert(html.includes('id="xLoadingProgress"'));assert(html.includes('boss-loading.webp'));assert(html.includes('beginIntro();loading.finish()'));assert(html.includes('loading.fail('));assert(html.includes('loading.update(p*84,label)'));
+}
+console.log('PASS Sector X shared loading UI: monotonic real stages, bootstrap visibility, failure path, intro handoff');
