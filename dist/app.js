@@ -17,7 +17,7 @@ import {spectatorTarget,spectatorCamera,rescueLayers} from './spectator.js';
 import {remoteAt} from './net-smoothing.js';
 import {drawTraversalDebug} from './traversal-debug.js';
 import {equipmentClearance,nearbyBlocks} from './contact.js';
-import {adaptiveFrame,posePoint,renderPosition,shiftPrevious,newLookGuard,blockGameplayShortcut,frameBudget} from './frame-pacing.js';
+import {adaptiveFrame,posePoint,renderPosition,shiftPrevious,newLookGuard,guardedLookDelta,blockGameplayShortcut,frameBudget} from './frame-pacing.js';
 import {updateHaunt,hauntLayers,SPAWN_BALANCE} from './haunt.js';
 import {HIDING_POINTS,REFUGES} from './annex.js';
 import {DENSE_PROPS} from './density.js';
@@ -27,7 +27,6 @@ import {createScene,CONFIG,PARCELS,DOCK,newShift,step,forward,nextTarget,handlin
 import {PHYSICS} from "./movement.js?v=20261203-aircontrol";
 import {LOCKER_DOOR_GROUP,TEAM_WORKER_GROUP,workerLegLayers,rigs,beginHandling,advanceHandling,choreography,toggleFlashlight,updateViewmodel} from './handling.js';
 import {Renderer} from './renderer.js';
-import {sectorXLookDelta as responsiveLookDelta} from './sector-x-look.js?v=20261203-aircontrol';
 const $=s=>document.querySelector(s),canvas=$('#world'),keys=new Set(),icon=i=>'<svg aria-hidden="true"><use href="#i-'+i+'"/></svg>';
 let coop=null,soloSession=null,coopStarting=false,coopEnding=false,coopEventSeq=0,coopError='',coopBusy=false;
 let spectateId=null,spectateCamera=null;
@@ -595,7 +594,7 @@ function primaryAction(locked){
  if(emitSignal(session,session,worlds[0].blocks.concat(lockerDoorBlocks(session)))){lureJingle();say('디스코 유인 신호 전송 · 12초 대기',2.5);}
  else say('손전등을 켜고 열린 공간을 조준하세요.',2);
 }
-function pointer(e){if(mode!=='game'||chatOpen||!session||session.failed||e.isTrusted===false||(document.pointerLockElement!==canvas&&(!drag||grabbing))||document.hidden||!document.hasFocus())return;const now=performance.now();if(now<lookReady)return;const stamp=e.timeStamp>1e12?e.timeStamp-performance.timeOrigin:e.timeStamp;const [dx,dy]=responsiveLookDelta(lookGuard,e.movementX,e.movementY,settings.sensitivity,now,stamp,last);if(!dx&&!dy)return;session.yaw-=dx;session.yaw=Math.atan2(Math.sin(session.yaw),Math.cos(session.yaw));session.pitch=Math.max(-CONFIG.pitchLimit,Math.min(CONFIG.pitchLimit,session.pitch-dy*(settings.invert?-1:1)));if(coopStarting&&coop){const old=session.lastSentLook??[0,0];if(Math.abs(Math.atan2(Math.sin(session.yaw-old[0]),Math.cos(session.yaw-old[0])))>.10||Math.abs(session.pitch-old[1])>.12){session.lastSentLook=[session.yaw,session.pitch];coop.lookChanged();}}}
+function pointer(e){if(mode!=='game'||chatOpen||!session||session.failed||e.isTrusted===false||(document.pointerLockElement!==canvas&&(!drag||grabbing))||document.hidden||!document.hasFocus())return;const now=performance.now();if(now<lookReady)return;const stamp=e.timeStamp>1e12?e.timeStamp-performance.timeOrigin:e.timeStamp;const [dx,dy]=guardedLookDelta(lookGuard,e.movementX,e.movementY,settings.sensitivity,now,stamp,last);if(!dx&&!dy)return;session.yaw-=dx;session.yaw=Math.atan2(Math.sin(session.yaw),Math.cos(session.yaw));session.pitch=Math.max(-CONFIG.pitchLimit,Math.min(CONFIG.pitchLimit,session.pitch-dy*(settings.invert?-1:1)));if(coopStarting&&coop){const old=session.lastSentLook??[0,0];if(Math.abs(Math.atan2(Math.sin(session.yaw-old[0]),Math.cos(session.yaw-old[0])))>.10||Math.abs(session.pitch-old[1])>.12){session.lastSentLook=[session.yaw,session.pitch];coop.lookChanged();}}}
 document.addEventListener('mousemove',pointer);canvas.addEventListener('mousedown',e=>{if(mode==='game'&&!chatOpen&&!session?.failed&&e.button===0){e.preventDefault();const locked=document.pointerLockElement===canvas;canvas.focus({preventScroll:true});primaryAction(locked);}});document.addEventListener('mouseup',()=>drag=false);
 // Browser focus/pointer lock loss is not an intentional menu action.
  document.addEventListener('pointerlockchange',()=>{resetLook();if(document.pointerLockElement===canvas)drag=false;else if(mode==='game'&&!chatOpen&&!session?.failed)releaseGameInput();});window.addEventListener('blur',()=>{if(mode==='game')releaseGameInput();});window.addEventListener('focus',()=>{if(mode==='game')resetLook();});document.addEventListener('visibilitychange',()=>{if(mode==='game')releaseGameInput();});canvas.addEventListener('contextmenu',e=>e.preventDefault());
