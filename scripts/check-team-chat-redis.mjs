@@ -79,3 +79,28 @@ for(const count of [2,3,4]){
  await redis(['DEL',k,target,lock]);
  console.log('PASS Sector X atomic Redis transfer, lease rejection, active room preservation, no duplicate commit');
 }
+
+ // Real Redis: multi-browser operator grants using a synthetic digest only.
+{
+ const {profileRequest}=await import('../server/profile.js');
+ const {operatorBrowserKey}=await import('../server/sector-x-access.js');
+ const {createHash}=await import('node:crypto');
+ const hash=s=>createHash('sha256').update(s).digest('hex'),prefix='gdg:progress:v1:',sample='X-AAAA1111-BBBB2222-CCCC3333-DDDD4444',digest=hash(sample);
+ const keys=['1','2','3'].map(s=>hash('operator-multi-browser-test-'+s));
+ const ids=keys.map(hash),owner=prefix+'operator-owner:'+digest;
+ const cleanup=[owner,...ids.flatMap(id=>[prefix+'profile:'+id,operatorBrowserKey(prefix,digest,id)])];
+ await redis(['DEL',...cleanup]);
+ try{
+  await redis(['SET',owner,ids[0]]);await redis(['SET',prefix+'profile:'+ids[0],JSON.stringify({hellUnlocked:true})]);
+  const q=(key,op,extra={})=>profileRequest({key,op,...extra},{redis,prefix,operatorCodeDigest:digest});
+  assert.equal((await q(keys[0],'operatorStatus')).operatorAuthorized,true);
+  assert.equal((await q(keys[1],'operatorStatus')).operatorAuthorized,false);
+  await Promise.all(keys.slice(0,2).map(key=>q(key,'redeem',{code:sample})));
+  for(const key of keys.slice(0,2))assert.equal((await q(key,'operatorStatus')).operatorAuthorized,true);
+  await redis(['SET',prefix+'profile:'+ids[2],JSON.stringify({hellUnlocked:true})]);
+  assert.equal((await q(keys[2],'operatorStatus')).operatorAuthorized,false);
+  await assert.rejects(q(keys[2],'redeem',{code:'X-FFFFFFFF-FFFFFFFF-FFFFFFFF-FFFFFFFF'}),{status:404});
+  assert.equal(await redis(['GET',owner]),ids[0]);
+  console.log('PASS Sector X operator multi-browser grants, legacy owner retained, ordinary unlock denied (real Redis)');
+ }finally{await redis(['DEL',...cleanup]);}
+}

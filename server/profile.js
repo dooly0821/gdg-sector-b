@@ -1,5 +1,6 @@
 import {createHash,timingSafeEqual,randomBytes} from 'node:crypto';
 import {runtimeRoomStorageKey} from './room-service.js';
+import {ownerDigest as operatorDigest,operatorBrowserKey,operatorBrowserAuthorized} from './sector-x-access.js';
 const error=(message,status)=>Object.assign(new Error(message),{status});
 const hash=s=>createHash('sha256').update(s).digest('hex');
 const validKey=s=>typeof s==='string'&&/^[a-f0-9]{64}$/.test(s);
@@ -20,9 +21,8 @@ export const normalizeAccessCode=value=>{
 };
 const codeScript="local old=redis.call('GET',KEYS[1]); if old then return {1,old} end; if redis.call('EXISTS',KEYS[2])==1 then return {0} end; redis.call('SET',KEYS[2],ARGV[2]); redis.call('SET',KEYS[1],ARGV[1]); return {1,ARGV[1]}";
 // Operator beta invitation: only a SHA-256 digest is checked in production.
-// Atomic first-use binding; no global administrative privileges or gameplay changes.
-const operatorDigest='585f0a71a80986078c91231ea038c8f1450ea4f3e202ad60c5b60d5e1d8d1d66';
-const operatorScript="local owner=redis.call('GET',KEYS[1]); if owner and owner~=ARGV[1] then return 0 end; if not owner then redis.call('SET',KEYS[1],ARGV[1]) end; if not redis.call('GET',KEYS[2]) then redis.call('SET',KEYS[2],ARGV[2]) end; return 1";
+// Each browser must independently prove the operator code; legacy owner remains valid.
+const operatorScript="local old=redis.call('GET',KEYS[2]); if not old then redis.call('SET',KEYS[2],ARGV[1]) else local p=cjson.decode(old); if p.hellUnlocked~=true then redis.call('SET',KEYS[2],ARGV[1]) end end; redis.call('SET',KEYS[1],'1'); return 1";
 const roomCodeOk=s=>typeof s==='string'&&/^[A-Z0-9]{6}$/.test(s);
 const tokenOk=s=>typeof s==='string'&&/^[a-f0-9]{48}$/.test(s);
 export function lobbyProof(room,token,hostOnly=false){
@@ -40,8 +40,7 @@ export async function profileRequest(body,{redis,prefix,now=Date.now(),roomKey=r
  if(body.op==='status')return profile();
  if(body.op==='operatorStatus'){
   if(prefix!=='gdg:progress:v1:')return {operatorAuthorized:false};
-  const owner=await redis(['GET',prefix+'operator-owner:'+operatorCodeDigest]);
-  return {operatorAuthorized:owner===id&&(await profile()).hellUnlocked===true};
+  return {operatorAuthorized:await operatorBrowserAuthorized(redis,prefix,operatorCodeDigest,id)&&(await profile()).hellUnlocked===true};
  }
  if(body.op==='claim'){
   const proof=verifyHellClear(await getRoom(),body.token);
@@ -57,8 +56,8 @@ export async function profileRequest(body,{redis,prefix,now=Date.now(),roomKey=r
   const digest=hash(code);
   if(prefix==='gdg:progress:v1:'&&eq(digest,operatorCodeDigest)){
    const record={hellUnlocked:true,unlockedAt:now,source:'operator-invite'};
-   const result=await redis(['EVAL',operatorScript,2,prefix+'operator-owner:'+digest,key,id,JSON.stringify(record)]);
-   if(Number(result)!==1)throw error('이미 다른 브라우저에 등록된 운영자 코드입니다.',409);
+   const result=await redis(['EVAL',operatorScript,2,operatorBrowserKey(prefix,digest,id),key,JSON.stringify(record)]);
+   if(Number(result)!==1)throw error('운영자 인증 저장에 실패했습니다. 다시 시도하세요.',503);
    return profile();
   }
   const raw=await redis(['GET',prefix+'code:'+digest]);if(!raw)throw error('유효하지 않은 접근 코드입니다.',404);

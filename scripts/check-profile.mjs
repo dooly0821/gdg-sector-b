@@ -32,17 +32,23 @@ console.log('PASS: random access codes, idempotent issue, code redemption, host-
 
 // Isolated test invitation; never redeem or expose the real production code.
 const sample='X-11111111-22222222-33333333-44444444',sampleDigest=createHash('sha256').update(sample).digest('hex'),invites=new Map();
-const opRedis=async cmd=>{if(cmd[0]==='GET')return invites.get(cmd[1])??null;if(cmd[0]==='EVAL'){const [,,,owner,profile,id,record]=cmd;const old=invites.get(owner);if(old&&old!==id)return 0;invites.set(owner,id);if(!invites.has(profile))invites.set(profile,record);return 1;}throw Error('unexpected operator command');};
+const opRedis=async cmd=>{if(cmd[0]==='GET')return invites.get(cmd[1])??null;if(cmd[0]==='EVAL'){const [,,,grant,profile,record]=cmd;if(!invites.has(profile)||!JSON.parse(invites.get(profile)).hellUnlocked)invites.set(profile,record);invites.set(grant,'1');return 1;}throw Error('unexpected operator command');};
 const invite=(key,prefix='gdg:progress:v1:')=>profileRequest({op:'redeem',key,code:sample},{redis:opRedis,prefix,now:456,operatorCodeDigest:sampleDigest});
 await assert.rejects(()=>invite(key,'gdg:preview:progress:v1:'),{status:404});
 assert.equal((await invite(key)).source,'operator-invite');
 assert.equal((await invite(key)).unlockedAt,456);
-await assert.rejects(()=>invite(other),{status:409});
+assert.equal((await invite(other)).hellUnlocked,true);
+assert.equal((await invite(key)).unlockedAt,456);
 assert.equal((await profileRequest({op:'status',key},{redis:opRedis,prefix:'gdg:progress:v1:'})).hellUnlocked,true);
-console.log('PASS: operator invitation production-only and first-browser binding');
+console.log('PASS: operator invitation production-only and multi-browser redemption');
 
 const opStatus=(key,prefix='gdg:progress:v1:')=>profileRequest({op:'operatorStatus',key},{redis:opRedis,prefix,operatorCodeDigest:sampleDigest});
 assert.equal((await opStatus(key)).operatorAuthorized,true);
-assert.equal((await opStatus(other)).operatorAuthorized,false);
+assert.equal((await opStatus(other)).operatorAuthorized,true);
+const third='f'.repeat(64),thirdId=createHash('sha256').update(third).digest('hex');
+invites.set('gdg:progress:v1:profile:'+thirdId,JSON.stringify({hellUnlocked:true}));
+assert.equal((await opStatus(third)).operatorAuthorized,false);
+invites.set('gdg:progress:v1:operator-owner:'+sampleDigest,thirdId);
+assert.equal((await opStatus(third)).operatorAuthorized,true);
 assert.equal((await opStatus(key,'gdg:preview:progress:v1:')).operatorAuthorized,false);
-console.log('PASS operator status distinguishes saved personal unlock from owner binding');
+console.log('PASS operator status distinguishes ordinary unlock, multi-browser grants and legacy owner');
