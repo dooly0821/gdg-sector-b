@@ -19,6 +19,10 @@ export const normalizeAccessCode=value=>{
  return /^X[A-F0-9]{32}$/.test(s)?'X-'+s.slice(1).match(/.{8}/g).join('-'):null;
 };
 const codeScript="local old=redis.call('GET',KEYS[1]); if old then return {1,old} end; if redis.call('EXISTS',KEYS[2])==1 then return {0} end; redis.call('SET',KEYS[2],ARGV[2]); redis.call('SET',KEYS[1],ARGV[1]); return {1,ARGV[1]}";
+// Operator beta invitation: only a SHA-256 digest is checked in production.
+// Atomic first-use binding; no global administrative privileges or gameplay changes.
+const operatorDigest='585f0a71a80986078c91231ea038c8f1450ea4f3e202ad60c5b60d5e1d8d1d66';
+const operatorScript="local owner=redis.call('GET',KEYS[1]); if owner and owner~=ARGV[1] then return 0 end; if not owner then redis.call('SET',KEYS[1],ARGV[1]) end; if not redis.call('GET',KEYS[2]) then redis.call('SET',KEYS[2],ARGV[2]) end; return 1";
 const roomCodeOk=s=>typeof s==='string'&&/^[A-Z0-9]{6}$/.test(s);
 const tokenOk=s=>typeof s==='string'&&/^[a-f0-9]{48}$/.test(s);
 export function lobbyProof(room,token,hostOnly=false){
@@ -28,7 +32,7 @@ export function lobbyProof(room,token,hostOnly=false){
  if(hostOnly&&p.id!==room.host)throw error('방장만 보스 모드를 인증할 수 있습니다.',403);
  return {host:room.host,epoch:room.chatEpoch,room:room.code};
 }
-export async function profileRequest(body,{redis,prefix,now=Date.now(),roomKey=runtimeRoomStorageKey,generate=()=>randomBytes(16).toString('hex')}){
+export async function profileRequest(body,{redis,prefix,now=Date.now(),roomKey=runtimeRoomStorageKey,generate=()=>randomBytes(16).toString('hex'),operatorCodeDigest=operatorDigest}){
  if(!body||!validKey(body.key))throw error('기기 인증이 필요합니다.',400);
  const id=hash(body.key),key=prefix+'profile:'+id;
  const profile=async()=>{const raw=await redis(['GET',key]);return raw?JSON.parse(raw):{hellUnlocked:false};};
@@ -45,7 +49,14 @@ export async function profileRequest(body,{redis,prefix,now=Date.now(),roomKey=r
  }
  if(body.op==='redeem'){
   const code=normalizeAccessCode(body.code);if(!code)throw error('접근 코드 형식을 확인하세요.',400);
-  const raw=await redis(['GET',prefix+'code:'+hash(code)]);if(!raw)throw error('유효하지 않은 접근 코드입니다.',404);
+  const digest=hash(code);
+  if(prefix==='gdg:progress:v1:'&&eq(digest,operatorCodeDigest)){
+   const record={hellUnlocked:true,unlockedAt:now,source:'operator-invite'};
+   const result=await redis(['EVAL',operatorScript,2,prefix+'operator-owner:'+digest,key,id,JSON.stringify(record)]);
+   if(Number(result)!==1)throw error('이미 다른 브라우저에 등록된 운영자 코드입니다.',409);
+   return profile();
+  }
+  const raw=await redis(['GET',prefix+'code:'+digest]);if(!raw)throw error('유효하지 않은 접근 코드입니다.',404);
   const previous=await profile();if(previous.hellUnlocked)return previous;
   const record={hellUnlocked:true,unlockedAt:now,quota:JSON.parse(raw).quota};
   await redis(['SET',key,JSON.stringify(record),'NX']);return profile();

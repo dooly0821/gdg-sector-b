@@ -29,3 +29,14 @@ assert.equal((await query({...auth,op:'roomStatus',key:other,token:guest})).host
 room.host='b';write();assert.equal((await query({...auth,op:'roomStatus',token:guest})).hostAuthorized,false);
 room.phase='playing';write();await assert.rejects(()=>query({...auth,token:guest}),{status:409});
 console.log('PASS: random access codes, idempotent issue, code redemption, host-only lobby grant, host transfer and preview isolation');
+
+// Isolated test invitation; never redeem or expose the real production code.
+const sample='X-11111111-22222222-33333333-44444444',sampleDigest=createHash('sha256').update(sample).digest('hex'),invites=new Map();
+const opRedis=async cmd=>{if(cmd[0]==='GET')return invites.get(cmd[1])??null;if(cmd[0]==='EVAL'){const [,,,owner,profile,id,record]=cmd;const old=invites.get(owner);if(old&&old!==id)return 0;invites.set(owner,id);if(!invites.has(profile))invites.set(profile,record);return 1;}throw Error('unexpected operator command');};
+const invite=(key,prefix='gdg:progress:v1:')=>profileRequest({op:'redeem',key,code:sample},{redis:opRedis,prefix,now:456,operatorCodeDigest:sampleDigest});
+await assert.rejects(()=>invite(key,'gdg:preview:progress:v1:'),{status:404});
+assert.equal((await invite(key)).source,'operator-invite');
+assert.equal((await invite(key)).unlockedAt,456);
+await assert.rejects(()=>invite(other),{status:409});
+assert.equal((await profileRequest({op:'status',key},{redis:opRedis,prefix:'gdg:progress:v1:'})).hellUnlocked,true);
+console.log('PASS: operator invitation production-only and first-browser binding');
