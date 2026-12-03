@@ -1,0 +1,60 @@
+name: Boss contact index parity and A/B
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - dist/sector-x-body-index.js
+      - scripts/check-boss-body-index-ab.mjs
+      - .github/workflows/boss-contact-index.yml
+permissions:
+  contents: read
+jobs:
+  parity:
+    name: Exact collision parity and Boss regressions
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Alternate baseline and packed geometry; assert exact box parity
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          export QA_BODY_BASELINE="$RUNNER_TEMP/body-index-before.mjs"
+          git show "$BASE_SHA:dist/sector-x-body-index.js" > "$QA_BODY_BASELINE"
+          node scripts/check-boss-body-index-ab.mjs
+      - run: node scripts/check-sector-x-coop.mjs
+      - run: node scripts/check-sector-x-viewmodel.mjs
+      - run: node scripts/check-sector-x-movement-sync.mjs
+      - run: node scripts/check-sector-x-loss-recovery.mjs
+  room-ab:
+    name: Awakened 45-second room A/B, same runner
+    runs-on: ubuntu-latest
+    timeout-minutes: 9
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          ref: 2482bfee3320609ad488a0b33fa678d421f77a13
+          path: qa-fixture
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Run ABBA against the same loopback-only four-client fixture
+        env:
+          QA_SCENARIO: 4-boss
+          QA_BOSS_STAGE: awakened
+          QA_SECONDS: '45'
+        run: |
+          cp qa-fixture/dist/sector-x-body-index.js "$RUNNER_TEMP/body-base.js"
+          cp dist/sector-x-body-index.js "$RUNNER_TEMP/body-packed.js"
+          cd qa-fixture
+          for variant in base packed packed base; do
+            cp "$RUNNER_TEMP/body-$variant.js" dist/sector-x-body-index.js
+            echo "AB variant: $variant"
+            node scripts/check-qa-net-metrics.mjs
+          done
