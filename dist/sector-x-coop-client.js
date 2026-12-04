@@ -2,6 +2,7 @@
 import {encodeXMotion,decodeXMotion,X_MAX_BATCH,X_PREDICTION_LIMIT} from './sector-x-motion.js?v=20261204-footing';
 import {appendRemote,remoteAt} from './net-smoothing.js';
 import {basis} from './world.js';
+import {pendingMacro,queueMacro} from './team-macro.js';
 import {xDownedLayer} from './sector-x-rescue.js?v=20261204';
 const wait=ms=>new Promise(r=>setTimeout(r,ms));
 async function api(body){const sent=performance.now();const r=await fetch('/api/sector-x-room',{method:'POST',headers:{'Content-Type':'application/json'},cache:'no-store',body:JSON.stringify(body),signal:AbortSignal.timeout(4500)});const v=await r.json();if(!r.ok)throw Object.assign(new Error(v.error??'서버 오류'),{status:r.status});return {value:v,rtt:performance.now()-sent};}
@@ -20,13 +21,14 @@ export class XCoopClient{
  get predictionHeld(){return this.canMove&&(!this.healthy||this.frames.length>=X_PREDICTION_LIMIT);}
  addFrame(held,yaw,pitch,jump,use){if(!this.canMove||this.predictionHeld){if(this.predictionHeld&&!this.wasHolding){this.holdCount++;this.wasHolding=true;}return null;}this.wasHolding=false;if(use)this.useSeq++;const f=encodeXMotion(++this.frameSeq,held,Math.atan2(Math.sin(yaw),Math.cos(yaw)),pitch,jump,use?this.useSeq:0);this.frames.push(f);return decodeXMotion(f);}
  stop(){if(this.snapshot.phase!=='playing'||this.stopFence!==null)return;this.stopFence=this.frameSeq;if(this.frames.some(f=>f[5]>0))this.localNotice='연결 지연 또는 입력 해제 · E키를 다시 누르세요.';this.frames=[];}
+ macro(id){return queueMacro(this,id,performance.now());}
  action(op){return new Promise((resolve,reject)=>{if(this.closed)return reject(Error('연결 종료'));this.actions.push({op,resolve,reject});});}
  async run(){if(this.running)return;this.running=true;while(!this.closed){const start=performance.now();let action=this.actions.shift();try{
  let body={room:this.room,token:this.token};
  if(action)body={...body,op:action.op,...(action.op==='start'?{invite:this.invite,key:deviceKey()}:{})};
  else if(this.snapshot.phase==='playing'){
   const pending=this.frames.filter(f=>f[0]>(this.snapshot.frameAccepted??0)).slice(0,X_MAX_BATCH);
-  body={...body,op:'sync',seq:++this.seq,frames:this.stopFence!==null?[]:pending,observedAttack:this.seenAttack,...(this.stopFence!==null?{stop:true,fence:this.stopFence}:{})};
+  body={...body,op:'sync',seq:++this.seq,frames:this.stopFence!==null?[]:pending,observedAttack:this.seenAttack,...pendingMacro(this,performance.now()),...(this.stopFence!==null?{stop:true,fence:this.stopFence}:{})};
  }else body={...body,op:'status'};
  const {value,rtt}=await api(body);if(value.snapshot)this.accept(value.snapshot,rtt);if(action){action.resolve(value);if(action.op==='leave'){this.closed=true;saveSession(null);}}
  }catch(e){this.errors++;this.totalErrors++;this.onError?.(e);if(action)action.reject(e);if([401,404].includes(e.status)){this.closed=true;saveSession(null);this.onClosed?.(e);}/* Transient failures retain inputs for retransmission. */}

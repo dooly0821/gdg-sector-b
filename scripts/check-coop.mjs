@@ -41,3 +41,24 @@ tickRoom(room,t0+1840);
 assert.equal(room.shared.haunt[0].targetId,a.id);assert.equal(room.shared.haunt[1].targetId,pb.id);
 const denied=()=>operateRoom(room,{op:'sync',token:'incorrect'},t0+1850);let auth=false;try{denied();}catch(e){auth=e.status===401;}assert.ok(auth);
 console.log('PASS: room lifecycle, movement, shared cargo, exclusive pickup, command dedup, target distribution, difficulty, auth');
+
+ // Macro piggyback: 2/3/4 workers, no extra action, text rejected, bounded lifespan.
+ {
+ const {MACROS,queueMacro,pendingMacro}=await import('../dist/team-macro.js');
+ assert.equal(MACROS.length,8);
+ for(const count of [2,3,4]){
+  let t=1000000;const {room:r,player}=createRoom('ABC234',t,'QA0'),tokens=[player.token];
+  for(let i=1;i<count;i++)tokens.push(operateRoom(r,{op:'join',nickname:'QA'+i},t).token);
+  operateRoom(r,{op:'start',token:tokens[0]},t);for(const token of tokens)operateRoom(r,{op:'ready',token},t);
+  r.shared.hauntDirector.delay=1e6;
+  const sync=(i,extra={})=>operateRoom(r,{op:'sync',token:tokens[i],input:{keys:[],yaw:0,pitch:0},...extra},t).snapshot;
+  const c={snapshot:sync(0)};assert(queueMacro(c,0,t));const first=pendingMacro(c,t);assert.deepEqual(first.macro,[1,0]);
+  c.snapshot=sync(0,first);assert.equal(c.snapshot.macroAck,1);assert.deepEqual(pendingMacro(c,t),{});
+  const seen=sync(1).players.find(p=>p.id===player.id);assert.deepEqual(seen.macro,[0,t+3000]);assert.equal(sync(1).chatAvailable,false);
+  t+=100;sync(0,{macro:[2,1]});assert.equal(player.macro[0],0);sync(0,{macro:[3,'arbitrary']});assert.equal(player.macroAck,2);
+  t+=400;sync(0,{macro:[3,6]});assert.equal(player.macro[0],6);const until=player.macro[1];t+=100;sync(0,{macro:[3,6]});assert.equal(player.macro[1],until);
+  r.events=[{seq:1,type:'notice',at:t-11000},{seq:2,type:'notice',at:t}];sync(1);assert.deepEqual(r.events.map(e=>e.seq),[2]);
+  t=until+1;for(let i=0;i<count;i++)sync(i);assert(!('macro' in player));assert(!('macro' in sync(1).players.find(p=>p.id===player.id)));
+ }
+ console.log('PASS general macro: 2–4 workers, fixed vocabulary, dedup, rate limit, expiry, obsolete event removal');
+ }
