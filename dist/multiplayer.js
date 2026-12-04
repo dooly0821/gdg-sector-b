@@ -42,6 +42,8 @@ export function sameCargoSnapshot(a,b){
  }
  return true;
 }
+export {MACROS} from './team-macro.js';
+import {pendingMacro,queueMacro} from './team-macro.js';
 export function quotaRetryDelay(issue,failures,random=Math.random){return ['request-quota','bandwidth-quota','rate-limited'].includes(issue)?Math.min(5000,1000*2**Math.min(3,Math.max(0,failures-1)))+random()*250:0;}
 export const retryableAction=e=>!e?.status||[408,423,429,500,502,503,504].includes(e.status);
 export class CoopClient{
@@ -86,7 +88,7 @@ export class CoopClient{
  }
  async connect(op,room=null,nickname){
   if(this.running)return;
-  this.room=room;this.seq=0;this.inputSeq=0;this.failures=0;this.storageIssue=null;this.authFailures=0;this.connectionState='connected';this.queue=[];this.peers.clear();this.remoteTracks.clear();this.rtt=null;this.contention=0;this.retryNotBefore=0;this.dirty=false;this.motionFrames=[];this.motionSeq=0;this.motionEpoch=null;this.motionAckPose=null;
+  this.room=room;this.pendingMacro=null;this.macroSeq=0;this.macroNext=0;this.seq=0;this.inputSeq=0;this.failures=0;this.storageIssue=null;this.authFailures=0;this.connectionState='connected';this.queue=[];this.peers.clear();this.remoteTracks.clear();this.rtt=null;this.contention=0;this.retryNotBefore=0;this.dirty=false;this.motionFrames=[];this.motionSeq=0;this.motionEpoch=null;this.motionAckPose=null;
   this.accept(await this.request(op,{nickname}));this.running=true;this.poll();
  }
  async action(op,extra={}){
@@ -103,6 +105,7 @@ export class CoopClient{
  usesMotion(){return this.enableMotion&&this.snapshot?.motionProtocol===MOTION_VERSION;}
  canRecordMotion(){return !this.usesMotion()||this.motionFrames.length<MAX_PENDING_MOTION;}
  recordMotion(s,keys,jump,slide,now){if(!this.usesMotion()||!this.canRecordMotion())return;this.motionFrames.push({frame:packMotion(++this.motionSeq,keys,s.yaw,s.pitch,jump,slide,this.snapshot?.motionCargoWorldId),pose:motionPose(s,now),world:captureMotionWorld(s)});}
+ macro(id){return queueMacro(this,id,performance.now());}
  command(type,details={}){if(this.running&&this.snapshot?.phase==='playing'&&this.queue.length<64){if(this.usesMotion()&&(type==='jump'||type==='slide')){this.inputChanged();return;}this.queue.push({seq:++this.seq,type,...details,...(this.usesMotion()?{motionTick:this.motionSeq}: {})});this.inputChanged();}}
  poll(){
   if(!this.running)return;
@@ -115,7 +118,7 @@ export class CoopClient{
     const pending=this.pendingAction;this.pendingAction=null;
     try{
      const input=this.input?.()??{keys:[],yaw:0,pitch:0};this.dirty=false;
-     const data=await this.request(pending?.op||'sync',pending?pending.extra:{input,inputSeq:++this.inputSeq,commands:this.queue.slice(0,16),...(this.usesMotion()?{motion:{version:MOTION_VERSION,epoch:this.motionEpoch,latest:this.motionSeq,frames:this.motionFrames.slice(0,MAX_MOTION_BATCH).map(a=>a.frame)}}:{})});
+     const data=await this.request(pending?.op||'sync',pending?pending.extra:{input,inputSeq:++this.inputSeq,commands:this.queue.slice(0,16),...pendingMacro(this,performance.now()),...(this.usesMotion()?{motion:{version:MOTION_VERSION,epoch:this.motionEpoch,latest:this.motionSeq,frames:this.motionFrames.slice(0,MAX_MOTION_BATCH).map(a=>a.frame)}}:{})});
      if(this.running){this.accept(data);this.failures=0;this.storageIssue=null;this.authFailures=0;this.connectionState='connected';this.retryNotBefore=0;this.contention=Math.max(0,(this.contention??0)-1);}
     }catch(e){
      if(this.running&&e.status!==423){this.dirty=true;this.failures=(this.failures??0)+1;this.storageIssue=e.storageIssue??(e.status===429?'rate-limited':null);this.connectionState='recovering';if(pending&&retryableAction(e))this.pendingAction=pending;else if(pending&&(pending.op==='sectorSelect'||pending.op==='start'))this.onError?.(e);this.authFailures=(e.status===401||e.status===404)?(this.authFailures??0)+1:0;if(this.authFailures>=3){this.connectionState='expired';this.running=false;this.onError?.(new Error('방 연결이 만료되었습니다. 메인 메뉴에서 다시 참가하세요.'));return;}if(this.failures===3)this.onError?.(new Error('서버 연결 복구 중 · 잠시 안전한 위치에서 대기하세요.'));}
