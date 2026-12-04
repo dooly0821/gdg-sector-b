@@ -1,8 +1,9 @@
+import {X_CARGO_HELD} from './sector-x-cargo-spawn.js?v=20261204-drop';
 // Read-only HUD: use the same stock and clock as the pickup/render logic.
 export function cargoWaypoints(player,stock,elapsed){
  if(!player||![player.x,player.y,player.z,elapsed].every(Number.isFinite))return [];
  const floor=Math.max(1,Math.min(3,Math.round(player.y/4.5)+1));
- return (stock??[]).filter(p=>[p.x,p.y,p.z,p.ready].every(Number.isFinite)).map(p=>{
+ return (stock??[]).filter(p=>p.ready!==X_CARGO_HELD&&[p.x,p.y,p.z,p.ready].every(Number.isFinite)).map(p=>{
   const dx=p.x-player.x,dz=p.z-player.z,dy=p.y-player.y,targetFloor=Math.max(1,Math.min(3,Math.round(p.y/4.5)+1));
   const angle=Math.atan2(-dx,-dz)-(Number.isFinite(player.yaw)?player.yaw:0);
   return {id:p.id,x:p.x,y:p.y,z:p.z,floor:targetFloor,sameFloor:floor===targetFloor,distance:Math.hypot(dx,dy,dz),angle:Math.atan2(Math.sin(angle),Math.cos(angle))||0,available:p.ready<=elapsed,wait:Math.max(0,Math.ceil(p.ready-elapsed))};

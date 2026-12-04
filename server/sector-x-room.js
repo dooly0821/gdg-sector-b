@@ -1,7 +1,7 @@
 // Sector X cooperative simulation. Independent of Sector B and its room keys.
 import {randomBytes} from 'node:crypto';
 import {createSectorX,X_SPAWN,X_CARGO_PICKUPS,createXLockerState,xDoorBlocks,xLockerHidden,xShelfHidden,xLockerTarget,useXLocker,advanceXLockers,xDeliveryTarget} from '../dist/sector-x-map.js';
-import {createXCargoStock,respawnXCargo} from '../dist/sector-x-cargo-spawn.js';
+import {createXCargoStock,xCargoTarget,takeXCargo,placeXCargo,releaseXCargo} from '../dist/sector-x-cargo-spawn.js';
 import {X_REVIVE_SECONDS,X_DT,decodeXMotion,stepXMotion,X_MAX_BATCH,X_MAX_QUEUE,X_INPUT_TIMEOUT_MS,X_MOTION_CREDIT,X_HOLD_FRESH_SECONDS} from '../dist/sector-x-motion.js';
 import {BOSS_CELLS} from '../dist/sector-x-boss-cells.js';
 import {touchingBody} from '../dist/sector-x-body.js';
@@ -21,7 +21,12 @@ function add(r,now,name){const slot=[0,1,2,3].find(i=>!players(r).some(p=>p.slot
  const p={id:rand(6),token:rand(24),slot,name,state:spawn(slot,r.doubleJump===true),hp:100,hits:0,impact:null,hitGrace:0,lastHit:'',contactCooldown:0,warnAck:0,frameAck:0,frameAccepted:0,pending:[],motionMode:false,motionCredit:0,motionStopped:false,lastMotionAt:0,lastSeen:now,lastInput:now,seq:0,useAck:0,useResult:'',keys:[],jump:false,ready:false,carry:null,revive:0};r.players[p.id]=p;if(!r.host)r.host=p.id;return p;}
 export function createXRoom(code,now,name,seed){const r={code,epoch:rand(12),host:null,phase:'lobby',players:{},lastTick:now,revision:0,elapsed:0,debt:0,delivered:0,goal:70,discardedMs:0,shared:{},lockers:createXLockerState(),cargo:X_CARGO_PICKUPS.map(p=>({...p,ready:0})),encounter:newEncounter(seed),evolution:newEvolution(),hitIds:[],lastAttackSeq:0,motion1:newBossMotion(),motion2:newBossMotion(),tickCount:0,bossForm:0};r.encounter.next=null;r.encounter.hardcore=true;r.encounter.balanceV2=true;r.doubleJump=true;r.cargo=createXCargoStock(world.blocks,r.encounter.seed);const p=add(r,now,name);return {room:r,player:p};}
 const hidden=(r,p)=>!!(xLockerHidden(p.state,r.lockers)||xShelfHidden(p.state,world.blocks));
-function drop(r,p){if(p.carry!==null){const c=r.cargo.find(x=>x.id===p.carry);if(c&&!r.encounter.hardcore)c.ready=Math.min(c.ready,r.elapsed);p.carry=null;}}
+function drop(r,p){
+ if(p.carry===null)return;
+ if(p.carryReserved)releaseXCargo(r.cargo,p.carry,r.elapsed,world.blocks,r.encounter.seed);
+ else if(!r.encounter.hardcore){const c=r.cargo.find(c=>c.id===p.carry);if(c)c.ready=Math.min(c.ready,r.elapsed);}
+ p.carry=null;p.carryReserved=false;
+}
 function remove(r,p){drop(r,p);delete r.players[p.id];if(r.host===p.id)r.host=players(r).sort((a,b)=>a.slot-b.slot)[0]?.id??null;if(!r.host)r.phase='closed';else if(r.phase==='loading'&&players(r).length<2){r.phase='lobby';for(const a of players(r))a.ready=false;}}
 function use(r,p){
  if(!alive(p)||r.phase!=='playing'||r.delivered>=r.goal)return '작업할 수 없는 상태입니다.';
@@ -30,9 +35,21 @@ function use(r,p){
  const s=p.state;
  if(players(r).some(a=>!alive(a)&&Math.abs(a.state.y-s.y)<.65&&Math.hypot(a.state.x-s.x,a.state.z-s.z)<1.5))return '팀원 구조 · E키 '+X_REVIVE_SECONDS+'초 유지';
  if(hidden(r,p))return useXLocker(s,r.lockers);
- const bay=xDeliveryTarget(s);if(p.carry!==null&&bay){p.carry=null;r.delivered=Math.min(r.goal,r.delivered+1);return '배송 완료 · '+bay.label+' · '+r.delivered+'/'+r.goal;}
- if(p.carry===null){const c=r.cargo.find(c=>c.ready<=r.elapsed&&Math.abs(s.y-c.y)<.65&&Math.hypot(s.x-c.x,s.z-c.z)<2);if(c){p.carry=c.id;if(r.encounter.hardcore)respawnXCargo(r.cargo,c,r.elapsed,world.blocks,r.encounter.seed);else c.ready=r.elapsed+8;return '화물 집기 완료';}const l=xLockerTarget(s);if(l)return useXLocker(s,r.lockers,l);}
- return p.carry!==null?'가까운 배송 구역으로 이동하세요.':'화물 또는 캐비넷에 가까이 이동하세요.';
+ const bay=xDeliveryTarget(s);
+ if(p.carry!==null&&bay){
+  if(p.carryReserved)releaseXCargo(r.cargo,p.carry,r.elapsed,world.blocks,r.encounter.seed,{delivered:true,hardcore:r.encounter.hardcore});
+  p.carry=null;p.carryReserved=false;r.delivered=Math.min(r.goal,r.delivered+1);return '배송 완료 · '+bay.label+' · '+r.delivered+'/'+r.goal;
+ }
+ const l=xLockerTarget(s);
+ if(p.carry!==null){
+  if(l)return useXLocker(s,r.lockers,l);
+  if(!p.carryReserved)return '기존에 든 화물은 배송 구역에 내려주세요.';
+  if(!placeXCargo(r.cargo,p.carry,s,r.elapsed,world.blocks,xDoorBlocks(r.lockers,s)))return '바닥이 평평하고 빈 곳에 내려놓으세요.';
+  p.carry=null;p.carryReserved=false;return '화물 내려놓기 완료';
+ }
+ const c=xCargoTarget(r.cargo,s,r.elapsed);
+ if(c){p.carry=takeXCargo(c,r.elapsed);p.carryReserved=true;return '화물 집기 완료';}
+ return l?useXLocker(s,r.lockers,l):'화물 또는 캐비넷에 가까이 이동하세요.';
 }
 function discardFrames(p,frames,reason){for(const f of frames??[]){const input=decodeXMotion(f);if(input&&input.useSeq>p.useAck){p.useAck=input.useSeq;p.useResult=reason;}}}
 function hit(r,p,z){const impact=makeImpact(z.id,r.encounter.phase,p.state,{...z,name:(z.floorIndex+1)+'F '+z.name});p.hp=Math.max(0,p.hp-impact.damage);p.hits++;p.lastHit=impact.name;p.hitGrace=Math.max(.35,impact.staggerTime+.25);p.impact=p.hp?impact:null;if(!p.hp){drop(r,p);p.keys=[];p.jump=false;p.state.vx=p.state.vy=p.state.vz=0;p.revive=0;}}
@@ -107,7 +124,7 @@ export function advanceXRoom(r,now){now=Math.max(r.lastTick,now);const realGap=(
  if(r.phase!=='playing')return;
  r.debt=Math.min(.25,r.debt+delta);const steps=Math.min(15,Math.floor((r.debt+1e-9)/DT));r.debt=Math.max(0,r.debt-steps*DT);for(let i=0;i<steps&&r.phase==='playing';i++)tick(r);
 }
-export function xSnapshot(r,p){return {room:r.code,phase:r.phase,host:r.host,you:p.id,revision:r.revision,serverTime:r.lastTick,simDiscardedMs:r.discardedMs??0,elapsed:r.elapsed,delivered:r.delivered,goal:r.goal,ack:p.seq,frameAck:p.frameAck,frameAccepted:p.frameAccepted,useAck:p.useAck,useResult:p.useResult,queuedFrames:p.pending.length,inputStale:!!p.inputStale,motionCredit:p.motionCredit??0,bossPose:compactPose(r),players:players(r).map(a=>({id:a.id,name:a.name,slot:a.slot,ready:a.ready,hp:a.hp,carry:a.carry,revive:a.revive,hidden:hidden(r,a),...Object.fromEntries(['x','y','z','yaw','pitch','vx','vy','vz','grounded','bodyHeight','steps'].map(k=>[k,a.state[k]]))})),self:{...p.state,hp:p.hp,hits:p.hits,impact:p.impact,lastHit:p.lastHit,carry:p.carry,hitGrace:p.hitGrace},lockers:r.lockers,cargo:r.cargo,attack:r.encounter.attack,attackTime:r.encounter.time,attackSeq:r.encounter.seq,evolution:r.evolution};}
+export function xSnapshot(r,p){return {room:r.code,phase:r.phase,host:r.host,you:p.id,revision:r.revision,serverTime:r.lastTick,simDiscardedMs:r.discardedMs??0,elapsed:r.elapsed,delivered:r.delivered,goal:r.goal,ack:p.seq,frameAck:p.frameAck,frameAccepted:p.frameAccepted,useAck:p.useAck,useResult:p.useResult,queuedFrames:p.pending.length,inputStale:!!p.inputStale,motionCredit:p.motionCredit??0,bossPose:compactPose(r),players:players(r).map(a=>({id:a.id,name:a.name,slot:a.slot,ready:a.ready,hp:a.hp,carry:a.carry,revive:a.revive,hidden:hidden(r,a),...Object.fromEntries(['x','y','z','yaw','pitch','vx','vy','vz','grounded','bodyHeight','steps'].map(k=>[k,a.state[k]]))})),self:{...p.state,hp:p.hp,hits:p.hits,impact:p.impact,lastHit:p.lastHit,carry:p.carry,hitGrace:p.hitGrace},lockers:r.lockers,cargo:r.cargo.map(({id,x,y,z,ready,generation})=>({id,x,y,z,ready,generation})),attack:r.encounter.attack,attackTime:r.encounter.time,attackSeq:r.encounter.seq,evolution:r.evolution};}
 function recordWarningAck(r,p,seq,now){
  const e=r.encounter,a=e.attack;if(a?.stage!=='warn'||seq!==e.seq)return;
  // The request is read before advanceXRoom. Use that tick's bounded forward
