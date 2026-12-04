@@ -1,3 +1,4 @@
+import {redisREST,storageIssueField} from './redis-rest.js';
 import {requestTeamChat} from './team-chat.js';
 import {xHostAuthorized,productionRoomKey} from './sector-x-access.js';
 import {serializeXRoom} from './sector-x-room.js';
@@ -9,11 +10,7 @@ import {PUBLIC_SERVERS,publicServer,publicStatus} from '../dist/public-servers.j
 import {createRoom,operateRoom,snapshot,roomCode,RoomError,serializeRoom,ROOM_TTL} from './room-core.js';
 const rooms=new Map(),MAX_ROOMS=100;
 const env=()=>({url:process.env.UPSTASH_REDIS_REST_URL||process.env.KV_REST_API_URL,token:process.env.UPSTASH_REDIS_REST_TOKEN||process.env.KV_REST_API_TOKEN});
-async function redis(config,cmd){
- const res=await fetch(config.url.replace(/\/$/,''),{method:'POST',headers:{Authorization:'Bearer '+config.token,'Content-Type':'application/json'},body:JSON.stringify(cmd),signal:AbortSignal.timeout(4000)});
- if(!res.ok)throw new RoomError('협동 저장 서버 연결에 실패했습니다.',503);
- const data=await res.json();if(data.error)throw new RoomError('협동 저장 서버 처리 오류입니다.',503);return data.result;
-}
+const redis=(config,cmd)=>redisREST(config,cmd,{timeout:4000});
 // Operator-requested reset of server 01 only; previous tokens remain invalid.
 // Old room data expires naturally; servers 02/03 retain their original keys.
 export const roomStorageKey=(code,environment='production')=>(environment==='preview'?'gdg:preview:coop:':'gdg:coop:')+(code==='GDGS22'?'v2':'v1')+':'+code;
@@ -108,7 +105,7 @@ export async function roomRequest(body,{allowMemory=false}={}){
  if(body.op==='enter'&&!normalizeNickname(body.nickname))throw new RoomError('닉네임을 2~12자로 입력하세요.');
  const config=env(),configured=!!(config.url&&config.token);
  if(body.op==='health'){
-  if(configured){try{const pong=await redis(config,['PING']);return {online:pong==='PONG',storage:'redis',maxPlayers:4,netRevision:6,region:process.env.VERCEL_REGION||null};}catch{return {online:false,storage:'redis',maxPlayers:4,netRevision:6,region:process.env.VERCEL_REGION||null};}}
+  if(configured){try{const pong=await redis(config,['PING']);return {online:pong==='PONG',storage:'redis',maxPlayers:4,netRevision:6,region:process.env.VERCEL_REGION||null};}catch(error){return {online:false,storage:'redis',maxPlayers:4,netRevision:6,region:process.env.VERCEL_REGION||null,...storageIssueField(error)};}}
   return {online:allowMemory,storage:allowMemory?'memory':'unconfigured',maxPlayers:4,region:process.env.VERCEL_REGION||null};
  }
  if(!configured&&!allowMemory)throw new RoomError('협동 서버의 공유 저장소가 아직 연결되지 않았습니다. 싱글플레이는 정상 이용할 수 있습니다.',503);
