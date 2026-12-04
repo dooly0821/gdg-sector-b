@@ -1,4 +1,4 @@
-import {TeamChatClient,chatCompositionKey} from './team-chat.js';
+import {MACROS,macroId,createMacroOverlay} from './team-macro.js';
 import {activeSignal,signalPower,signalRainbow,renderSignalFeedback,clearSignalFeedback} from './signal-feedback.js';
 import {warningList,warningLabel,acknowledgeWarnings} from './threat-warning.js';
 import {powerTarget,toggleZone,emitSignal,signalReady,zonePowers,zonePower,pruneSignals} from './facility-actions.js';
@@ -31,8 +31,7 @@ const COOP_START_MOVE_KEYS=new Set(['KeyW','KeyA','KeyS','KeyD','ShiftLeft','Shi
 const $=s=>document.querySelector(s),canvas=$('#world'),keys=new Set(),icon=i=>'<svg aria-hidden="true"><use href="#i-'+i+'"/></svg>';
 let coop=null,soloSession=null,coopStarting=false,coopEnding=false,coopAwaitingStart=false,coopEventSeq=0,coopError='',coopBusy=false;
 let spectateId=null,spectateCamera=null;
-let chatOpen=false,chatComposing=false,chatCompositionEnd=-1e6,chatHideTimer=null,chatRecent=false,chatPendingText=null;const chatHeldKeys=new Set();
-const teamChat=new TeamChatClient((client,fresh)=>{if(fresh){chatRecent=true;clearTimeout(chatHideTimer);chatHideTimer=setTimeout(()=>{chatRecent=false;renderTeamChat();},8000);}renderTeamChat();},{active:()=>chatOpen||chatRecent});
+const chatOpen=false;const macroOverlay=createMacroOverlay(document.querySelector('#team-macro-markers'));
 let coopListTimer=null,coopListGeneration=0,coopListBusy=false,coopNickname='',selectedServer=null,visibleServers=[];
 try{coopNickname=localStorage.getItem('gdg.nickname')??'';}catch{}
 let mode='menu',pane='',session=null,renderer,worlds,setupPromise,raf,last=0,drag=false,grabbing=false,lookReady=0,radioUntil=0,jump=false,accumulator=0;
@@ -203,7 +202,7 @@ function onCoopState(snap){
  }else if(coopStarting&&session){const old=posePoint(session),wasHidden=session.coopHidden;applyCoopSnapshot(session,snap,false,worlds?.[0]?.blocks,coop);if(wasDown!==!!session.failed||wasHidden!==session.coopHidden||Math.hypot(...posePoint(session).map((v,i)=>v-old[i]))>.45)session.renderPrevious=null;else session.renderPrevious=shiftPrevious(session.renderPrevious,old,posePoint(session));if(pane==='map'&&$('#live-map')){const markers=$('#live-map .gdg-map-markers');if(markers)markers.innerHTML=mapMarkersNow();else $('#live-map').innerHTML=plan();textIfChanged($('#facility-progress'),'배송 '+deliveryCount(session)+' / '+missionTotal(session)+' · '+sectorName(session));}}
  if(!coopStarting||!session)return;
  if(enterReadyCoop(snap)&&snap.phase!=='playing')return;
- if(snap.phase==='playing'&&snap.chatAvailable&&coop?.token)teamChat.start(snap.room,coop.token,snap.you);
+ $('#team-macro-hint').hidden=snap.phase!=='playing';
  const me=snap.players.find(p=>p.id===snap.you),team=$('#coop-team');
  if(team){team.hidden=false;textIfChanged(team,'CO-OP '+serverName(snap.room)+' · '+difficultyLabel(snap.difficulty?.level)+' · 생존 '+snap.players.filter(p=>!p.failed).length+'/'+snap.players.length+' · 개체 '+snap.haunt.length+'/'+snap.difficulty.maxActive+'\n'+snap.players.map(p=>p.name+(p.id===snap.you?' (나)':'')+(p.failed?' · 구조 대기':p.hidden?' · 은신':' · 생존')).join('\n'));}
  for(const event of snap.events??[]){if(event.seq<=coopEventSeq)continue;coopEventSeq=event.seq;
@@ -333,7 +332,7 @@ function spectateFrame(now,dt,rawDt=dt){
  const pose={hands:[],actors:[...hauntLayers(s,name=>renderer?.skins?.has(name)),...lockerLayers(s,LOCKER_DOOR_GROUP),...actors],rescueActors:rescueLayers(snap.players,snap.you,TEAM_WORKER_GROUP),spectating:true,clock:s.coopVisualClock,gridPower:lighting.power,ambientBoost:lighting.ambientBoost,softwareLight:lighting.softwareLight,zonePowers:zonePowers(s),localPower:zonePower(s,observed.x,observed.z),flashlight:0,lowCostShadow:true,adaptiveLite:(s.adaptiveScale??1)<=.70};
  const perfRenderStart=performance.now();renderer.render(eye,view,parcelPositions(s,-1,Boolean(renderer.gl)),pose,settings.scale*Math.min(.85,s.adaptiveScale??1));
  s.frameDiagnostics={physicsMs:0,renderCpuMs:performance.now()-perfRenderStart,frameMs:rawDt*1000,worldDraws:renderer.worldDrawStats?.draws,worldInstances:renderer.worldDrawStats?.instances,adaptiveScale:s.adaptiveScale??1,spectating:true};
- updateRescueMarkers(s,eye);textIfChanged($('#spectator-name'),p.name+(p.hidden?' · 은신 중':''));textIfChanged($('#delivered'),deliveryCount(s)+' / '+missionTotal(s));textIfChanged($('#taskLine'),'팀원 구조 대기 · 3인칭 관전');textIfChanged($('#hud-sector'),sectorName(observed));
+ updateRescueMarkers(s,eye);updateMacroMarkers(now);textIfChanged($('#spectator-name'),p.name+(p.hidden?' · 은신 중':''));textIfChanged($('#delivered'),deliveryCount(s)+' / '+missionTotal(s));textIfChanged($('#taskLine'),'팀원 구조 대기 · 3인칭 관전');textIfChanged($('#hud-sector'),sectorName(observed));
  if(now-(s.lastCoopHud??-1000)>=150){s.lastCoopHud=now;updateHud({...s,...observed,failed:false},false,deliveryCount(s),missionTotal(s),plan,now,settings.hints,mapMarkersNow,worlds[0].blocks);}
  if(s.hauntSounds)s.hauntSounds.length=0;
  raf=requestAnimationFrame(frame);
@@ -447,7 +446,7 @@ function targetCorners(pos,dock){
  return [Math.min(...xx),Math.min(...yy),Math.max(...xx)-Math.min(...xx),Math.max(...yy)-Math.min(...yy)];
 }
 const textIfChanged=(el,value)=>{if(el&&el.textContent!==value)el.textContent=value;};
-function frame(now){if(mode!=='game')return;const rawDt=Math.max(0,(now-last)/1000),dt=Math.min(.067,rawDt);last=now;if(rawDt>.120)resetLook(now,50);const s=session;if(document.hidden){clearThreatHud();clearSignalFeedback($('#signal-markers'),$('#signal-status'));accumulator=0;s.renderPrevious=null;raf=requestAnimationFrame(frame);return;}if(coopStarting&&s.failed){spectateFrame(now,dt,rawDt);return;}
+function frame(now){if(mode!=='game')return;const rawDt=Math.max(0,(now-last)/1000),dt=Math.min(.067,rawDt);last=now;if(rawDt>.120)resetLook(now,50);const s=session;if(document.hidden){macroOverlay.clear();clearThreatHud();clearSignalFeedback($('#signal-markers'),$('#signal-status'));accumulator=0;s.renderPrevious=null;raf=requestAnimationFrame(frame);return;}if(coopStarting&&s.failed){spectateFrame(now,dt,rawDt);return;}
  if(document.hasFocus()&&!chatOpen){const turn=(Number(keys.has('ArrowLeft'))-Number(keys.has('ArrowRight')))*dt*1.65;if(turn)s.yaw=Math.atan2(Math.sin(s.yaw+turn),Math.cos(s.yaw+turn));if(keys.has('ArrowUp'))s.pitch=Math.min(CONFIG.pitchLimit,s.pitch+dt);if(keys.has('ArrowDown'))s.pitch=Math.max(-CONFIG.pitchLimit,s.pitch-dt);}
  const perfStart=performance.now();const was=s.steps;const tick=1/(coopStarting?60:PHYSICS.hz);if(coopStarting&&coop?.snapshot?.phase!=='playing'){accumulator=0;s.renderPrevious=null;s.vx=s.vz=s.vy=0;}else if(s.encounterHit){keys.clear();jump=false;s.vx=s.vz=s.vy=0;accumulator=0;s.renderPrevious=null;}else{const budget=frameBudget(rawDt,accumulator,tick);for(let i=0;i<budget.steps;i++){
  if(coopStarting&&coop&&!coop.canRecordMotion()){s.renderPrevious=null;if(now-(s.motionWaitNotice??-3000)>2500){s.motionWaitNotice=now;say('서버 입력 갱신 대기 중 · 연결 상태를 확인하세요.',2);}break;}
@@ -511,7 +510,7 @@ function frame(now){if(mode!=='game')return;const rawDt=Math.max(0,(now-last)/10
  if(Object.keys(s.signals??{}).length){const cache=s.signalLosBlocks;if(!cache||cache.static!==worlds[0].blocks||cache.revision!==s.lockerRevision){s.signalLosBlocks={static:worlds[0].blocks,revision:s.lockerRevision,blocks:worlds[0].blocks.concat(doors)};}renderSignalFeedback(s,eye,s.signalLosBlocks.blocks,pt=>renderer.project(pt),$('#signal-markers'),$('#signal-status'),now);}else{clearSignalFeedback($('#signal-markers'),$('#signal-status'));s.signalSightCache={};}
  const rescueMe=coopStarting?coop?.snapshot?.players.find(a=>a.id===coop.snapshot.you):null;
  const rescueDown=coopStarting&&coop?.snapshot&&!hiddenLocker?findReviveTarget(s,coop.snapshot.players,interactionBlocks,coop.snapshot.you,rescueMe?.reviveTarget):null;
- if(coopStarting)updateRescueMarkers(s,eye,rescueDown,rescueMe);
+ if(coopStarting){updateRescueMarkers(s,eye,rescueDown,rescueMe);updateMacroMarkers(now);}
  if(s.showTraversal||document.querySelector('#traversal-debug'))drawTraversalDebug(s,worlds[0].blocks,renderer,pose,eye,view);
  const mark=$('#waypoint'),p=$('#prompt'),brackets=$('#target-brackets');
  let msg=s.climbHint>s.elapsed?'높은 선반에 오르려면 E로 상자를 내려놓으세요.':'';brackets.hidden=true;mark.hidden=true;
@@ -544,50 +543,13 @@ function frame(now){if(mode!=='game')return;const rawDt=Math.max(0,(now-last)/10
  if(!coopStarting&&finishAt!==null&&s.elapsed>=finishAt){finishAt=null;complete();return;}
  raf=requestAnimationFrame(frame);
 }
-function renderTeamChat(){
- const panel=$('#team-chat');if(!panel)return;panel.hidden=!teamChat.room;if(panel.hidden)return;
- panel.classList.toggle('chat-open',chatOpen);panel.classList.toggle('chat-recent',chatRecent&&!chatOpen);
- const list=$('#team-chat-lines'),form=$('#team-chat-form'),notice=$('#team-chat-notice');
- form.hidden=!chatOpen;notice.textContent=teamChat.status||'Enter · 팀 채팅';
- const messages=chatOpen?teamChat.messages:chatRecent?teamChat.messages.slice(-4):[];
- const signature=messages.map(m=>m.seq).join(',');
- if(list.dataset.signature!==signature){
-  list.dataset.signature=signature;list.replaceChildren(...messages.map(m=>{const line=document.createElement('div'),name=document.createElement('b'),text=document.createElement('span');name.textContent=m.name+(m.player===teamChat.you?' (나)':'')+' : ';text.textContent=m.text;line.classList.toggle('chat-self',m.player===teamChat.you);line.append(name,text);return line;}));list.scrollTop=list.scrollHeight;
- }
- list.hidden=!chatOpen&&!messages.length;$('#team-chat-send').disabled=teamChat.sending||teamChat.disabled;
-}
-function openTeamChat(){
- if(chatOpen||mode!=='game'||!coopStarting||!teamChat.room||teamChat.disabled)return false;
- chatOpen=true;chatComposing=false;chatCompositionEnd=-1e6;chatHeldKeys.clear();releaseGameInput();renderTeamChat();
- if(document.pointerLockElement===canvas)document.exitPointerLock();
- $('#team-chat-input').focus({preventScroll:true});return true;
-}
-function closeTeamChat(relock=true){
- if(!chatOpen)return;chatOpen=false;chatComposing=false;renderTeamChat();
- if(relock&&mode==='game'&&!session?.failed){canvas.focus({preventScroll:true});lock();}
- else $('#team-chat-input').blur();
-}
-function resetTeamChat(){closeTeamChat(false);chatHeldKeys.clear();chatRecent=false;clearTimeout(chatHideTimer);chatPendingText=null;teamChat.stop();$('#team-chat-input').value='';}
-function submitTeamChat(){
- const field=$('#team-chat-input'),text=field.value.trim();
- if(!chatOpen||chatComposing||performance.now()-chatCompositionEnd<85||teamChat.sending||teamChat.disabled)return;if(!text){closeTeamChat();return;}if(Array.from(text).length>100){teamChat.status='메시지는 100자 이내로 입력하세요.';renderTeamChat();return;}
- const generation=teamChat.generation;chatPendingText=text;closeTeamChat();
- teamChat.send(text).then(ok=>{if(generation===teamChat.generation&&ok&&field.value.trim()===text)field.value='';if(generation===teamChat.generation)chatPendingText=null;});
-}
-$('#team-chat-form').addEventListener('submit',e=>{e.preventDefault();submitTeamChat();});
-$('#team-chat-input').addEventListener('compositionstart',()=>chatComposing=true);
-$('#team-chat-input').addEventListener('compositionend',()=>{chatComposing=false;chatCompositionEnd=performance.now();});
+function resetTeamChat(){macroOverlay.clear();$('#team-macro-hint').hidden=true;}
+function closeTeamChat(){}
+function updateMacroMarkers(now){const snap=coop?.snapshot;macroOverlay.update(snap,snap?.netReceived??now,renderer,p=>remoteAt(coop?.remoteTracks.get(p.id),now,true)??p,now);}
 document.addEventListener('keydown',e=>{
- if(chatOpen){
-  if(e.code&&e.code!=='Enter'&&e.code!=='Escape')chatHeldKeys.add(e.code);
-  if(chatCompositionKey(e,chatComposing,chatCompositionEnd))return;
-  if(e.code==='Tab'){e.preventDefault();const field=$('#team-chat-input'),button=$('#team-chat-send');if(document.activeElement===field&&!button.disabled)button.focus();else field.focus();return;}
-  if(e.code==='Escape'){e.preventDefault();closeTeamChat();return;}
-  if(e.code==='Enter'){e.preventDefault();if(!e.repeat)submitTeamChat();return;}
-  return;
+ if(mode==='game'&&coopStarting&&coop?.snapshot?.phase==='playing'&&!e.ctrlKey&&!e.altKey&&!e.metaKey&&!document.hidden&&document.hasFocus()){
+  const id=macroId(e.code);if(id>=0){e.preventDefault();if(!e.repeat&&coop.macro(id))say(MACROS[id],1.5);return;}
  }
- if(chatHeldKeys.has(e.code)){if(e.repeat){e.preventDefault();return;}chatHeldKeys.delete(e.code);}
- if(mode==='game'&&coopStarting&&e.code==='Enter'&&!e.repeat&&teamChat.room&&!teamChat.disabled){e.preventDefault();openTeamChat();return;}
  if(e.code==='Enter'&&!$('#modal').hidden&&pane==='coop'&&!coop&&document.activeElement?.id==='coop-nickname'){e.preventDefault();if(selectedServer)coopConnect(selectedServer);return;}
  if(e.code==='Escape'){if(e.repeat)return;e.preventDefault();if(mode==='game'){pauseShift();}else if(mode==='loading'&&coopAwaitingStart){toMenu();}else if(!$('#modal').hidden){closePane();}return;}
  if(mode==='game'&&blockGameplayShortcut(e)){e.preventDefault();e.stopPropagation();return;}
@@ -600,7 +562,7 @@ document.addEventListener('keydown',e=>{
  if(e.code==='KeyV'){e.preventDefault();if(!e.repeat){session.slideRequested=true;if(coopStarting&&coop)coop.command('slide');}return;}
  if(e.code==='KeyF'){e.preventDefault();if(!e.repeat&&!keys.has('KeyF')&&session&&!session.failed){keys.add('KeyF');quickTurn();}return;}
  if(e.code==='KeyQ'&&!e.repeat){if(coopStarting&&coop){coop.command('torch');return;}if(session.handAction){session.restoreTorch=!session.restoreTorch;return;}if(toggleFlashlight(session)){session.pendingUse=false;session.restoreTorch=false;beep(180,.055,'triangle',.025);}else say('상자를 집거나 내려놓는 동안에는 장비 전환을 할 수 없습니다.',2);return;}if(e.code==='KeyE'&&!e.repeat){if(coopStarting&&coop){keys.add('KeyE');coop.inputChanged();}use();return;}if(e.code==='Space'&&!e.repeat){jump=true;if(coopStarting&&coop)coop.command('jump');}const changed=!keys.has(e.code);keys.add(e.code);if(changed&&coopStarting&&coop&&['KeyW','KeyA','KeyS','KeyD','KeyC','ShiftLeft','ShiftRight','Space'].includes(e.code))coop.inputChanged();
-});document.addEventListener('keyup',e=>{chatHeldKeys.delete(e.code);const changed=keys.delete(e.code);if(changed&&e.code!=='KeyF'&&coopStarting&&coop)coop.inputChanged();});
+});document.addEventListener('keyup',e=>{const changed=keys.delete(e.code);if(changed&&e.code!=='KeyF'&&coopStarting&&coop)coop.inputChanged();});
 canvas.addEventListener('wheel',e=>{if(mode==='game'&&!chatOpen){e.preventDefault();if(session?.failed){switchSpectator(e.deltaY>0?1:-1);return;}jump=true;if(coopStarting&&coop)coop.command('jump');}},{passive:false});
 function quickTurn(){
  const s=session;s.yaw=Math.atan2(Math.sin(s.yaw+Math.PI),Math.cos(s.yaw+Math.PI));
