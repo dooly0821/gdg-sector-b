@@ -1,4 +1,4 @@
-import {MACROS,macroId,createMacroOverlay} from './team-macro.js';
+import {macroText,macroId,createMacroOverlay,mountMacroSettings,refreshMacroHint} from './team-macro.js';
 import {activeSignal,signalPower,signalRainbow,renderSignalFeedback,clearSignalFeedback} from './signal-feedback.js';
 import {warningList,warningLabel,acknowledgeWarnings} from './threat-warning.js';
 import {powerTarget,toggleZone,emitSignal,signalReady,zonePowers,zonePower,pruneSignals} from './facility-actions.js';
@@ -11,7 +11,7 @@ import {sectorName,clock,telemetry,progressBar,decorateManual,updateHud} from '.
 import {normalizeNickname,escapeNickname} from './nickname.js';
 import {progressRequest,deviceKey} from './progress.js?v=20261203-access-repair';
 import {PUBLIC_SERVERS,serverName} from './public-servers.js';
-import {CoopClient,peerLayers,applyCoopSnapshot,interpolateCoopHaunt,advanceCoopPrediction,coopRenderPosition} from './multiplayer.js?v=20261204-team-macro';
+import {CoopClient,peerLayers,applyCoopSnapshot,interpolateCoopHaunt,advanceCoopPrediction,coopRenderPosition} from './multiplayer.js?v=20261204-custom-macro';
 import {REVIVE_SECONDS,findReviveTarget,reviveGauge} from './revive.js';
 import {spectatorTarget,spectatorCamera,rescueLayers} from './spectator.js';
 import {remoteAt} from './net-smoothing.js';
@@ -31,7 +31,7 @@ const COOP_START_MOVE_KEYS=new Set(['KeyW','KeyA','KeyS','KeyD','ShiftLeft','Shi
 const $=s=>document.querySelector(s),canvas=$('#world'),keys=new Set(),icon=i=>'<svg aria-hidden="true"><use href="#i-'+i+'"/></svg>';
 let coop=null,soloSession=null,coopStarting=false,coopEnding=false,coopAwaitingStart=false,coopEventSeq=0,coopError='',coopBusy=false;
 let spectateId=null,spectateCamera=null;
-const macroOverlay=createMacroOverlay(document.querySelector('#team-macro-markers'));
+const macroOverlay=createMacroOverlay(document.querySelector('#team-macro-markers'));refreshMacroHint($('#team-macro-hint'));
 let coopListTimer=null,coopListGeneration=0,coopListBusy=false,coopNickname='',selectedServer=null,visibleServers=[];
 try{coopNickname=localStorage.getItem('gdg.nickname')??'';}catch{}
 let mode='menu',pane='',session=null,renderer,worlds,setupPromise,raf,last=0,drag=false,grabbing=false,lookReady=0,radioUntil=0,jump=false,accumulator=0;
@@ -262,6 +262,7 @@ function openPane(name){
  const toggle=(k,l)=>'<div class="row"><span>'+l+'</span><button class="toggle '+(settings[k]?'on':'')+'" data-toggle="'+k+'">'+(settings[k]?'켜기':'끄기')+'</button></div>';
  const range=(id,label,val,min,max,step,display)=>'<label class="row setting-range"><span>'+label+'</span><input id="'+id+'" type="range" min="'+min+'" max="'+max+'" step="'+step+'" value="'+val+'"><output id="'+id+'Val">'+display+'</output></label>';
  panel(name,'<div class="settings-grid"><section class="gdg-section"><h3>'+icon('screen')+' 그래픽</h3><small>그래픽 품질</small><div class="presets">'+['HIGH','BALANCED','PERFORMANCE'].map(q=>'<button class="preset '+(q===settings.quality?'active':'')+'" data-quality="'+q+'">'+({HIGH:'높음',BALANCED:'균형',PERFORMANCE:'성능'}[q])+'</button>').join('')+'</div>'+range('brightness','밝기',settings.brightness,.65,1.45,.05,Math.round(settings.brightness*100)+'%')+range('scale','렌더 해상도',settings.scale,.55,1,.05,Math.round(settings.scale*100)+'%')+'</section><section class="gdg-section"><h3>'+icon('sound')+' 오디오</h3>'+range('volume','전체 음량',settings.volume,0,1,.05,Math.round(settings.volume*100)+'%')+toggle('audio','게임 소리')+'</section><section class="gdg-section"><h3>'+icon('pad')+' 조작</h3>'+range('sens','마우스 감도',settings.sensitivity,.4,1.8,.1,settings.sensitivity.toFixed(1)+'×')+toggle('invert','상하 시점 반전')+'</section><section class="gdg-section"><h3>'+icon('gear')+' 게임</h3>'+toggle('motion','걸을 때 시점 흔들림')+toggle('hints','조작 힌트 / 미니맵')+'<p>설정값은 즉시 적용되며 이 브라우저에 저장됩니다.</p></section></div><div class="panel-actions">'+action('back','적용 및 뒤로',true)+'</div>','설정','SECTOR B / 환경 설정');
+ const macroSection=document.createElement('section');macroSection.className='gdg-section';$('#paneBody .settings-grid').append(macroSection);mountMacroSettings(macroSection,()=>refreshMacroHint($('#team-macro-hint')));
  }
  if(name==='pause'){
  const n=deliveryCount(session),t=telemetry(session,!!closedLocker(session));
@@ -547,7 +548,7 @@ function resetTeamMacros(){macroOverlay.clear();$('#team-macro-hint').hidden=tru
 function updateMacroMarkers(now){const snap=coop?.snapshot;macroOverlay.update(snap,snap?.netReceived??now,renderer,p=>remoteAt(coop?.remoteTracks.get(p.id),now,true)??p,now);}
 document.addEventListener('keydown',e=>{
  if(mode==='game'&&coopStarting&&coop?.snapshot?.phase==='playing'&&!e.ctrlKey&&!e.altKey&&!e.metaKey&&!document.hidden&&document.hasFocus()){
-  const id=macroId(e.code);if(id>=0){e.preventDefault();if(!e.repeat&&coop.macro(id))say(MACROS[id],1.5);return;}
+  const id=macroId(e.code);if(id>=0){e.preventDefault();if(!e.repeat&&coop.macro(id))say(macroText(id),1.5);return;}
  }
  if(e.code==='Enter'&&!$('#modal').hidden&&pane==='coop'&&!coop&&document.activeElement?.id==='coop-nickname'){e.preventDefault();if(selectedServer)coopConnect(selectedServer);return;}
  if(e.code==='Escape'){if(e.repeat)return;e.preventDefault();if(mode==='game'){pauseShift();}else if(mode==='loading'&&coopAwaitingStart){toMenu();}else if(!$('#modal').hidden){closePane();}return;}
