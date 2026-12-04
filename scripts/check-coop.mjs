@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import {createRoom,operateRoom,snapshot,serializeRoom,tickRoom,roomRetentionSeconds,ROOM_TTL} from '../server/room-core.js';
 import {teamDifficulty} from '../dist/haunt.js';
-for(const phase of ['lobby','loading','playing','failed','complete'])assert.equal(roomRetentionSeconds({phase}),900);
-assert.equal(roomRetentionSeconds({phase:'closed'}),120);
-assert.equal(roomRetentionSeconds({phase:'sector-x'}),ROOM_TTL);
+for(const phase of ['lobby','loading','playing','failed','complete'])assert.equal(roomRetentionSeconds({phase}),300);
+assert.equal(roomRetentionSeconds({phase:'closed'}),0);
+assert.equal(roomRetentionSeconds({phase:'sector-x'}),300);
 assert.equal(roomRetentionSeconds({phase:'unknown'}),ROOM_TTL);
 const t0=100000,{room,player:a}=createRoom('ABC234',t0);
 const b=operateRoom(room,{op:'join'},t0+10);const pb=Object.values(room.players).find(p=>p.token===b.token);
