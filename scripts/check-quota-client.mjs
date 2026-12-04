@@ -1,0 +1,11 @@
+import assert from 'node:assert/strict';
+import {CoopClient,quotaBlocked} from '../dist/multiplayer.js';
+const fail=Object.assign(new Error('Storage'),{status:503,storageIssue:'request-quota'});
+globalThis.fetch=async()=>new Response(JSON.stringify({error:'Storage',storageIssue:'request-quota'}),{status:503});
+const c=new CoopClient();await assert.rejects(c.request('list'),quotaBlocked);
+let notified=0;c.onError=()=>notified++;c.running=true;c.snapshot={phase:'playing',players:[{},{}]};
+c.poll();clearTimeout(c.timer);await c.runPoll();clearTimeout(c.timer);
+assert(c.retryNotBefore-performance.now()>14000);assert(c.running);assert.equal(notified,1);
+c.request=async()=>{throw fail;};await c.action('start');assert.equal(c.pendingAction,null);
+assert(c.retryNotBefore-performance.now()>14000);assert.equal(notified,2);
+console.log('PASS quota metadata, active-room backoff, and no automatic retry of start during quota outage');
