@@ -31,9 +31,13 @@ try{
   await page.locator('#introEnter').waitFor({state:'visible',timeout:120000});
   await page.locator('#introEnter').click();
   await page.waitForFunction(()=>document.pointerLockElement?.tagName==='CANVAS',null,{timeout:25000});
-  for(const [prompt,status] of [['화물 집기 완료','운반 중'],['화물 내려놓기 완료','빈손'],['화물 집기 완료','운반 중']]){
+  await page.waitForFunction(()=>document.querySelector('#prompt').textContent.includes('E · 화물 집기'),null,{timeout:20000});
+  for(const [action,status] of [['pick up','운반 중'],['drop','빈손'],['pick up again','운반 중']]){
    await page.keyboard.press('KeyE',{delay:90});
-   await page.waitForFunction(([prompt,status])=>document.querySelector('#prompt').textContent.includes(prompt)&&document.querySelector('#cargoStatus').textContent.includes(status),[prompt,status],{timeout:15000});
+   // The ACK toast can expire before a throttled WebGL frame. Check the
+   // lasting carry state, not the brief toast.
+   try{await page.waitForFunction(status=>document.querySelector('#cargoStatus').textContent.includes(status),status,{timeout:15000});}
+   catch(error){const state=await page.locator('#prompt').textContent();throw new Error((coop?'Co-op':'Solo')+' '+action+' did not update cargo: '+state+'; '+errors.join('; '),{cause:error});}
   }
   assert.equal(errors.length,0,errors.join('\n'));
   console.log('PASS WebGL '+(coop?'four player room':'single player')+' with E pickup, drop and re-pick via the real game page');
