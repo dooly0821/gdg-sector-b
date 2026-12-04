@@ -31,8 +31,11 @@ try{
   await page.locator('#introEnter').waitFor({state:'visible',timeout:120000});
   await page.locator('#introEnter').click();
   await page.waitForFunction(()=>document.pointerLockElement?.tagName==='CANVAS',null,{timeout:25000});
-  await page.waitForFunction(()=>document.querySelector('#prompt').textContent.includes('E · 화물 집기'),null,{timeout:20000});
-  for(const [action,status] of [['pick up','운반 중'],['drop','빈손'],['pick up again','운반 중']]){
+  for(const [action,ready,status] of [['pick up','E · 화물 집기','운반 중'],['drop','E · 화물 내려놓기','빈손'],['pick up again','E · 화물 집기','운반 중']]){
+   // Let the prior authoritative reply settle. The game intentionally expires
+   // E edges during long render/network holds; do not press while held.
+   await page.waitForFunction(({ready,coop})=>document.querySelector('#prompt').textContent===ready&&
+     (!coop||document.body.classList.contains('playingX')),{ready,coop},{timeout:25000});
    await page.keyboard.press('KeyE',{delay:90});
    // The ACK toast can expire before a throttled WebGL frame. Check the
    // lasting carry state, not the brief toast.
