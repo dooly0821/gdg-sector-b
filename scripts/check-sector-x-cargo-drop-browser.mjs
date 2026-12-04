@@ -12,6 +12,7 @@ try{
  for(const coop of [false,true]){
   const page=await browser.newPage({viewport:{width:560,height:410}}),errors=[];
   page.on('pageerror',e=>errors.push(e.message));
+  if(!coop)await page.route('**/api/profile',route=>route.fulfill({json:{hellUnlocked:true}}));
   if(coop){
    const start=Date.now(),{room,player:host}=createXRoom('LOCALQA1',start,'HostQA',7);
    for(let i=1;i<4;i++)operateXRoom(room,{op:'join',nickname:'PeerQA'+i},start);
