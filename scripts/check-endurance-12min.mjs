@@ -61,7 +61,7 @@ if(test==='motion'){
  q.hauntDirector.delay=1e8;q.haunt=[];
  const locals=[],clients=[];for(const p of players){const c=new CoopClient();c.enableMotion=true;const snap=snapshot(room,p);snap.netReceived=now;snap.netSample=now;snap.netRtt=120;c.accept({snapshot:snap});const local={...p.state};applyCoopSnapshot(local,snap,true);locals.push(local);clients.push(c);}
  let maxError=0,maxWarp=0,maxPending=0,hard=0,missed=0,vertical=0,dup=0,maxAckLag=0,backlogRecovered=0,maxCorrection=0,cameraChanges=0;
- for(let frame=1;frame<=43200;frame++){
+ for(let frame=1;frame<=72000;frame++){
   for(let i=0;i<count;i++){
    const s=locals[i],c=clients[i],phase=Math.floor((frame+i*43)/90)%8,keys=new Set([['KeyW','ShiftLeft'],['KeyD'],['KeyS'],['KeyA'],['KeyW','ShiftLeft'],['KeyC','KeyW'],[],['KeyW']][phase]);
    const yaw=(i*.7+Math.floor(frame/180)*.83)%(Math.PI*2),pitch=0,jump=frame%120===45,slide=frame%240===100;
@@ -79,7 +79,7 @@ if(test==='motion'){
   }
   if(frame%600===0){health();console.log('MOTION_PROGRESS '+JSON.stringify({seconds:frame/60,maxError,maxWarp,vertical,maxPending,missed,hard,maxBytes}));}
  }
- console.log('MOTION_RESULT '+JSON.stringify({seconds:720,calls,simElapsed:q.elapsed,maxError,maxWarp,vertical,maxPending,missed,hard,dup,maxAckLag,backlogRecovered,maxCorrection,cameraChanges,maxBytes,baselineBytes,maxTick,peakHeap,realSeconds:(performance.now()-start)/1000}));assert(maxWarp<=.26);assert(vertical<=PHYSICS.stepHeight+Math.sqrt(2*PHYSICS.gravity*(PHYSICS.jumpHeight+PHYSICS.hopHeightBonus))/60+.006,'step plus jump vertical bound');assert.equal(backlogRecovered,12*count);assert.equal(cameraChanges,0);assert.equal(hard,0);assert(maxCorrection<.001);assert(clients.every(c=>c.motionFrames.length===0));assert(maxError<.001);
+ console.log('MOTION_RESULT '+JSON.stringify({seconds:1200,calls,simElapsed:q.elapsed,maxError,maxWarp,vertical,maxPending,missed,hard,dup,maxAckLag,backlogRecovered,maxCorrection,cameraChanges,maxBytes,baselineBytes,maxTick,peakHeap,realSeconds:(performance.now()-start)/1000}));assert(maxWarp<=.26);assert(vertical<=PHYSICS.stepHeight+Math.sqrt(2*PHYSICS.gravity*(PHYSICS.jumpHeight+PHYSICS.hopHeightBonus))/60+.006,'step plus jump vertical bound');assert.equal(backlogRecovered,20*count);assert.equal(cameraChanges,0);assert.equal(hard,0);assert(maxCorrection<.001);assert(clients.every(c=>c.motionFrames.length===0));assert(maxError<.001);
 }
 if(test==='clock'){
  // One virtual hour of server time with three connected stationary workers.
