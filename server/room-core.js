@@ -15,15 +15,8 @@ import {advanceLockers,lockerDoorBlocks,lockerTarget,useLocker,insideLocker,clos
 import {nearbyBlocks,traceBox} from '../dist/contact.js';
 import {updateHaunt,teamDifficulty} from '../dist/haunt.js';
 import {spawnCadence} from '../dist/haunt-tactics.js';
-export const ROOM_TTL=7200,MAX_PLAYERS=4;
-// Ordinary rooms expire after 15 idle minutes, well beyond every reconnect
-// window. Closed rooms retain a short tombstone. Sector X handoffs and unknown
-// phases keep the legacy TTL for compatibility.
-export function roomRetentionSeconds(room){
- if(room?.phase==='closed')return 120;
- if(['lobby','loading','playing','failed','complete'].includes(room?.phase))return 900;
- return ROOM_TTL;
-}
+export {ROOM_TTL,roomRetentionSeconds} from './room-retention.js';
+export const MAX_PLAYERS=4;
 const keysAllowed=new Set(['KeyW','KeyA','KeyS','KeyD','KeyC','ShiftLeft','ShiftRight','Space','KeyE']);
 const alphabet='ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const rand=(n=18)=>randomBytes(n).toString('hex');
