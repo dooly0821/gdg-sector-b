@@ -31,3 +31,12 @@ rememberSweep(actor,point);assert.notDeepEqual(hellSweep(actor,nav,body,center,b
 const blocked=indexBlocks([[1,4,1.5,12,0,3]]);
 const avoid=hellSweep(actor,blocked,body,center,bounds);assert.ok(avoid&&segmentFree(blocked,[actor.x,actor.z],avoid,body,.025)&&avoid[0]<1);
 console.log('PASS: Hell only, solo and 2–4 player spawn delay -10% nominal rate; stronger four ghost profiles, wall-safe lead, bounded memory and distinct reachable sweeps');
+const {createRoom,operateRoom}=await import('../server/room-core.js');
+for (const level of ['easy','normal','hard','hell']) for (const count of [2,3,4]){
+ const now=123400,{room,player}=createRoom('QAHELL',now);
+ for(let i=1;i<count;i++)operateRoom(room,{op:'join'},now);
+ operateRoom(room,{op:'start',token:player.token,level},now);
+ const base={easy:25,normal:9,hard:7.2,hell:7.02}[level];
+ assert.ok(Math.abs(room.shared.hauntDirector.delay-(level==='hell'?base/.9:base))<1e-10);
+}
+console.log('PASS: all 12 standard co-op opening timers, including Hell multiplayer rate');

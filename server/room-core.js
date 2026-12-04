@@ -14,6 +14,7 @@ import {beginHandling,advanceHandling,toggleFlashlight,updateViewmodel} from '..
 import {advanceLockers,lockerDoorBlocks,lockerTarget,useLocker,insideLocker,closedLocker,LOCKERS} from '../dist/lockers.js';
 import {nearbyBlocks,traceBox} from '../dist/contact.js';
 import {updateHaunt,teamDifficulty} from '../dist/haunt.js';
+import {spawnCadence} from '../dist/haunt-tactics.js';
 export const ROOM_TTL=7200,MAX_PLAYERS=4;
 const keysAllowed=new Set(['KeyW','KeyA','KeyS','KeyD','KeyC','ShiftLeft','ShiftRight','Space','KeyE']);
 const alphabet='ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -206,7 +207,7 @@ export function tickRoom(room,now=Date.now()){
   for(const p of active){const s=attach(room,p);s.teamView=forward(s);}
   const anchor=active[0].state;Object.assign(q,{x:anchor.x,y:anchor.y,z:anchor.z,bodyHeight:anchor.bodyHeight,flashAmount:anchor.flashAmount,grounded:anchor.grounded});
   q.teamPlayers=active.map(p=>p.state);q.hauntSounds=[];
-  updateHaunt(q,blocks,forward(anchor),dt);
+  updateHaunt(q,blocks,anchor.teamView,dt);
   for(const e of q.hauntSounds)pushEvent(room,{type:'haunt',...e});
   delete q.teamPlayers;
   for(const p of active){if(p.state.failed){p.state.threatWarnings={};p.state.slideTime=0;p.state.slideExit=0;p.state.slideRequested=false;p.state.restoreTorch=false;p.reviveProgress=0;p.reviveTarget=null;p.input.keys=[];p.reviveHeld=false;p.jump=false;dropOwned(room,p);pushEvent(room,{type:'capture',player:p.id,kind:p.state.capturedBy});}detach(p);}
@@ -234,7 +235,7 @@ export function operateRoom(room,body,now=Date.now()){
  now=Math.max(now,room.lastTick??now);p.lastSeen=now;tickRoom(room,now);room.updatedAt=now;
  if(op==='leave'){removePlayer(room,p);return {left:true};}
  if(op==='difficulty'){check(p.id===room.host,'방장만 난이도를 변경할 수 있습니다.',403);check(room.phase==='lobby','근무 시작 후에는 난이도를 바꿀 수 없습니다.',409);check(typeof body.level==='string'&&Object.hasOwn(DIFFICULTIES,body.level),'잘못된 난이도입니다.');room.requestedDifficulty=body.level;room.sectorXSelected=null;}
- else if(op==='start'){check(p.id===room.host,'방장만 근무를 시작할 수 있습니다.',403);check(room.phase==='lobby','이미 근무 준비 중입니다.',409);const count=Object.keys(room.players).length;check(count>=2,'최소 2명이 입장해야 합니다.',409);if(body.level!==undefined){check(typeof body.level==='string'&&Object.hasOwn(DIFFICULTIES,body.level),'잘못된 난이도입니다.');room.requestedDifficulty=body.level;}const q=room.shared,level=effectiveDifficulty(room.requestedDifficulty,count),total=cargoQuota(count);q.startCount=count;q.layoutRevision=room.layoutRevision??1;q.difficultyLevel=level;q.cargo=randomCargo(Math.random,total,level);q.states=Array(total).fill('AVAILABLE');q.cargoDeadlines={};q.parked={};q.deliveryOrder=[];q.deliveryBays={};q.shiftEvents=createShiftEvents(Math.random,level);q.powerZones={};q.signals={};q.hauntDirector={delay:level==='easy'?25:Math.max(5,9*DIFFICULTIES[level].interval),bag:[]};room.phase='loading';room.lastTick=now;room.simDebt=0;room.fraction=0;}
+ else if(op==='start'){check(p.id===room.host,'방장만 근무를 시작할 수 있습니다.',403);check(room.phase==='lobby','이미 근무 준비 중입니다.',409);const count=Object.keys(room.players).length;check(count>=2,'최소 2명이 입장해야 합니다.',409);if(body.level!==undefined){check(typeof body.level==='string'&&Object.hasOwn(DIFFICULTIES,body.level),'잘못된 난이도입니다.');room.requestedDifficulty=body.level;}const q=room.shared,level=effectiveDifficulty(room.requestedDifficulty,count),total=cargoQuota(count);q.startCount=count;q.layoutRevision=room.layoutRevision??1;q.difficultyLevel=level;q.cargo=randomCargo(Math.random,total,level);q.states=Array(total).fill('AVAILABLE');q.cargoDeadlines={};q.parked={};q.deliveryOrder=[];q.deliveryBays={};q.shiftEvents=createShiftEvents(Math.random,level);q.powerZones={};q.signals={};q.hauntDirector={delay:level==='easy'?25:spawnCadence(Math.max(5,9*DIFFICULTIES[level].interval),level),bag:[]};room.phase='loading';room.lastTick=now;room.simDebt=0;room.fraction=0;}
  else if(op==='ready'){check(['loading','playing'].includes(room.phase),'아직 근무를 시작하지 않았습니다.',409);p.ready=true;canStart(room,now);}
  else if(op==='sync'){
   if(room.phase==='playing'&&!p.state.failed){
