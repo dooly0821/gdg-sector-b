@@ -16,25 +16,37 @@ function reason(raw,fallback){
  return fallback;
 }
 const wait=ms=>new Promise(r=>setTimeout(r,ms));
-export async function redisREST({url,token},command,{timeout,fetcher=fetch,sleep=wait}){
+// A provider quota rejection is not transient CAS contention. Suppress bursts
+// per database in this warm instance; never fabricate a successful response.
+const quotaCooldown=new Map();
+const cooldownMs={'request-quota':2000,'bandwidth-quota':2000,'rate-limited':1000};
+function rejected(endpoint,issue,clock,message){
+ const delay=cooldownMs[issue];
+ if(delay){quotaCooldown.delete(endpoint);quotaCooldown.set(endpoint,{issue,until:clock()+delay});while(quotaCooldown.size>64)quotaCooldown.delete(quotaCooldown.keys().next().value);}
+ return new RedisRestError(message,issue);
+}
+export async function redisREST({url,token},command,{timeout,fetcher=fetch,sleep=wait,clock=Date.now}){
+ const endpoint=url.replace(/\/$/,'');
+ const cooldown=quotaCooldown.get(endpoint);
+ if(cooldown&&clock()<cooldown.until)throw new RedisRestError('협동 저장 서버 요청 한도 복구 대기 중입니다.',cooldown.issue);
+ if(cooldown)quotaCooldown.delete(endpoint);
  const signal=AbortSignal.timeout(timeout),safe=reader.has(command[0]);
  const options={method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:JSON.stringify(command),signal};
  for(let attempt=0;attempt<2;attempt++){
   let res;
-  try{res=await fetcher(url.replace(/\/$/,''),options);}
+  try{res=await fetcher(endpoint,options);}
   catch{throw new RedisRestError('협동 저장 서버에 연결하지 못했습니다.',signal.aborted?'timeout':'connection');}
   if(!res.ok){
-   const code=res.status;
-   if(safe&&!attempt&&!signal.aborted&&temporary.has(code)&&!res.headers.get('retry-after')){
-    await res.body?.cancel().catch(()=>{});
+   const code=res.status;let issue=classify(code);
+   try{issue=reason((await res.json())?.error,issue);}catch{}
+   if(safe&&!attempt&&!signal.aborted&&issue==='upstream-unavailable'&&temporary.has(code)&&!res.headers.get('retry-after')){
     await sleep(55+Math.floor(Math.random()*65));
     if(!signal.aborted)continue;
    }
-   let issue=classify(code);if(code===400||code===403||code===402){try{issue=reason((await res.json())?.error,issue);}catch{}}
-   throw new RedisRestError('협동 저장 서버 연결에 실패했습니다.',issue);
+   throw rejected(endpoint,issue,clock,'협동 저장 서버 연결에 실패했습니다.');
   }
   let data;try{data=await res.json();}catch{throw new RedisRestError('협동 저장 서버 응답이 올바르지 않습니다.','invalid-response');}
-  if(!data||data.error||!Object.hasOwn(data,'result'))throw new RedisRestError('협동 저장 서버 처리 오류입니다.',reason(data?.error,'command-rejected'));
+  if(!data||data.error||!Object.hasOwn(data,'result'))throw rejected(endpoint,reason(data?.error,'command-rejected'),clock,'협동 저장 서버 처리 오류입니다.');
   return data.result;
  }
 }
