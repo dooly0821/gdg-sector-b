@@ -34,3 +34,47 @@ export function respawnXCargo(stock,c,elapsed,blocks,seed){
  const gen=(c.generation??0)+1,point=pick(stock,blocks,seed,c.id,gen,c.y,c);
  if(point)Object.assign(c,point);c.generation=gen;c.ready=elapsed+10;
 }
+
+// A stock slot remains reserved while its parcel is carried or on the floor.
+export const X_CARGO_HELD=Number.MAX_SAFE_INTEGER;
+export function xCargoTarget(stock,s,elapsed){
+ let best=null,dist=4;
+ for(const c of stock){
+  if(c.ready>elapsed||Math.abs(s.y-c.y)>=.65)continue;
+  const d=(s.x-c.x)**2+(s.z-c.z)**2;
+  if(d<dist){dist=d;best=c;}
+ }
+ return best;
+}
+export function takeXCargo(c,elapsed){
+ c.home??={x:c.x,y:c.y,z:c.z,pickedAt:elapsed};
+ c.ready=X_CARGO_HELD;
+ return c.id;
+}
+export function placeXCargo(stock,id,s,elapsed,blocks,doors=[]){
+ const c=stock.find(p=>p.id===id&&p.ready===X_CARGO_HELD);
+ if(!c||!s.grounded)return false;
+ const sin=Math.sin(s.yaw),cos=Math.cos(s.yaw),radius=.26;
+ // Prefer a spot in front; try nearby alternatives at walls and railings.
+ for(const [forward,side] of [[.95,0],[.64,.45],[.64,-.45],[0,0],[-.65,0]]){
+  const x=s.x-sin*forward+cos*side,z=s.z-cos*forward-sin*side;
+  const support=blocks.find(b=>['floor','deck','stair'].includes(b[6])&&
+   Math.abs(b[5]-s.y)<=.25&&x>=b[0]+radius&&x<=b[2]-radius&&z>=b[1]+.13&&z<=b[3]-.13);
+  if(!support)continue;
+  const y=support[5];
+  if(blocks.some(b=>b[5]>y+.045&&b[4]<y+.72&&x+radius>b[0]&&x-radius<b[2]&&z+radius>b[1]&&z-radius<b[3])||
+     doors.some(b=>b[5]>y+.045&&b[4]<y+.72&&x+radius>b[0]&&x-radius<b[2]&&z+radius>b[1]&&z-radius<b[3])||
+     stock.some(p=>p!==c&&((p.ready<=elapsed&&Math.abs(p.y-y)<.55&&Math.hypot(p.x-x,p.z-z)<.7)||
+      (p.home&&Math.abs(p.home.y-y)<.55&&Math.hypot(p.home.x-x,p.home.z-z)<.7))))continue;
+  Object.assign(c,{x,y,z,ready:elapsed});return true;
+ }
+ return false;
+}
+export function releaseXCargo(stock,id,elapsed,blocks,seed,{delivered=false,hardcore=true}={}){
+ const c=stock.find(p=>p.id===id&&p.ready===X_CARGO_HELD);
+ if(!c?.home)return;
+ const {x,y,z,pickedAt}=c.home;delete c.home;
+ Object.assign(c,{x,y,z,ready:elapsed});
+ if(delivered&&hardcore)respawnXCargo(stock,c,pickedAt,blocks,seed);
+ else if(delivered)c.ready=pickedAt+8;
+}

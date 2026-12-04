@@ -37,9 +37,9 @@ body.introMode #hud,body.introMode #healthHUD,body.introMode #map,body.introMode
 <script type="module">
 import {Renderer} from './sector-x-renderer.js';
 import {sectorXLookDelta} from './sector-x-look.js?v=20261203-aircontrol';
-import {createXCargoStock,respawnXCargo} from './sector-x-cargo-spawn.js';
+import {xCargoTarget} from './sector-x-cargo-spawn.js?v=20261204-drop';
 import {buildParcel} from './viewmodel.js';
-import {cargoWaypoints,drawCargoMarkers,updateCargoGuide,updateWorldCargo} from './sector-x-cargo-nav.js?v=20261203-hardcore';
+import {cargoWaypoints,drawCargoMarkers,updateCargoGuide,updateWorldCargo} from './sector-x-cargo-nav.js?v=20261204-drop';
 import {createSectorXLoading} from './sector-x-loading.js?v=20261203';
 import {sectorXViewmodel} from './sector-x-viewmodel.js';
 import {enterXCoop,hydrateBossPose} from './sector-x-coop-client.js?v=20261204-footing';
@@ -96,19 +96,7 @@ const freightFX=new World(),fxCarton=freightFX.mat('x-falling-freight','#a17a50'
 buildParcel(freightFX,0,-.638,0,1.45);
 const peerWorld=new World(),uniform=peerWorld.mat('x-peer-uniform','#777c48','cloth'),helmet=peerWorld.mat('x-peer-helmet','#ba9c54','paint');peerWorld.box(0,.99,0,.46,.67,.30,uniform);peerWorld.ball(0,1.5,0,.19,.22,.19,helmet);for(const x of [-.14,.14])peerWorld.box(x,.35,0,.19,.70,.22,uniform);
 function fxLayers(){return fallingCargo(encounter).filter(p=>p.x>-42&&p.x<14&&p.z>26&&p.z<100).map(p=>({group:2,prop:true,root:[p.x,p.y,p.z],matrix:new Float32Array([...basis(0,p.yaw,0).flatMap(v=>[...v,0]),p.x,p.y,p.z,1])}));}
-function cargoTarget(){return cargoStock.find(p=>p.ready<=networkElapsed&&Math.abs(s.y-p.y)<.65&&Math.hypot(s.x-p.x,s.z-p.z)<2.0)??null;}
-function advanceDeliveries(n){
- delivered=Math.min(70,Math.max(delivered,n));
- if(delivered>=20&&!boss.motion.active){awakenBoss(boss.motion);redTarget=1;$('#red').textContent='정상 조명 전환';$('#wake').disabled=true;$('#rage').disabled=false;}
-}
-function cargoAction(){
- if(introState!=='done'||encounter.hp<=0||encounter.finished||evolution.active)return false;
- if(xLockerHidden(s,states)||xShelfHidden(s,world.blocks))return false;
- const bay=xDeliveryTarget(s),pickup=cargoTarget();
- if(carrying&&bay){if(delivered===19&&!boss?.parts.length||delivered===49&&!second?.parts.length){notice='보스 모델 로드 실패 · GLB 로드를 확인하세요.';return true;}carrying=null;s.carried=-1;advanceDeliveries(delivered+1);notice='배송 완료 · '+bay.label+' · '+delivered+'/70';return true;}
- if(!carrying&&pickup){carrying=pickup.id;pickup.ready=s.elapsed+8;s.carried=-1;notice='화물 집기 완료 · 전층 모서리 A–D';return true;}
- return false;
-}
+function cargoTarget(){return xCargoTarget(cargoStock,s,networkElapsed);}
 function cargoLayers(showLocal=true){
  const out=[];const box=(x,y,z,scale,yaw)=>{const m=new Float32Array([...basis(0,yaw,0).flatMap(v=>[...v.map(q=>q*scale),0]),x,y,z,1]);return {group:2,prop:true,cargoGlow:1,root:[x,y,z],matrix:m};};
  for(const p of cargoStock)if(p.ready<=networkElapsed)out.push(box(p.x,p.y+.38,p.z,.52,0));
@@ -207,7 +195,7 @@ function frame(now){
  $('#deliveryValue').textContent=delivered+' / 70';$('#deliveryFill').style.width=Math.min(100,delivered/70*100)+'%';$('#deliveryState').textContent=carrying?'운반 중 · 가까운 배송 구역':'전층 A–D 배송';
  $('#bossHUD').hidden=phase===0||encounter.finished||encounter.hp<=0;$('#rageFill').style.width=phase*25+'%';$('#rageLabel').textContent='분노 단계 '+(['','I','II','III','IV'][phase])+(phase>=3?' · 각성체':' · 검수관');$('#impactText').textContent=effect?effect.name+' · '+(effect.age<effect.knockTime?'충격 / ':'')+(effect.age<effect.slowTime?'이동 둔화 ':'')+(effect.age<effect.sprintTime?'달리기 제한':'') : '';
  const a=encounter.attack;$('#combat').textContent='HP '+encounter.hp+' / 100 · '+(encounter.hp<=0?'임무 실패 — 입구 복귀로 재시작':encounter.finished?'배송 완료 · 생존 성공':evolution.active?'2차 각성 중 — 공격 중지':a?(a.stage==='warn'?'⚠ 경고: ':a.stage==='active'?'공격 중: ':'회복: ')+a.name+(a.stage==='warn'?' · '+Math.max(0,a.warn-(encounter.time-a.start)).toFixed(1)+'초':''):'다음 공격 대기')+(encounter.hits?' · 최근 피격: '+encounter.lastHit:'');
- const target=xLockerTarget(s),bay=xDeliveryTarget(s),pickup=cargoTarget();$('#cargoStatus').textContent='배송 '+delivered+'/70 · '+(carrying?'운반 중 · 전층 모서리 A–D':'빈손 · 황색 화물 표시');$('#prompt').textContent=now<noticeUntil?notice:carrying&&bay?'E · 화물 배송 '+bay.label:!carrying&&pickup&&!hidden?'E · 화물 집기':target?'E · 캐비넷 '+target.id+'번':hidden?'은신 중':'';}
+ const target=xLockerTarget(s),bay=xDeliveryTarget(s),pickup=cargoTarget(),revive=client.snapshot.players.some(p=>p.id!==client.snapshot.you&&p.hp<=0&&Math.abs(p.y-s.y)<.65&&Math.hypot(p.x-s.x,p.z-s.z)<1.5);$('#cargoStatus').textContent='배송 '+delivered+'/70 · '+(carrying?'운반 중 · 전층 모서리 A–D':'빈손 · 황색 화물 표시');$('#prompt').textContent=now<noticeUntil?notice:revive?'E · 팀원 구조 ('+X_REVIVE_SECONDS+'초 유지)':carrying&&bay&&!hidden?'E · 화물 배송 '+bay.label:carrying&&!hidden&&!target?'E · 화물 내려놓기':!carrying&&pickup&&!hidden?'E · 화물 집기':target?'E · 캐비넷 '+target.id+'번':hidden?'은신 중':'';}
  requestAnimationFrame(frame);
 }
 
