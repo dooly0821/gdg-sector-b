@@ -11,7 +11,7 @@ import {sectorName,clock,telemetry,progressBar,decorateManual,updateHud} from '.
 import {normalizeNickname,escapeNickname} from './nickname.js';
 import {progressRequest,deviceKey} from './progress.js?v=20261203-access-repair';
 import {PUBLIC_SERVERS,serverName} from './public-servers.js';
-import {CoopClient,peerLayers,applyCoopSnapshot,interpolateCoopHaunt,advanceCoopPrediction,coopRenderPosition} from './multiplayer.js?v=20261204-expert-rail';
+import {CoopClient,peerLayers,applyCoopSnapshot,interpolateCoopHaunt,advanceCoopPrediction,coopRenderPosition} from './multiplayer.js?v=20261204-team-macro';
 import {REVIVE_SECONDS,findReviveTarget,reviveGauge} from './revive.js';
 import {spectatorTarget,spectatorCamera,rescueLayers} from './spectator.js';
 import {remoteAt} from './net-smoothing.js';
