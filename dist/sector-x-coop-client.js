@@ -3,8 +3,10 @@ import {encodeXMotion,decodeXMotion,X_MAX_BATCH,X_PREDICTION_LIMIT} from './sect
 import {appendRemote,remoteAt} from './net-smoothing.js';
 import {basis} from './world.js';
 import {xDownedLayer} from './sector-x-rescue.js?v=20261204';
+const quota=e=>e.status===503&&e.storageIssue==='request-quota';
+const quotaError='멀티 서버 요청 한도에 도달했습니다. 연결이 회복되면 다시 시도하세요.';
 const wait=ms=>new Promise(r=>setTimeout(r,ms));
-async function api(body){const sent=performance.now();const r=await fetch('/api/sector-x-room',{method:'POST',headers:{'Content-Type':'application/json'},cache:'no-store',body:JSON.stringify(body),signal:AbortSignal.timeout(4500)});const v=await r.json();if(!r.ok)throw Object.assign(new Error(v.error??'서버 오류'),{status:r.status});return {value:v,rtt:performance.now()-sent};}
+async function api(body){const sent=performance.now();const r=await fetch('/api/sector-x-room',{method:'POST',headers:{'Content-Type':'application/json'},cache:'no-store',body:JSON.stringify(body),signal:AbortSignal.timeout(4500)});const v=await r.json();if(!r.ok)throw Object.assign(new Error(v.error??'서버 오류'),{status:r.status,storageIssue:v.storageIssue});return {value:v,rtt:performance.now()-sent};}
 import {deviceKey,progressRequest} from './progress.js?v=20261203-access-repair';
 function saveSession(v){try{sessionStorage.setItem('gdg.x.coop.session',JSON.stringify(v));}catch{}}
 function readSession(){try{return JSON.parse(sessionStorage.getItem('gdg.x.coop.session')??'null');}catch{return null;}}
@@ -29,8 +31,8 @@ export class XCoopClient{
   body={...body,op:'sync',seq:++this.seq,frames:this.stopFence!==null?[]:pending,observedAttack:this.seenAttack,...(this.stopFence!==null?{stop:true,fence:this.stopFence}:{})};
  }else body={...body,op:'status'};
  const {value,rtt}=await api(body);if(value.snapshot)this.accept(value.snapshot,rtt);if(action){action.resolve(value);if(action.op==='leave'){this.closed=true;saveSession(null);}}
- }catch(e){this.errors++;this.totalErrors++;this.onError?.(e);if(action)action.reject(e);if([401,404].includes(e.status)){this.closed=true;saveSession(null);this.onClosed?.(e);}/* Transient failures retain inputs for retransmission. */}
- const interval=this.snapshot.phase==='playing'?Math.max(85,Math.min(210,this.rtt*.60)):450;await wait(Math.max(this.errors?180:10,interval-(performance.now()-start)));}
+ }catch(e){this.errors++;this.totalErrors++;if(quota(e)){this.retryNotBefore=performance.now()+15000;if(this.errors===1)this.localNotice=quotaError;}this.onError?.(quota(e)?new Error(quotaError):e);if(action)action.reject(e);if([401,404].includes(e.status)){this.closed=true;saveSession(null);this.onClosed?.(e);}/* Transient failures retain inputs for retransmission. */}
+ const interval=this.snapshot.phase==='playing'?Math.max(85,Math.min(210,this.rtt*.60)):450;await wait(Math.max(this.errors?180:10,interval-(performance.now()-start),(this.retryNotBefore??0)-performance.now()));}
  this.running=false;for(const a of this.actions.splice(0))a.reject(Error('연결 종료'));}
  peerLayers(s){const out=[],now=performance.now();for(const p of this.snapshot.players){if(p.id===this.snapshot.you||Math.hypot(p.x-s.x,p.z-s.z)>45)continue;if(p.hp<=0){out.push(xDownedLayer(p));continue;}if(p.hidden)continue;const v=remoteAt(this.tracks.get(p.id),now,true)??p,sy=Math.max(.25,Math.min(1,v.bodyHeight/1.7)),speed=Math.hypot(v.vx??0,v.vz??0),axes=basis(Math.sin(v.steps*5)*Math.min(.06,speed*.01),Math.PI+v.yaw,0),matrix=new Float32Array([...axes.flatMap((a,i)=>[...a.map(n=>n*(i===1?sy:1)),0]),v.x,v.y,v.z,1]);
  out.push({group:3,matrix,root:[v.x,v.y+1,v.z],skinName:'player',skin:{name:'player',root:matrix,floor:v.grounded?v.y:null,state:{speed,steps:v.steps,bodyHeight:v.bodyHeight,carried:p.carry===null?-1:0}}});if(p.carry!==null){const x=v.x-Math.sin(v.yaw)*.55,z=v.z-Math.cos(v.yaw)*.55,m=new Float32Array([...basis(0,v.yaw,0).flatMap(a=>[...a.map(n=>n*.46),0]),x,v.y+.95*sy,z,1]);out.push({group:2,prop:true,matrix:m,root:[x,v.y+1,z]});}}

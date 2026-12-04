@@ -11,7 +11,7 @@ import {sectorName,clock,telemetry,progressBar,decorateManual,updateHud} from '.
 import {normalizeNickname,escapeNickname} from './nickname.js';
 import {progressRequest,deviceKey} from './progress.js?v=20261203-access-repair';
 import {PUBLIC_SERVERS,serverName} from './public-servers.js';
-import {CoopClient,peerLayers,applyCoopSnapshot,interpolateCoopHaunt,advanceCoopPrediction,coopRenderPosition} from './multiplayer.js?v=20261204-expert-rail';
+import {CoopClient,quotaBlocked,quotaMessage,peerLayers,applyCoopSnapshot,interpolateCoopHaunt,advanceCoopPrediction,coopRenderPosition} from './multiplayer.js?v=20261204-quota';
 import {REVIVE_SECONDS,findReviveTarget,reviveGauge} from './revive.js';
 import {spectatorTarget,spectatorCamera,rescueLayers} from './spectator.js';
 import {remoteAt} from './net-smoothing.js';
@@ -82,15 +82,21 @@ function drawServerList(servers){
  const detail=$('#server-preview');if(detail){const s=servers.find(s=>s.id===selectedServer);detail.innerHTML=s?'<h3><span class="coop-heading-icon" aria-hidden="true">♟</span>현재 팀 정보</h3><div class="server-summary"><strong>'+escapeNickname(s.name)+'</strong><b>'+s.count+' / 4</b></div>'+coopSlots(s.count)+'<p class="coop-team-tip">⚠ 참가하면 실제 팀원의 닉네임을 확인할 수 있습니다.</p>':'<h3>현재 팀 정보</h3><p>입장 가능한 서버가 없습니다.</p>'+coopSlots(0);}
  for(const id of ['#server-join','#server-quick']){const b=$(id);if(b)b.disabled=!servers.some(s=>s.joinable)||coopBusy;}
 }
+let quotaListUntil=0;
+function invalidateServerList(e){
+ drawServerList([]);
+ if(quotaBlocked(e)){quotaListUntil=performance.now()+20000;const note=$('#coop-servers');if(note)note.textContent='멀티 서버 점검 중';coopMessage(new Error(quotaMessage));}
+ else coopMessage(e);
+}
 async function refreshServers(){
  if(pane!=='coop'||coop||coopBusy||coopListBusy)return;
- clearTimeout(coopListTimer);const generation=coopListGeneration;coopListBusy=true;
+ clearTimeout(coopListTimer);const wait=quotaListUntil-performance.now();if(wait>0){coopListTimer=setTimeout(refreshServers,wait);return;}const generation=coopListGeneration;coopListBusy=true;
  try{
   const data=await new CoopClient().request('list');
   if(generation!==coopListGeneration||pane!=='coop'||coop)return;
-  drawServerList(data.servers??[]);if($('#coop-notice'))$('#coop-notice').textContent='닉네임을 입력하고 서버를 선택하세요. 최소 2명부터 시작합니다.';
- }catch(e){if(generation===coopListGeneration&&pane==='coop'&&!coop)coopMessage(e);}
- finally{if(generation===coopListGeneration){coopListBusy=false;if(pane==='coop'&&!coop&&!coopBusy)coopListTimer=setTimeout(refreshServers,5000);}}
+  quotaListUntil=0;coopError='';drawServerList(data.servers??[]);if($('#coop-notice'))$('#coop-notice').textContent='닉네임을 입력하고 서버를 선택하세요. 최소 2명부터 시작합니다.';
+ }catch(e){if(generation===coopListGeneration&&pane==='coop'&&!coop)invalidateServerList(e);}
+ finally{if(generation===coopListGeneration){coopListBusy=false;if(pane==='coop'&&!coop&&!coopBusy)coopListTimer=setTimeout(refreshServers,Math.max(5000,quotaListUntil-performance.now()));}}
 }
 function difficultyChoices(level,mode,locked=false){
  return '<div class="difficulty-options">'+Object.entries(DIFFICULTIES).map(([id,p])=>'<button class="difficulty-choice '+(id===level?'selected':'')+'" data-level="'+id+'" data-action="'+mode+'-difficulty-'+id+'" aria-pressed="'+(id===level)+'" '+(locked?'disabled':'')+'><b>'+p.label+'</b><small>'+p.description+'</small></button>').join('')+'</div>';
@@ -157,7 +163,7 @@ function coopLobby(){
 }
 function coopMessage(e){coopError=e.message||String(e);if(mode==='loading'&&coopAwaitingStart)reportProgress(1,coopError+' · Esc: 나가기');else if(pane==='coop'&&$('#coop-notice'))$('#coop-notice').textContent=coopError;else if(mode==='game')say(coopError,3);}
 async function coopConnect(id){
- if(coopBusy||coop?.running||!PUBLIC_SERVERS.some(s=>s.id===id))return;
+ if(coopBusy||coop?.running||!visibleServers.some(s=>s.id===id&&s.joinable))return;
  const field=$('#coop-nickname'),nickname=normalizeNickname(field?.value??coopNickname);
  if(!nickname){coopMessage(new Error('닉네임을 2~12자로 입력하세요.'));field?.focus();return;}
  coopNickname=nickname;try{localStorage.setItem('gdg.nickname',nickname);}catch{}
@@ -166,7 +172,7 @@ async function coopConnect(id){
  if($('#coop-notice'))$('#coop-notice').textContent=serverName(id)+'에 참가하는 중…';
  const client=new CoopClient(snap=>{if(coop===client)onCoopState(snap);},coopMessage,coopInput);client.enableMotion=true;coop=client;
  try{await client.connect('enter',id,nickname);if(coop!==client){client.leave();return;}if(pane==='coop')coopLobby();}
- catch(e){if(coop===client){coop=null;coopMessage(e);}}
+ catch(e){if(coop===client){coop=null;invalidateServerList(e);}}
  finally{coopBusy=false;if(pane==='coop'&&!coop)refreshServers();}
 }
 function disconnectCoop(){resetTeamChat();clearSpectator();stopServerList();if(!coop)return;const client=coop;coop=null;client.leave();if(coopStarting)session=soloSession;soloSession=null;coopStarting=false;coopEnding=false;coopAwaitingStart=false;coopEventSeq=0;coopError='';const badge=$('#coop-team');if(badge)badge.hidden=true;}

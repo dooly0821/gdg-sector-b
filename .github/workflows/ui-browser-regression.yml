@@ -16,6 +16,7 @@ jobs:
       - run: npm install --no-save --no-package-lock playwright
       - run: npx playwright install chromium
       - run: node scripts/check-ui-browser.mjs
+      - run: node scripts/check-lobby-quota-browser.mjs
       - run: node scripts/check-sector-x-browser-combo.mjs
       - run: node scripts/check-sector-x-cargo-drop-browser.mjs
       - run: node scripts/check-sector-x-rescue-browser.mjs
