@@ -24,6 +24,7 @@ export function createMacroOverlay(host){
  function clear(){for(const node of nodes.values())node.remove();nodes.clear();}
  function update(snap,received,renderer,pose,now){
   if(!snap||snap.phase!=='playing'||!renderer){if(nodes.size)clear();return;}
+  if(!nodes.size&&!snap.players?.some(p=>p.macro))return;
   const time=snap.serverTime+Math.max(0,now-received),seen=new Set();
   for(const p of snap.players??[]){
    const m=p.macro;if(p.id===snap.you||!m||!validMacro(m[0])||m[1]<=time)continue;
