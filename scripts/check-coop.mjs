@@ -56,7 +56,7 @@ console.log('PASS: room lifecycle, movement, shared cargo, exclusive pickup, com
   c.snapshot=sync(0,first);assert.equal(c.snapshot.macroAck,1);assert.deepEqual(pendingMacro(c,t),{});
   const seen=sync(1).players.find(p=>p.id===player.id);assert.deepEqual(seen.macro,[0,t+3000]);assert.equal(sync(1).chatAvailable,false);
   t+=100;sync(0,{macro:[2,1]});assert.equal(player.macro[0],0);sync(0,{macro:[3,'arbitrary']});assert.equal(player.macroAck,2);
-  t+=1200;sync(0,{macro:[3,6]});assert.equal(player.macro[0],6);const until=player.macro[1];t+=100;sync(0,{macro:[3,6]});assert.equal(player.macro[1],until);
+  t+=400;sync(0,{macro:[3,6]});assert.equal(player.macro[0],6);const until=player.macro[1];t+=100;sync(0,{macro:[3,6]});assert.equal(player.macro[1],until);
   r.events=[{seq:1,type:'notice',at:t-11000},{seq:2,type:'notice',at:t}];sync(1);assert.deepEqual(r.events.map(e=>e.seq),[2]);
   t=until+1;for(let i=0;i<count;i++)sync(i);assert(!('macro' in player));assert(!('macro' in sync(1).players.find(p=>p.id===player.id)));
  }
