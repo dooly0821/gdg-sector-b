@@ -104,3 +104,50 @@ for(const count of [2,3,4]){
   console.log('PASS Sector X operator multi-browser grants, legacy owner retained, ordinary unlock denied (real Redis)');
  }finally{await redis(['DEL',...cleanup]);}
 }
+
+// Retention policy is verified against the actual production Lua scripts,
+// using only disposable Redis test keys. No production network requests.
+{
+ const {roomRetentionSeconds,roomCommitScript,roomSyncCasScript,bossCommitScript,bossSyncCasScript}=await import('../server/room-retention.js');
+ const {createXRoom,operateXRoom,serializeXRoom}=await import('../server/sector-x-room.js');
+ for(const phase of ['lobby','loading','playing','failed','complete','sector-x'])assert.equal(roomRetentionSeconds({phase}),300);
+ assert.equal(roomRetentionSeconds({phase:'closed'}),0);
+ const k='test:retention:general',lock=k+':lock',chat=k+':team-chat',xk='test:retention:boss';
+ const ttl=async key=>{const n=await redis(['TTL',key]);assert(n>=295&&n<=300,'sliding five-minute TTL: '+n);};
+ try{
+  let t=Date.now(),{room,player}=createRoom('ABC234',t,'QA1');
+  const guest=operateRoom(room,{op:'join',nickname:'QA2'},t).token;
+  const before=serializeRoom(room);
+  await redis(['SET',k,before,'EX',60]);await redis(['SET',chat,'chat']);
+  await redis(['SET',lock,'owner']);
+  operateRoom(room,{op:'leave',token:guest},t+1);
+  const remaining=serializeRoom(room);
+  assert.equal(roomRetentionSeconds(room),300);
+  assert.equal(await redis(['EVAL',roomCommitScript,3,lock,k,chat,'owner',remaining,roomRetentionSeconds(room)]),1);
+  await ttl(k);assert.equal(await redis(['GET',chat]),'chat');
+  await redis(['EXPIRE',k,60]);
+  assert.deepEqual(await redis(['EVAL',roomSyncCasScript,3,lock,k,chat,remaining,remaining,300]),[1]);await ttl(k);
+  operateRoom(room,{op:'leave',token:player.token},t+2);assert.equal(room.phase,'closed');
+  await redis(['SET',lock,'new-owner']);
+  assert.equal(await redis(['EVAL',roomCommitScript,3,lock,k,chat,'stale',serializeRoom(room),0]),0);
+  assert.equal(await redis(['GET',k]),remaining);
+  assert.equal(await redis(['EVAL',roomCommitScript,3,lock,k,chat,'new-owner',serializeRoom(room),0]),1);
+  assert.equal(await redis(['GET',k]),null);assert.equal(await redis(['GET',chat]),null);assert.equal(await redis(['GET',lock]),null);
+  const replacement=serializeRoom(createRoom('ABC234',t+3,'NEW').room);
+  await redis(['SET',k,replacement,'EX',300]);
+  assert.deepEqual(await redis(['EVAL',roomSyncCasScript,3,lock,k,chat,remaining,serializeRoom(room),0]),[2,replacement]);
+  assert.equal(await redis(['GET',k]),replacement);
+  const {room:x,player:xp}=createXRoom('AABBCCDD',t,'QA1');
+  const xguest=operateXRoom(x,{op:'join',nickname:'QA2'},t).token;
+  const xb=serializeXRoom(x);await redis(['SET',xk,xb,'EX',60]);
+  operateXRoom(x,{op:'leave',token:xguest},t+1);const xr=serializeXRoom(x);
+  assert.equal(await redis(['EVAL',bossCommitScript,1,xk,xb,xr,roomRetentionSeconds(x)]),1);await ttl(xk);
+  await redis(['EXPIRE',xk,60]);assert.deepEqual(await redis(['EVAL',bossSyncCasScript,1,xk,xr,xr,300]),[1]);await ttl(xk);
+  operateXRoom(x,{op:'leave',token:xp.token},t+2);assert.equal(x.phase,'closed');
+  assert.equal(await redis(['EVAL',bossCommitScript,1,xk,xr,serializeXRoom(x),0]),1);assert.equal(await redis(['GET',xk]),null);
+  const xnew=serializeXRoom(createXRoom('11223344',t+3,'NEW').room);await redis(['SET',xk,xnew,'EX',300]);
+  assert.deepEqual(await redis(['EVAL',bossSyncCasScript,1,xk,xr,serializeXRoom(x),0]),[2,xnew]);
+  assert.equal(await redis(['GET',xk]),xnew);
+  console.log('PASS real Redis: sliding 300s TTL, remaining members preserved, final leave deletes immediately, stale CAS cannot delete replacement room');
+ }finally{await redis(['DEL',k,lock,chat,xk]);}
+}
