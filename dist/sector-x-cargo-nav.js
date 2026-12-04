@@ -1,4 +1,4 @@
-import {X_CARGO_HELD} from './sector-x-cargo-spawn.js?v=20261204-drop';
+import {X_CARGO_HELD} from './sector-x-cargo-spawn.js?v=20261204-drop-spacing';
 // Read-only HUD: use the same stock and clock as the pickup/render logic.
 export function cargoWaypoints(player,stock,elapsed){
  if(!player||![player.x,player.y,player.z,elapsed].every(Number.isFinite))return [];
