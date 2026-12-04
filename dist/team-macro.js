@@ -1,6 +1,6 @@
 // Shared fixed vocabulary. Only a small integer and expiry are persisted.
 export const MACROS=Object.freeze(['도움도움','HELP HELP','야매때','떼이이잉','런!','돔황쳐!!','뿌릿!','여기야!']);
-export const MACRO_MS=3000,MACRO_COOLDOWN=1200;
+export const MACRO_MS=3000,MACRO_COOLDOWN=500;
 export function macroId(code){const m=/^Digit([1-8])$/.exec(code);return m?Number(m[1])-1:-1;}
 export function validMacro(id){return Number.isInteger(id)&&id>=0&&id<MACROS.length;}
 export function acceptMacro(p,raw,now){
