@@ -82,7 +82,7 @@ let cargoStock=X_CARGO_PICKUPS.map(p=>({...p,ready:0})),carrying=null;
 let xFlashlight=false,xViewClock=0;
 let boss=null,second=null,bossLoading=false,secondLoading=false,delivered=0,encounter=newEncounter(),evolution=newEvolution(),displayBoss=null;
 const edgeAt={jump:-Infinity,slide:-Infinity,use:-Infinity};
-let useQueued=false,slideQueued=false,serverPose=null,bodyIndex=null,visualPose=null,previousVisual=null,visualAt=0,spectateSlot=0,viewOffset=[0,0,0],appliedRevision=-1,networkElapsed=0,lastUseAck=0;
+let inputClock=0;let useQueued=false,slideQueued=false,serverPose=null,bodyIndex=null,visualPose=null,previousVisual=null,visualAt=0,spectateSlot=0,viewOffset=[0,0,0],appliedRevision=-1,networkElapsed=0,lastUseAck=0;
 $('#spectateNext').onclick=()=>{spectateSlot++;};
 function effectivelyInCombat(snap){return !!snap.self.impact||snap.self.hp<=0||snap.phase!=='playing';}
 function applyServer(snap){if(!snap||snap.revision<=appliedRevision)return;appliedRevision=snap.revision;if(snap.useAck>lastUseAck){lastUseAck=snap.useAck;notice=snap.useResult||'작업 확인';noticeUntil=performance.now()+1800;}const yaw=s.yaw,pitch=s.pitch,old=posePoint(s),previousHits=encounter.hits,previousHP=encounter.hp;const {hp,hits,impact,lastHit,carry,hitGrace,...physics}=snap.self;
@@ -145,6 +145,17 @@ function updateDodge(){
  $('#dodgeName').textContent=(f+1)+'F · '+tip.name+(tip.safe||tip.active?'':' · '+tip.remaining.toFixed(1)+'초');
  const covered=behindLocker(s,coverWalls),hidden=!!(xLockerHidden(s,states)||xShelfHidden(s,world.blocks));el.classList.toggle('covered',!tip.safe&&covered&&[2,4,5].includes(tip.id));$('#dodgeLine').textContent=tip.id===6&&hidden?'은신 성공 · 전층 공격 종료까지 유지':covered&&[2,4,5].includes(tip.id)?'엄폐 성공 · 현재 위치에서 해당 공격 차단':tip.text;$('#dodgeMeterFill').style.width=(tip.active?100:Math.max(0,Math.min(100,100*tip.remaining/(encounter.attack?.warn??1))))+'%';
 }
+// A shared, bounded input clock: normal RAF drives it; a local watchdog
+// supplies legal 60Hz frames when RAF is slow. Never add network requests.
+function advanceInput(now=performance.now()){
+ const raw=inputClock?Math.max(0,now-inputClock):0;inputClock=Math.max(inputClock,now);
+ const active=introState==='done'&&!document.hidden&&document.hasFocus()&&document.pointerLockElement===canvas&&client.canMove&&!encounter.finished;
+ if(!active){acc=0;return;}
+ if(raw>120||client.predictionHeld||client.stopFence!==null){const stale=expiredXInputEdges(edgeAt,now);if(stale.use){if(useQueued){notice='입력 지연 · E키를 다시 눌러주세요.';noticeUntil=now+1800;}useQueued=false;}if(stale.slide)slideQueued=false;if(stale.jump)jump=false;}
+ const budget=frameBudget(raw/1000,acc,X_DT);
+ for(let i=0;i<budget.steps;i++){const held=slideQueued&&!keys.has('KeyV')?new Set([...keys,'KeyV']):keys;const f=client.addFrame(held,s.yaw,s.pitch,jump,useQueued);if(!f)break;previousPose=posePoint(s);stepXMotion(s,encounter,f,world.blocks,states,queryXBody(bodyIndex,s));jump=false;useQueued=false;slideQueued=false;}
+ acc=client.predictionHeld?0:budget.remainder;
+}
 function frame(now){
  const raw=Math.max(0,now-last);last=now;
  if(document.hidden){keys.clear();jump=false;useQueued=false;slideQueued=false;client.stop();acc=0;previousPose=null;clearLook();if(rumbleGain&&rumbleAudio)rumbleGain.gain.setTargetAtTime(0,rumbleAudio.currentTime,.07);requestAnimationFrame(frame);return;}
@@ -152,7 +163,7 @@ function frame(now){
  if(raw>120)clearLook();
  // Rendering stalls are not focus loss: preserve continuous keys in the
  // focused tab and let the next legal motion packet carry them.
- if(longFrame){acc=0;previousPose=null;}
+ if(longFrame)previousPose=null;
  if(introState==='waiting'&&client.snapshot.phase==='playing'){introState='done';story.seen.add('intro');storyStarted=true;document.body.classList.remove('introMode');$('#intro').hidden=true;acc=0;}
  if(introState==='done'&&!client.canMove){
   if(!focused||client.closed||client.snapshot.phase!=='playing'||encounter.hp<=0){keys.clear();jump=false;useQueued=false;slideQueued=false;}
@@ -161,12 +172,11 @@ function frame(now){
  if(longFrame||client.predictionHeld||client.stopFence!==null){const stale=expiredXInputEdges(edgeAt,now);if(stale.use){if(useQueued){notice='입력 지연 · E키를 다시 눌러주세요.';noticeUntil=now+1800;}useQueued=false;}if(stale.slide)slideQueued=false;if(stale.jump)jump=false;}
  if(client.localNotice){notice=client.localNotice;noticeUntil=now+1800;client.localNotice='';}
  const activeTime=introState==='done'&&focused&&client.canMove&&!encounter.finished;
- const tick=X_DT,budget=frameBudget(longFrame?Math.min(raw/1000,tick*3):raw/1000,activeTime?acc:0,tick),d=introState==='done'?Math.min(.05,raw/1000):0;
+ const tick=X_DT,d=introState==='done'?Math.min(.05,raw/1000):0;
  if(introState==='playing')updateIntro(Math.min(.10,raw/1000));if(introState!=='done'){requestAnimationFrame(frame);return;}
  adaptiveFrame(perfState,raw,now,true);const renderScale=perfState.adaptiveScale??1,active=activeTime;document.body.classList.toggle('playingX',active);
  const body=queryXBody(bodyIndex,s);
- for(let i=0;i<(active?budget.steps:0);i++){const held=slideQueued&&!keys.has('KeyV')?new Set([...keys,'KeyV']):keys;const f=client.addFrame(held,s.yaw,s.pitch,jump,useQueued);if(!f)break;previousPose=posePoint(s);stepXMotion(s,encounter,f,world.blocks,states,queryXBody(bodyIndex,s));jump=false;useQueued=false;slideQueued=false;}
- acc=active&&!client.predictionHeld?budget.remainder:0;viewOffset=viewOffset.map(v=>v*Math.exp(-d*12));
+ advanceInput(performance.now());viewOffset=viewOffset.map(v=>v*Math.exp(-d*12));
  tint+=Math.sign(redTarget-tint)*Math.min(Math.abs(redTarget-tint),d*.22);
  const alarm=delivered<50&&redTarget?boss?.motion:null,reduced=$('#reduceAlarm').checked;
  const pulse=alarmStrength(alarm,reduced),red=Math.max(tint,pulse*.90);
@@ -221,7 +231,7 @@ $('#rage').onclick=()=>{return; if(introState==='done'&&!evolution.active&&encou
 document.addEventListener('pointerlockchange',()=>{keys.clear();jump=false;lookSince=performance.now();});
 window.addEventListener('blur',()=>{keys.clear();jump=false;});
 document.addEventListener('mousemove',e=>{const now=performance.now();if(introState!=='done'||encounter.hp<=0||document.pointerLockElement!==canvas||now-lookSince<150||document.hidden||!document.hasFocus()||e.isTrusted===false)return;const stamp=e.timeStamp>1e12?e.timeStamp-performance.timeOrigin:e.timeStamp;const [dx,dy]=sectorXLookDelta(lookGuard,e.movementX,e.movementY,1,now,stamp,last);s.yaw=Math.atan2(Math.sin(s.yaw-dx),Math.cos(s.yaw-dx));s.pitch=Math.max(-1.3,Math.min(1.3,s.pitch-dy));});
-function releasePreviewInput(){keys.clear();jump=false;useQueued=false;slideQueued=false;acc=0;previousPose=null;clearLook();lookSince=performance.now();if(document.pointerLockElement!==canvas||document.hidden||!document.hasFocus())client.stop();}
+function releasePreviewInput(){inputClock=performance.now();keys.clear();jump=false;useQueued=false;slideQueued=false;acc=0;previousPose=null;clearLook();lookSince=performance.now();if(document.pointerLockElement!==canvas||document.hidden||!document.hasFocus())client.stop();}
 window.addEventListener('blur',releasePreviewInput);document.addEventListener('visibilitychange',releasePreviewInput);document.addEventListener('pointerlockchange',releasePreviewInput);
 document.addEventListener('keydown',e=>{if(introState==='done'&&client.snapshot.phase==='playing'&&!e.ctrlKey&&!e.altKey&&!e.metaKey&&!document.hidden&&document.hasFocus()){const id=macroId(e.code);if(id>=0){e.preventDefault();if(!e.repeat&&client.macro(id)){notice=macroText(id);noticeUntil=performance.now()+1500;}return;}}if(introState!=='done'||encounter.hp<=0||document.pointerLockElement!==canvas)return;if(blockGameplayShortcut(e)){e.preventDefault();return;}if(['Space','KeyW','KeyA','KeyS','KeyD','KeyC','KeyV','ShiftLeft','ShiftRight','KeyE','KeyF','KeyQ'].includes(e.code))e.preventDefault();keys.add(e.code);if(!e.repeat&&e.code==='KeyQ')xFlashlight=!xFlashlight;if(!e.repeat&&e.code==='Space'){jump=true;edgeAt.jump=performance.now();}if(!e.repeat&&e.code==='KeyF')s.yaw=Math.atan2(Math.sin(s.yaw+Math.PI),Math.cos(s.yaw+Math.PI));if(!e.repeat&&e.code==='KeyV'){slideQueued=true;edgeAt.slide=performance.now();}if(!e.repeat&&e.code==='KeyE'){useQueued=true;edgeAt.use=performance.now();}});
 document.addEventListener('keyup',e=>keys.delete(e.code));
@@ -233,5 +243,5 @@ for(const [url,load,status,input] of [[BOSS_ASSET,loadBoss,'#bossStatus','#bossF
  catch(e){$(status).textContent='자동 로드 실패: '+e.message+' · GLB 직접 선택 가능';}
 }
 if(boss.parts.length&&second.parts.length){$('#wake').disabled=false;$('#bossStatus').textContent='1차·2차 보스 자동 로드 완료';$('#bossFile').closest('p').hidden=true;$('#secondFile').closest('p').hidden=true;}
-if(!boss.parts.length||!second.parts.length)throw Error('보스 모델 준비 실패 · 팀원 대기 중');$('#load').textContent='준비 완료 · '+world.parts.length+'개 정적 메시 인스턴스';$('#start').disabled=false;appliedRevision=-1;applyServer(client.snapshot);beginIntro();loading.finish();last=performance.now();requestAnimationFrame(frame);}catch(e){renderer=null;$('#load').textContent='검수 페이지 초기화 실패: '+e.message;loading.fail(e.message||'게임 초기화에 실패했습니다.');}
+if(!boss.parts.length||!second.parts.length)throw Error('보스 모델 준비 실패 · 팀원 대기 중');$('#load').textContent='준비 완료 · '+world.parts.length+'개 정적 메시 인스턴스';$('#start').disabled=false;appliedRevision=-1;applyServer(client.snapshot);beginIntro();loading.finish();last=inputClock=performance.now();const inputWatchdog=setInterval(()=>{const now=performance.now();if(introState==='done'&&now-last>85)advanceInput(now);},33);window.addEventListener('pagehide',()=>clearInterval(inputWatchdog),{once:true});requestAnimationFrame(frame);}catch(e){renderer=null;$('#load').textContent='검수 페이지 초기화 실패: '+e.message;loading.fail(e.message||'게임 초기화에 실패했습니다.');}
 </script></body></html>
