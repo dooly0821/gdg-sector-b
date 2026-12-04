@@ -34,7 +34,7 @@ export function createSyncEngine({read,compare,operate,serialize,error,clock=Dat
    if(reread){raw=await read(ctx);fresh=true;continue;}
    if(results.every(r=>r.error))return results;
    const next=serialize(room);
-   const response=await compare(ctx,raw,next);
+   const response=await compare(ctx,raw,next,room);
    if(!Array.isArray(response))throw error('협동 저장 서버 처리 오류입니다.',503);
    const status=Number(response[0]);
    if(status===1){remember(key,next,room);const n=Math.max(0,(pressure.get(key)??0)-1);if(n)pressure.set(key,n);else pressure.delete(key);return results;}

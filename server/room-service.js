@@ -7,7 +7,7 @@ import {randomBytes} from 'node:crypto';
 import {createSyncEngine} from './room-sync.js';
 import {normalizeNickname} from '../dist/nickname.js';
 import {PUBLIC_SERVERS,publicServer,publicStatus} from '../dist/public-servers.js';
-import {createRoom,operateRoom,snapshot,roomCode,RoomError,serializeRoom,ROOM_TTL} from './room-core.js';
+import {createRoom,operateRoom,snapshot,roomCode,RoomError,serializeRoom,ROOM_TTL,roomRetentionSeconds} from './room-core.js';
 const rooms=new Map(),MAX_ROOMS=100;
 const env=()=>({url:process.env.UPSTASH_REDIS_REST_URL||process.env.KV_REST_API_URL,token:process.env.UPSTASH_REDIS_REST_TOKEN||process.env.KV_REST_API_TOKEN});
 const redis=(config,cmd)=>redisREST(config,cmd,{timeout:4000});
@@ -22,7 +22,7 @@ const commit="if redis.call('GET',KEYS[1])~=ARGV[1] then return 0 end; redis.cal
 const cas="local current=redis.call('GET',KEYS[2]); if not current then return {3} end; if redis.call('EXISTS',KEYS[1])==1 then return {0,current} end; if current~=ARGV[1] then return {2,current} end; redis.call('SET',KEYS[2],ARGV[2],'EX',ARGV[3]); return {1}";
 const syncEngine=createSyncEngine({
  read:({config,stateKey})=>redis(config,['GET',stateKey]),
- compare:({config,stateKey,lockKey},previous,next)=>redis(config,['EVAL',cas,2,lockKey,stateKey,previous,next,ROOM_TTL]),
+ compare:({config,stateKey,lockKey},previous,next,room)=>redis(config,['EVAL',cas,2,lockKey,stateKey,previous,next,roomRetentionSeconds(room)]),
  operate:operateRoom,serialize:serializeRoom,error:(m,s)=>new RoomError(m,s)
 });
 const cacheKey=(config,stateKey)=>config.url+'|'+stateKey;
@@ -35,7 +35,7 @@ async function durable(config,body){
  if(body.op==='create'){
   for(let n=0;n<5;n++){
    const code=roomCode();if(publicServer(code))continue;const {room,player}=createRoom(code,now,body.nickname,body.layoutRevision);
-   const raw=serializeRoom(room);if(await redis(config,['SET',key(code),raw,'NX','EX',ROOM_TTL])){syncEngine.remember(cacheKey(config,key(code)),raw);return {token:player.token,snapshot:snapshot(room,player)};}
+   const raw=serializeRoom(room);if(await redis(config,['SET',key(code),raw,'NX','EX',roomRetentionSeconds(room)])){syncEngine.remember(cacheKey(config,key(code)),raw);return {token:player.token,snapshot:snapshot(room,player)};}
   }throw new RoomError('방 생성에 실패했습니다.',503);
  }
  const code=String(body.room||'').toUpperCase();
@@ -77,7 +77,7 @@ async function durable(config,body){
    }else result=operateRoom(room,body,now);
   }
   room.shared.stateless=true;
-  const raw=serializeRoom(room);if(!await redis(config,['EVAL',commit,2,lockKey,stateKey,token,raw,ROOM_TTL]))throw new RoomError('방 상태 동기화 중입니다.',423);
+  const raw=serializeRoom(room);if(!await redis(config,['EVAL',commit,2,lockKey,stateKey,token,raw,roomRetentionSeconds(room)]))throw new RoomError('방 상태 동기화 중입니다.',423);
   committed=true;syncEngine.remember(cacheKey(config,stateKey),raw);return result;
  }finally{if(!committed){try{await redis(config,['EVAL',release,1,lockKey,token]);}catch{}}}
 }
