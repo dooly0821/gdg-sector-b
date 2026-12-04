@@ -90,11 +90,19 @@ export class SoftwareRenderer{
  // Depth-based fallback spotlight: illuminate visible geometry, not a flat HUD overlay.
  torch(power,off=[0,0,0],local={position:[.325,-.283,-.887],direction:[-.045,-.025,-1]}){
   const w=this.w,h=this.h,F=this.f;
-  for(let y=0;y<h;y++)for(let x=0;x<w;x++){
+  const shiftX=(local.position[0]+off[0])*.3,shiftY=(local.position[1]+off[1])*.3;
+  const [ux,uy,uz]=local.direction;
+  for(let y=0;y<h;y++){const dyScreen=h*.5-y;
+   for(let x=0;x<w;x++){
    let i=y*w+x,iz=this.zbuffer[i];if(iz<=0)continue;
-   const z=1/iz-.12,dx=(x-w*.5)/(F*iz)-(local.position[0]+off[0])*.3,dy=(h*.5-y)/(F*iz)-(local.position[1]+off[1])*.3,d=Math.hypot(dx,dy,z);if(z<=0)continue;
-   const cone=clamp(((local.direction[0]*dx+local.direction[1]*dy-local.direction[2]*z)/Math.max(.001,d)-.87)/.105,0,1);const k=power*cone*cone*(3-2*cone)*Math.min(1.5,13/(d*d+2.5));if(k<.002)continue;
+   const z=1/iz-.12;if(z<=0)continue;
+   const Fz=F*iz,dx=(x-w*.5)/Fz-shiftX,dy=dyScreen/Fz-shiftY,aim=ux*dx+uy*dy-uz*z;
+   // Outside the light cone is exactly dark. Use a conservative squared
+   // cutoff so boundary pixels still use the original hypot/shading path.
+   if(aim<=0||aim*aim<(dx*dx+dy*dy+z*z)*.756899999999)continue;
+   const d=Math.hypot(dx,dy,z),cone=clamp((aim/Math.max(.001,d)-.87)/.105,0,1);const k=power*cone*cone*(3-2*cone)*Math.min(1.5,13/(d*d+2.5));if(k<.002)continue;
    let v=this.pixels[i],r=Math.min(255,(v&255)*(1+k)+12*k),g=Math.min(255,(v>>>8&255)*(1+k*.88)+10*k),b=Math.min(255,(v>>>16&255)*(1+k*.67)+7*k);this.pixels[i]=0xff000000|(b<<16)|(g<<8)|r;
+   }
   }
  }
  glow(V){
