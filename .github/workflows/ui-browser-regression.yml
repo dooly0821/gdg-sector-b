@@ -18,6 +18,7 @@ jobs:
       - run: node scripts/check-ui-browser.mjs
       - run: node scripts/check-sector-x-browser-combo.mjs
       - run: node scripts/check-sector-x-cargo-drop-browser.mjs
+      - run: node scripts/check-sector-x-rescue-browser.mjs
       - run: node scripts/check-sector-x-slow-input-browser.mjs
       - uses: actions/upload-artifact@v4
         if: always()

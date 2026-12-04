@@ -1,0 +1,8 @@
+#xRescueMarkers{position:fixed;inset:0;z-index:5;pointer-events:none}
+#xRescueMarkers[hidden],#xRescueMarkers .xRescueMarker[hidden]{display:none}
+.xRescueMarker{position:absolute;display:flex;align-items:center;gap:6px;max-width:min(290px,75vw);padding:4px 9px;border:1px solid #ff8293;border-radius:6px;background:#260e18ed;color:#fff3f4;box-shadow:0 2px 10px #000b;font:bold 12px system-ui;transform:translate(-50%,-100%);white-space:nowrap}
+.xRescueMarker b{color:#ff91a1;font-size:15px}
+.xRescueMarker span{overflow:hidden;text-overflow:ellipsis}
+.xRescueMarker.edge{left:50%;top:calc(16% + var(--row)*28px);transform:translate(-50%,0)}
+.xRescueMarker.near{border-color:#a7f8c8;background:#102d24f0}
+.xRescueMarker.near b{color:#a7f8c8}
