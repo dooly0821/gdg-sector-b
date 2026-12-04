@@ -17,4 +17,8 @@ await caseFor(['GET','a'],[new Response('{}',{status:503,headers:{'Retry-After':
 await caseFor(['EVAL','opaque script',1,'a'],[response(503)],'upstream-unavailable');
 await caseFor(['SET','a','b'],[response(500)],'upstream-unavailable');
 await caseFor(['GET','a'],[response(200,{error:'secret'})],'command-rejected');
+await caseFor(['SET','a','b'],[response(400,{error:'ERR DB capacity quota exceeded'})],'storage-capacity');
+await caseFor(['SET','a','b'],[response(400,{error:'ERR max request size exceeded'})],'request-size');
+await caseFor(['SET','a','b'],[response(400,{error:'ERR max daily request limit exceeded'})],'request-quota');
+await caseFor(['SET','a','b'],[response(400,{error:'ERR unknown secret token'})],'upstream-rejected');
 console.log('PASS bounded GET/MGET recovery, no write/rate-limit retry, sanitized storage classifications');
