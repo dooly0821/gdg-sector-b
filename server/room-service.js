@@ -1,4 +1,5 @@
 import {redisREST,storageIssueField} from './redis-rest.js';
+import {roomCommitScript as commit,roomSyncCasScript as cas} from './room-retention.js';
 import {requestTeamChat} from './team-chat.js';
 import {xHostAuthorized,productionRoomKey} from './sector-x-access.js';
 import {serializeXRoom} from './sector-x-room.js';
@@ -7,7 +8,7 @@ import {randomBytes} from 'node:crypto';
 import {createSyncEngine} from './room-sync.js';
 import {normalizeNickname} from '../dist/nickname.js';
 import {PUBLIC_SERVERS,publicServer,publicStatus} from '../dist/public-servers.js';
-import {createRoom,operateRoom,snapshot,roomCode,RoomError,serializeRoom,ROOM_TTL,roomRetentionSeconds} from './room-core.js';
+import {createRoom,operateRoom,snapshot,roomCode,RoomError,serializeRoom,roomRetentionSeconds} from './room-core.js';
 const rooms=new Map(),MAX_ROOMS=100;
 const env=()=>({url:process.env.UPSTASH_REDIS_REST_URL||process.env.KV_REST_API_URL,token:process.env.UPSTASH_REDIS_REST_TOKEN||process.env.KV_REST_API_TOKEN});
 const redis=(config,cmd)=>redisREST(config,cmd,{timeout:4000});
@@ -18,11 +19,9 @@ export const runtimeRoomStorageKey=code=>roomStorageKey(code,process.env.VERCEL_
 const key=runtimeRoomStorageKey;
 const release="if redis.call('GET',KEYS[1])==ARGV[1] then return redis.call('DEL',KEYS[1]) else return 0 end";
 const acquire="if not redis.call('SET',KEYS[1],ARGV[1],'NX','PX',ARGV[2]) then return {0} end; return {1,redis.call('GET',KEYS[2]) or ''}";
-const commit="if redis.call('GET',KEYS[1])~=ARGV[1] then return 0 end; redis.call('SET',KEYS[2],ARGV[2],'EX',ARGV[3]); redis.call('DEL',KEYS[1]); return 1";
-const cas="local current=redis.call('GET',KEYS[2]); if not current then return {3} end; if redis.call('EXISTS',KEYS[1])==1 then return {0,current} end; if current~=ARGV[1] then return {2,current} end; redis.call('SET',KEYS[2],ARGV[2],'EX',ARGV[3]); return {1}";
 const syncEngine=createSyncEngine({
  read:({config,stateKey})=>redis(config,['GET',stateKey]),
- compare:({config,stateKey,lockKey},previous,next,room)=>redis(config,['EVAL',cas,2,lockKey,stateKey,previous,next,roomRetentionSeconds(room)]),
+ compare:({config,stateKey,lockKey},previous,next,room)=>redis(config,['EVAL',cas,3,lockKey,stateKey,stateKey+':team-chat',previous,next,roomRetentionSeconds(room)]),
  operate:operateRoom,serialize:serializeRoom,error:(m,s)=>new RoomError(m,s)
 });
 const cacheKey=(config,stateKey)=>config.url+'|'+stateKey;
@@ -69,7 +68,7 @@ async function durable(config,body){
      else{
       const x=buildSectorXTransfer(room,body.token,authorized,randomBytes(4).toString('hex').toUpperCase(),now);
       room.shared.stateless=true;const raw=serializeRoom(room);
-      const outcome=Number(await redis(config,['EVAL',commitSectorXScript,3,lockKey,stateKey,productionRoomKey,token,raw,serializeXRoom(x),now,ROOM_TTL]));
+      const outcome=Number(await redis(config,['EVAL',commitSectorXScript,3,lockKey,stateKey,productionRoomKey,token,raw,serializeXRoom(x),now,roomRetentionSeconds(x)]));
       if(outcome!==1)throw new RoomError(outcome===0?'다른 운영자 보스방이 진행 중입니다.':'방 상태 동기화 중입니다. 다시 시도하세요.',outcome===0?409:423);
       committed=true;syncEngine.remember(cacheKey(config,stateKey),raw);return {snapshot:snapshot(room,p)};
      }
@@ -77,13 +76,13 @@ async function durable(config,body){
    }else result=operateRoom(room,body,now);
   }
   room.shared.stateless=true;
-  const raw=serializeRoom(room);if(!await redis(config,['EVAL',commit,2,lockKey,stateKey,token,raw,roomRetentionSeconds(room)]))throw new RoomError('방 상태 동기화 중입니다.',423);
-  committed=true;syncEngine.remember(cacheKey(config,stateKey),raw);return result;
+  const raw=serializeRoom(room);if(!await redis(config,['EVAL',commit,3,lockKey,stateKey,stateKey+':team-chat',token,raw,roomRetentionSeconds(room)]))throw new RoomError('방 상태 동기화 중입니다.',423);
+  committed=true;syncEngine.remember(cacheKey(config,stateKey),room.phase==='closed'?null:raw);return result;
  }finally{if(!committed){try{await redis(config,['EVAL',release,1,lockKey,token]);}catch{}}}
 }
 function memory(body){
  const now=Date.now();
- for(const [code,room] of rooms)if(now-room.updatedAt>ROOM_TTL*1000||room.phase==='closed')rooms.delete(code);
+ for(const [code,room] of rooms)if(now-room.updatedAt>roomRetentionSeconds(room)*1000||room.phase==='closed')rooms.delete(code);
  if(body.op==='list')return {servers:PUBLIC_SERVERS.map(s=>publicStatus(s.id,rooms.get(s.id),now))};
  if(body.op==='create'){
   if(rooms.size>=MAX_ROOMS)throw new RoomError('현재 서버의 방 수가 가득 찼습니다.',503);
@@ -98,7 +97,7 @@ function memory(body){
   if(status.phase==='empty'){const {room,player}=createRoom(code,now,body.nickname,body.layoutRevision);rooms.set(code,room);return {token:player.token,snapshot:snapshot(room,player)};}
   return operateRoom(room,{op:'join',nickname:body.nickname,layoutRevision:body.layoutRevision},now);
  }
- return operateRoom(rooms.get(code),body,now);
+ const room=rooms.get(code),result=operateRoom(room,body,now);if(room.phase==='closed')rooms.delete(code);return result;
 }
 export async function roomRequest(body,{allowMemory=false}={}){
  if(!body||typeof body!=='object'||Array.isArray(body)||!['create','join','enter','list','sync','start','ready','difficulty','sectorSelect','leave','health'].includes(body.op))throw new RoomError('잘못된 요청입니다.');
