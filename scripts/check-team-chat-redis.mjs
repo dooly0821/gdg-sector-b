@@ -179,3 +179,19 @@ for(const count of [2,3,4]){
   assert.equal(status,409);assert(payload.error.includes('매크로'));
   console.log('PASS retired chat route stops cached clients without Redis');
  }
+
+{
+ const {MACROS,normalizeMacro,acceptMacro,pruneMacros,publicMacro,queueMacro,pendingMacro,saveMacroSlots,loadMacroSlots}=await import('../dist/team-macro.js');
+ const data=new Map(),storage={getItem:k=>data.get(k),setItem:(k,v)=>data.set(k,v)};
+ const custom=[...MACROS];custom[0]='살려줘!!';
+ assert.deepEqual(saveMacroSlots(custom,storage),custom);assert.deepEqual(loadMacroSlots(storage),custom);
+ assert.equal(normalizeMacro('a'.repeat(25)),null);assert.equal(normalizeMacro('   '),null);
+ const player={},client={snapshot:{phase:'playing'}};
+ assert(queueMacro(client,0,1000));assert.deepEqual(pendingMacro(client,1000).macro,[1,0,'살려줘!!']);
+ acceptMacro(player,pendingMacro(client,1000).macro,1000);assert.deepEqual(publicMacro(player,1000).macro,[0,4000,'살려줘!!']);
+ assert(!queueMacro(client,0,1499));assert(queueMacro(client,0,1500));acceptMacro(player,pendingMacro(client,1500).macro,1500);
+ assert.deepEqual(player.macro,[0,4500,'살려줘!!']);assert.equal(player.macroAck,2);
+ acceptMacro(player,[3,0,'x'.repeat(25)],2000);assert.equal(player.macroAck,2);
+ pruneMacros({player},4500);assert(!player.macro);assert.equal(player.macroAck,2);
+ saveMacroSlots(MACROS,storage);console.log('PASS custom macro settings, 500ms repeats, single transient phrase and validation');
+}
