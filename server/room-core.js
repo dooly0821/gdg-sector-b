@@ -4,6 +4,7 @@ import {DIFFICULTIES,normalizeDifficulty,effectiveDifficulty,cargoQuota,difficul
 // Authoritative room simulation. All clients share one cargo list, one ghost
 // director and one door state. Clients send controls, never claimed deliveries.
 import {randomBytes} from 'node:crypto';
+import {acceptMacro,pruneMacros,publicMacro} from '../dist/team-macro.js';
 import {createShiftEvents,tickShiftEvents} from '../dist/shift-events.js';
 import {normalizeNickname} from '../dist/nickname.js';
 import {acknowledgeWarnings} from '../dist/threat-warning.js';
@@ -28,14 +29,14 @@ const world=room=>{const difficulty=expandedLayout(room?.shared)?'hard':'normal'
 const spawns=[[1.7,15],[.7,15],[2.7,15],[1.7,16.1]];
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
 const finite=(v,d=0)=>Number.isFinite(v)?v:d;
-const publicPlayer=p=>({id:p.id,name:p.name,ready:p.ready,failed:!!p.state.failed,reviveProgress:p.reviveProgress??0,reviveTarget:p.reviveTarget??null,hidden:!!closedLocker(p.state),x:p.state.x,y:p.state.y,z:p.state.z,yaw:p.state.yaw,pitch:p.state.pitch,bodyHeight:p.state.bodyHeight??1.7,steps:p.state.steps,carried:p.state.carried,flashlight:!!p.state.flashlight,vx:p.state.vx,vy:p.state.vy,vz:p.state.vz,grounded:p.state.grounded!==false,vault:!!p.state.vault});
+const publicPlayer=(p,now)=>({...publicMacro(p,now),id:p.id,name:p.name,ready:p.ready,failed:!!p.state.failed,reviveProgress:p.reviveProgress??0,reviveTarget:p.reviveTarget??null,hidden:!!closedLocker(p.state),x:p.state.x,y:p.state.y,z:p.state.z,yaw:p.state.yaw,pitch:p.state.pitch,bodyHeight:p.state.bodyHeight??1.7,steps:p.state.steps,carried:p.state.carried,flashlight:!!p.state.flashlight,vx:p.state.vx,vy:p.state.vy,vz:p.state.vz,grounded:p.state.grounded!==false,vault:!!p.state.vault});
 const sharedKeys=['cargo','states','parked','deliveryOrder','deliveryBays','lockers','lockerRevision','horrorEvent','cargoDeadlines','shiftEvents','powerZones','signals'];
 function attach(room,p){
  const s=p.state,q=room.shared;q.powerZones??={};q.signals??={};q.cargoDeadlines??={};q.deliveryBays??={};for(const k of sharedKeys)s[k]=q[k];
  s.layoutRevision=room.layoutRevision??1;s.difficultyLevel=q.difficultyLevel??'normal';s.elapsed=q.elapsed;s.skipLockerAdvance=true;s.id=p.id;return s;
 }
 function detach(p){for(const k of sharedKeys)delete p.state[k];delete p.state.hauntSounds;delete p.state.teamView;delete p.state.placementWorkers;}
-function pushEvent(room,e){room.eventSeq++;room.events.push({...e,seq:room.eventSeq});if(room.events.length>28)room.events.shift();}
+function pushEvent(room,e){room.eventSeq++;room.events.push({...e,seq:room.eventSeq,at:room.lastTick});if(room.events.length>28)room.events.shift();}
 function addPlayer(room,now,nickname){
  const used=new Set(Object.values(room.players).map(p=>p.slot));const slot=[0,1,2,3].find(n=>!used.has(n));check(slot!==undefined,'최대 4명까지 입장할 수 있습니다.',409);
  const name=nickname===undefined?'WORKER '+String(slot+1).padStart(2,'0'):normalizeNickname(nickname);
@@ -220,9 +221,9 @@ const ghostFields=['kind','x','z','yaw','phase','age','life','speed','aggression
 function ghostPublic(a){return Object.fromEntries(ghostFields.filter(k=>a[k]!==undefined).map(k=>[k,a[k]]));}
 function selfState(room,p){const s=attach(room,p),out={};for(const k of ['x','y','z','yaw','pitch','vx','vy','vz','grounded','bodyHeight','steps','onRail','carried','flashlight','flashAmount','handAction','vault','failed','capturedBy','noise','horrorEvent','cargoSignalAt','signalCooldownUntil','signalPulseUntil','slideTime','slideCooldown','slideExit','threatWarnings'])if(s[k]!==undefined)out[k]=s[k];if(p.motionMode)out.motionPhysics=copyMotionState({},s);detach(p);return out;}
 export function snapshot(room,p){
- const q=room.shared;const count=Object.keys(room.players).length,startCount=room.phase==='lobby'?count:q.startCount??count,level=room.phase==='lobby'?effectiveDifficulty(room.requestedDifficulty,count):q.difficultyLevel??'normal';const players=Object.values(room.players).map(a=>{attach(room,a);const pub=publicPlayer(a);detach(a);return pub;});
+ const q=room.shared;const count=Object.keys(room.players).length,startCount=room.phase==='lobby'?count:q.startCount??count,level=room.phase==='lobby'?effectiveDifficulty(room.requestedDifficulty,count):q.difficultyLevel??'normal';const players=Object.values(room.players).map(a=>{attach(room,a);const pub=publicPlayer(a,room.lastTick);detach(a);return pub;});
  const motionCargoWorldId=room.phase==='playing'?issueCargoWorld(room,p):null;
- return {motionCargoWorldId,room:room.code,layoutRevision:room.layoutRevision===4?4:room.layoutRevision===3?3:room.layoutRevision===2?2:1,phase:room.phase,sectorXSelected:room.phase==='lobby'&&!!room.host&&room.sectorXSelected===room.host,sectorXRoom:room.phase==='sector-x'?room.sectorXRoom:null,chatAvailable:!!room.chatEpoch,serverTime:room.lastTick,simLagMs:Math.round(((room.simDebt??0)+(room.fraction??0)/60)*1000),host:room.host,you:p.id,ack:p.commandSeq,inputAck:p.lastInputSeq??0,motionProtocol:MOTION_VERSION,motionEpoch:p.motionEpoch??1,motionAck:p.motionAck??0,motionMode:!!p.motionMode,players,self:selfState(room,p),cargo:q.cargo,cargoDeadlines:q.cargoDeadlines??{},shiftEvents:q.shiftEvents??null,powerZones:q.powerZones??{},signals:q.signals??{},states:q.states,parked:q.parked,deliveryOrder:q.deliveryOrder,deliveryBays:q.deliveryBays??{},lockers:q.lockers,lockerRevision:q.lockerRevision,elapsed:q.elapsed,haunt:q.haunt.map(ghostPublic),events:room.events,quota:room.phase==='lobby'?cargoQuota(count):q.states.length,startCount,requestedDifficulty:normalizeDifficulty(room.requestedDifficulty),difficulty:teamDifficulty(Math.max(1,live(room).length),level,room.phase==='lobby'?count:q.startCount??1)};
+ return {motionCargoWorldId,room:room.code,layoutRevision:room.layoutRevision===4?4:room.layoutRevision===3?3:room.layoutRevision===2?2:1,phase:room.phase,sectorXSelected:room.phase==='lobby'&&!!room.host&&room.sectorXSelected===room.host,sectorXRoom:room.phase==='sector-x'?room.sectorXRoom:null,chatAvailable:false,macroAck:p.macroAck??0,serverTime:room.lastTick,simLagMs:Math.round(((room.simDebt??0)+(room.fraction??0)/60)*1000),host:room.host,you:p.id,ack:p.commandSeq,inputAck:p.lastInputSeq??0,motionProtocol:MOTION_VERSION,motionEpoch:p.motionEpoch??1,motionAck:p.motionAck??0,motionMode:!!p.motionMode,players,self:selfState(room,p),cargo:q.cargo,cargoDeadlines:q.cargoDeadlines??{},shiftEvents:q.shiftEvents??null,powerZones:q.powerZones??{},signals:q.signals??{},states:q.states,parked:q.parked,deliveryOrder:q.deliveryOrder,deliveryBays:q.deliveryBays??{},lockers:q.lockers,lockerRevision:q.lockerRevision,elapsed:q.elapsed,haunt:q.haunt.map(ghostPublic),events:room.events,quota:room.phase==='lobby'?cargoQuota(count):q.states.length,startCount,requestedDifficulty:normalizeDifficulty(room.requestedDifficulty),difficulty:teamDifficulty(Math.max(1,live(room).length),level,room.phase==='lobby'?count:q.startCount??1)};
 }
 export function operateRoom(room,body,now=Date.now()){
  check(room&&room.phase!=='closed','방을 찾을 수 없습니다.',404);
@@ -234,6 +235,8 @@ export function operateRoom(room,body,now=Date.now()){
  }
  const p=Object.values(room.players).find(p=>p.token===body.token);check(p,'방 연결이 만료되었습니다.',401);
  now=Math.max(now,room.lastTick??now);p.lastSeen=now;tickRoom(room,now);room.updatedAt=now;
+ pruneMacros(room.players,now);room.events=room.events.filter(e=>Number.isFinite(e.at)&&now-e.at<=10000);
+ if(op==='sync'&&room.phase==='playing')acceptMacro(p,body.macro,now);
  if(op==='leave'){removePlayer(room,p);return {left:true};}
  if(op==='difficulty'){check(p.id===room.host,'방장만 난이도를 변경할 수 있습니다.',403);check(room.phase==='lobby','근무 시작 후에는 난이도를 바꿀 수 없습니다.',409);check(typeof body.level==='string'&&Object.hasOwn(DIFFICULTIES,body.level),'잘못된 난이도입니다.');room.requestedDifficulty=body.level;room.sectorXSelected=null;}
  else if(op==='start'){check(p.id===room.host,'방장만 근무를 시작할 수 있습니다.',403);check(room.phase==='lobby','이미 근무 준비 중입니다.',409);const count=Object.keys(room.players).length;check(count>=2,'최소 2명이 입장해야 합니다.',409);if(body.level!==undefined){check(typeof body.level==='string'&&Object.hasOwn(DIFFICULTIES,body.level),'잘못된 난이도입니다.');room.requestedDifficulty=body.level;}const q=room.shared,level=effectiveDifficulty(room.requestedDifficulty,count),total=cargoQuota(count);q.startCount=count;q.layoutRevision=room.layoutRevision??1;q.difficultyLevel=level;q.cargo=randomCargo(Math.random,total,level);q.states=Array(total).fill('AVAILABLE');q.cargoDeadlines={};q.parked={};q.deliveryOrder=[];q.deliveryBays={};q.shiftEvents=createShiftEvents(Math.random,level);q.powerZones={};q.signals={};q.hauntDirector={delay:level==='easy'?25:spawnCadence(Math.max(5,9*DIFFICULTIES[level].interval),level),bag:[]};room.phase='loading';room.lastTick=now;room.simDebt=0;room.fraction=0;}
