@@ -17,6 +17,7 @@ jobs:
       - run: node scripts/check-render-visibility.mjs
       - run: node scripts/check-sector-x-cargo-drop.mjs
       - run: node scripts/check-sector-x-cargo-matrix.mjs
+      - run: node scripts/check-sector-x-rescue.mjs
       - run: node scripts/check-upper-plan.mjs
       - run: node scripts/check-layout-revision.mjs
       - run: node scripts/check-upper-network.mjs

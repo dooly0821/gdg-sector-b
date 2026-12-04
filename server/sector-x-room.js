@@ -12,6 +12,7 @@ const rand=n=>randomBytes(n).toString('hex');
 const fail=(message,status=400)=>{throw Object.assign(new Error(message),{status});};
 const check=(v,message,status)=>{if(!v)fail(message,status);};
 const world=createSectorX(),cover=world.blocks.filter(b=>b[6]==='locker-shell'),DT=X_DT;
+const downedKeys=new Set(['KeyC']);
 const keysAllowed=new Set(['KeyW','KeyA','KeyS','KeyD','KeyC','KeyV','ShiftLeft','ShiftRight','Space','KeyE']);
 const clamp=(n,a,b)=>Math.max(a,Math.min(b,n)),finite=(n,f)=>Number.isFinite(n)?n:f;
 const alive=p=>p.hp>0;
@@ -91,7 +92,14 @@ function tick(r){r.elapsed+=DT;r.tickCount=(r.tickCount??0)+1;
   if(!p.hp)finishDown(r,p);
   if(p.state.y<-.5){const elapsed=p.state.elapsed;drop(r,p);p.state=spawn(p.slot,r.doubleJump===true);p.state.elapsed=elapsed;}
  }
- for(const p of players(r).filter(p=>!alive(p))){const helper=players(r).some(a=>alive(a)&&!a.motionStopped&&!a.inputStale&&(!a.motionMode||r.elapsed-a.lastMotionAt<=X_HOLD_FRESH_SECONDS)&&a.keys.includes('KeyE')&&!(a.impact&&a.impact.age<a.impact.staggerTime)&&Math.abs(a.state.y-p.state.y)<.65&&Math.hypot(a.state.x-p.state.x,a.state.z-p.state.z)<1.5);p.revive=helper?p.revive+DT:0;if(p.revive+1e-9>=X_REVIVE_SECONDS){p.hp=50;p.hitGrace=3;p.revive=0;p.impact=null;p.keys=[];p.pending=[];p.frameAck=p.frameAccepted;p.motionCredit=0;p.motionStopped=p.motionMode;p.lastMotionAt=r.elapsed;}}
+ for(const p of players(r).filter(p=>!alive(p))){
+  // A downed player has no input, but must finish falling to a surface that
+  // teammates can reach. Use the same map collision (including stairs).
+  if(!p.state.grounded){
+   stepXMotion(p.state,p,{keys:downedKeys,yaw:p.state.yaw,pitch:p.state.pitch,jump:false},world.blocks,r.lockers);
+   if(p.state.y<-.5){const elapsed=p.state.elapsed;p.state=spawn(p.slot,r.doubleJump===true);p.state.elapsed=elapsed;}
+  }
+  const helper=players(r).some(a=>alive(a)&&!a.motionStopped&&!a.inputStale&&(!a.motionMode||r.elapsed-a.lastMotionAt<=X_HOLD_FRESH_SECONDS)&&a.keys.includes('KeyE')&&!(a.impact&&a.impact.age<a.impact.staggerTime)&&Math.abs(a.state.y-p.state.y)<.65&&Math.hypot(a.state.x-p.state.x,a.state.z-p.state.z)<1.5);p.revive=helper?p.revive+DT:0;if(p.revive+1e-9>=X_REVIVE_SECONDS){p.hp=50;p.hitGrace=3;p.revive=0;p.impact=null;p.keys=[];p.pending=[];p.frameAck=p.frameAccepted;p.motionCredit=0;p.motionStopped=p.motionMode;p.lastMotionAt=r.elapsed;}}
  if(r.delivered>=r.goal){r.phase='complete';r.encounter.attack=null;r.encounter.finished=true;for(const p of players(r)){p.keys=[];p.pending=[];p.frameAck=p.frameAccepted;}return;}
  if(!players(r).some(alive)){r.phase='failed';r.encounter.attack=null;return;}
  if(r.delivered<20)return;
