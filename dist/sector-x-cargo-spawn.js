@@ -18,7 +18,8 @@ export function cargoSpawnPools(blocks){
 }
 function pick(stock,blocks,seed,id,generation,y,old){
  const pool=cargoSpawnPools(blocks)[Math.round(y/4.5)]??[];
- const valid=pool.filter(p=>(!old||Math.hypot(p.x-old.x,p.z-old.z)>=5)&&!stock.some(c=>c.id!==id&&c.y===p.y&&Math.hypot(c.x-p.x,c.z-p.z)<3.5));
+ const near=(a,p)=>a&&a.y===p.y&&Math.hypot(a.x-p.x,a.z-p.z)<3.5;
+ const valid=pool.filter(p=>(!old||Math.hypot(p.x-old.x,p.z-old.z)>=5)&&!stock.some(c=>c.id!==id&&(near(c,p)||near(c.home,p))));
  if(!valid.length)return null;
  let h=(seed^Math.imul(id,0x9e3779b9)^Math.imul(generation+1,0x85ebca6b))>>>0;h=Math.imul(h^(h>>>16),0x7feb352d)>>>0;return valid[h%valid.length];
 }
@@ -64,7 +65,7 @@ export function placeXCargo(stock,id,s,elapsed,blocks,doors=[]){
   const y=support[5];
   if(blocks.some(b=>b[5]>y+.045&&b[4]<y+.72&&x+radius>b[0]&&x-radius<b[2]&&z+radius>b[1]&&z-radius<b[3])||
      doors.some(b=>b[5]>y+.045&&b[4]<y+.72&&x+radius>b[0]&&x-radius<b[2]&&z+radius>b[1]&&z-radius<b[3])||
-     stock.some(p=>p!==c&&((p.ready<=elapsed&&Math.abs(p.y-y)<.55&&Math.hypot(p.x-x,p.z-z)<.7)||
+     stock.some(p=>p!==c&&((p.ready!==X_CARGO_HELD&&Math.abs(p.y-y)<.55&&Math.hypot(p.x-x,p.z-z)<.7)||
       (p.home&&Math.abs(p.home.y-y)<.55&&Math.hypot(p.home.x-x,p.home.z-z)<.7))))continue;
   Object.assign(c,{x,y,z,ready:elapsed});return true;
  }

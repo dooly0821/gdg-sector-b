@@ -16,6 +16,7 @@ jobs:
       - run: node --check dist/app.js && node --check dist/multiplayer.js && node --check dist/mission.js && node --check dist/haunt.js && node --check server/room-core.js
       - run: node scripts/check-render-visibility.mjs
       - run: node scripts/check-sector-x-cargo-drop.mjs
+      - run: node scripts/check-sector-x-cargo-matrix.mjs
       - run: node scripts/check-upper-plan.mjs
       - run: node scripts/check-layout-revision.mjs
       - run: node scripts/check-upper-network.mjs
