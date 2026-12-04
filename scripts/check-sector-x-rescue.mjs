@@ -39,3 +39,16 @@ const ctx={save(){},restore(){},beginPath(){},arc(){},fill(){},stroke(){},moveTo
 drawXRescueMap(ctx,[item],x=>x,z=>z,1);assert.deepEqual(drawn,['3F']);
 updateXRescue(root,{project:()=>null},[]);assert(root.hidden);assert(fake.hidden);
 console.log('PASS Boss rescue: 2/3/4, airborne landing, hidden body proxy, cross-floor/offscreen labels, map mark, E-1.3s revive and cleanup');
+
+ {
+ for(const count of [2,3,4]){
+  let t=2000000;const {room:r,player}=createXRoom('AABBCCDD',t,'QA0'),tokens=[player.token];
+  for(let i=1;i<count;i++)tokens.push(operateXRoom(r,{op:'join',nickname:'QA'+i},t).token);
+  operateXRoom(r,{op:'start',token:tokens[0]},t,true);for(const token of tokens)operateXRoom(r,{op:'ready',token},t);
+  const sync=(i,extra={})=>operateXRoom(r,{op:'sync',token:tokens[i],frames:[],seq:1,...extra},t).snapshot;
+  sync(0,{macro:[1,5]});assert.equal(sync(1).players.find(p=>p.id===player.id).macro[0],5);
+  player.hp=0;t+=1300;assert.equal(sync(0,{macro:[2,0]}).macroAck,2);assert.equal(sync(1).players.find(p=>p.id===player.id).macro[0],0);
+  t+=3100;sync(1);assert(!player.macro);
+ }
+ console.log('PASS Boss macro 2–4 players including downed help and expiry');
+ }
