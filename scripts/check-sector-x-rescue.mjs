@@ -48,7 +48,7 @@ console.log('PASS Boss rescue: 2/3/4, airborne landing, hidden body proxy, cross
   const sync=(i,extra={})=>operateXRoom(r,{op:'sync',token:tokens[i],frames:[],seq:1,...extra},t).snapshot;
   sync(0,{macro:[1,5]});assert.equal(sync(1).players.find(p=>p.id===player.id).macro[0],5);
   player.hp=0;t+=500;assert.equal(sync(0,{macro:[2,0]}).macroAck,2);assert.equal(sync(1).players.find(p=>p.id===player.id).macro[0],0);
-  t+=3100;sync(1);assert(!player.macro);
+  t+=500;sync(0,{macro:[3,1,'살려줘!!']});assert.equal(sync(1).players.find(p=>p.id===player.id).macro[2],'살려줘!!');t+=3100;sync(1);assert(!player.macro);
  }
  console.log('PASS Boss macro 2–4 players including downed help and expiry');
  }
