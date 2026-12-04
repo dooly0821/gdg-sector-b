@@ -3,7 +3,7 @@ import {signalForActor,zonePower} from './facility-actions.js';
 import {expandedLayout,EXTENSION_ROUTES,EXTENSION_HIDE} from './map-layout.js';
 import {DIFFICULTIES,effectiveDifficulty,missionTotal} from './difficulty.js';
 import {updateClimber} from './climber.js';
-import {HUNT_PROFILE,clearObservation,observePlayer,pursueVisible,lostTrail,searchBearing,searchExpired,alreadyChecked,sweepVisited,rememberSweep,hidingScore} from './haunt-tactics.js';
+import {huntProfile,spawnCadence,hellSweep,clearObservation,observePlayer,pursueVisible,lostTrail,searchBearing,searchExpired,alreadyChecked,sweepVisited,rememberSweep,hidingScore} from './haunt-tactics.js';
 import {DRESSING_HIDE} from './dressing.js';
 import {parcelBlocks} from './mission.js';
 import {docksFor} from './dispatch-bays.js';
@@ -125,6 +125,7 @@ function chooseTeamTarget(root,actor,nav,assigned,difficulty){
   const local=d<24?queryBlocks(nav,Math.min(p.x,actor.x)-1,Math.min(p.z,actor.z)-1,Math.max(p.x,actor.x)+1,Math.max(p.z,actor.z)+1):[];
   const sight=d<cast[actor.kind].range*difficulty.range&&!hiding&&line(local,actor,p);
   const noise=p.noise&&root.elapsed-p.noise.time<.55&&Math.hypot(p.noise.x-actor.x,p.noise.z-actor.z)<p.noise.radius*[1.12,1.55,.85,.95][actor.kind]*difficulty.hearing;
+  if(difficulty.level==='hell'&&old&&actor.pursuit&&old!==p&&!sight&&!noise)continue;
   const value=d-(sight?8:0)-(noise?5:0)-(old===p?(actor.pursuit?8:4):0)+(assigned.get(p.id)??0)*6+(hiding&&old!==p?16:0);
   if(value<score){score=value;best=p;}
  }
@@ -133,7 +134,7 @@ function chooseTeamTarget(root,actor,nav,assigned,difficulty){
 function updateSpawns(s,blocks,forward,dt,rng){
  const team=s.teamPlayers?.filter(p=>!p.failed),players=team??[s],difficulty=teamDifficulty(players.length,s.difficultyLevel,s.startCount??1);
  const easy=difficulty.level==='easy';
- const director=s.hauntDirector??={delay:Math.max(5,(SPAWN_BALANCE.firstMin+rng()*4)*DIFFICULTIES[difficulty.level].interval),bag:[]};
+ const director=s.hauntDirector??={delay:spawnCadence(Math.max(5,(SPAWN_BALANCE.firstMin+rng()*4)*DIFFICULTIES[difficulty.level].interval),difficulty.level),bag:[]};
  if(!players.length)return;
  for(const actor of s.haunt)actor.age+=dt;
  for(const actor of s.haunt){
@@ -142,10 +143,10 @@ function updateSpawns(s,blocks,forward,dt,rng){
  }
  s.haunt=s.haunt.filter(actor=>(actor.fade??1)>0);
  const event=s.horrorEvent;
- if(event&&(event.time!==director.lastEvent?.time||event.type!==director.lastEvent?.type)){director.lastEvent=event;if(!easy&&director.lastSpawn!=null&&rng()<(event.type==='delivery'?.85:event.type==='pickup'?.72:.42))director.delay=Math.min(director.delay,3+rng()*2);}
+ if(event&&(event.time!==director.lastEvent?.time||event.type!==director.lastEvent?.type)){director.lastEvent=event;if(!easy&&director.lastSpawn!=null&&rng()<(event.type==='delivery'?.85:event.type==='pickup'?.72:.42))director.delay=Math.min(director.delay,spawnCadence(3+rng()*2,difficulty.level));}
  director.delay-=dt;
  if(director.delay>0||s.haunt.length>=difficulty.maxActive)return;
- if(director.lastSpawn!=null&&(s.elapsed??0)-director.lastSpawn<difficulty.interval)return;
+ if(director.lastSpawn!=null&&(s.elapsed??0)-director.lastSpawn<spawnCadence(difficulty.interval,difficulty.level))return;
  const eligible=players.filter(p=>!closedLocker(p)&&!s.haunt.some(a=>a.state!=='disappear'&&(a.pursuit&&(!team||a.targetId===p.id)||!team&&Math.hypot(p.x-a.x,p.z-a.z)<12)));
  if(!eligible.length){director.delay=1.2;return;}
  const anchor=team?eligible[Math.floor(rng()*eligible.length)]??eligible[0]:eligible[0];
@@ -178,7 +179,7 @@ function updateSpawns(s,blocks,forward,dt,rng){
   }
  }
  spawnCue(s,s.haunt.at(-1),true);
- director.delay=difficulty.interval+Math.max(2,5-(difficulty.count-1))+rng()*7-Math.min(4,(s.states?.filter(k=>k==='DELIVERED').length??0)*3.9/missionTotal(s));
+ director.delay=spawnCadence(difficulty.interval+Math.max(2,5-(difficulty.count-1))+rng()*7-Math.min(4,(s.states?.filter(k=>k==='DELIVERED').length??0)*3.9/missionTotal(s)),difficulty.level);
 }
 // Sample the rendered wrist joints and torso through the active window.
 function attackContact(actor,s,blocks){
@@ -240,7 +241,7 @@ export function updateHaunt(root,blocks,rootForward,dt,rng=Math.random){
    return;
   }
   const previous=actor.state;
-  const i=actor.kind,type=cast[i],profile=HUNT_PROFILE[i],body={r:sizes[i],y:type.float,h:bodyHeights[i]},delta=[s.x-actor.x,s.z-actor.z],dist=Math.hypot(...delta);
+  const i=actor.kind,type=cast[i],profile=huntProfile(i,difficulty.level),hell=difficulty.level==='hell',body={r:sizes[i],y:type.float,h:bodyHeights[i]},delta=[s.x-actor.x,s.z-actor.z],dist=Math.hypot(...delta);
   const local=queryBlocks(nav,Math.min(actor.x,s.x)-2,Math.min(actor.z,s.z)-2,Math.max(actor.x,s.x)+2,Math.max(actor.z,s.z)+2);
   if(actor.state==='ceilingStalk'||actor.state==='wallDescent'){
    actor.phase+=dt*8;actor.timer=Math.max(0,actor.timer-dt);
@@ -328,7 +329,7 @@ export function updateHaunt(root,blocks,rootForward,dt,rng=Math.random){
   const repelled=lit&&(i===0||i===3);
   actor.timer=Math.max(0,actor.timer-dt);
   if(investigating){actor.state='lure';actor.pursuit=false;actor.warningHold=null;actor.strikePoints=null;}
-  else if(hiding&&(actor.lockerId===hiding.id||actor.pursuit||actor.state==='search'||dist<6)){
+  else if(hiding&&(hell?(actor.lockerId===hiding.id||actor.lastKnown&&actor.lost<2.2&&Math.hypot(actor.lastKnown[0]-entry[0],actor.lastKnown[1]-entry[1])<2.25):(actor.lockerId===hiding.id||actor.pursuit||actor.state==='search'||dist<6))){
    if(actor.lockerId!==hiding.id){
     actor.lockerId=hiding.id;actor.lockerDone=false;actor.lockerAway=null;actor.state='lockerSearch';actor.timer=12;
     actor.pursuit=false;actor.lastKnown=entry;actor.inspect=null;actor.searchPoint=null;actor.navDelay=0;actor.navPath=null;actor.navJob=null;actor.recoverPoint=null;
@@ -360,10 +361,10 @@ export function updateHaunt(root,blocks,rootForward,dt,rng=Math.random){
    // Reacquire immediately when the beam leaves the body.
    if(seen||!actor.timer){actor.state=actor.pursuit?'alert':'patrol';actor.timer=0;actor.navDelay=0;}
   }else if(actor.state==='windup'){
-   if(seen&&actor.timer>.065)actor.chargeTarget=[s.x,s.z];
+   if(seen&&actor.timer>.065)actor.chargeTarget=hell?actor.lastKnown?.slice()??actor.chargeTarget:[s.x,s.z];
    if(!actor.timer){actor.state='charge';actor.timer=.62;}
   }else if(actor.state==='charge'){
-   if(seen&&actor.timer>.30)actor.chargeTarget=[s.x,s.z];
+   if(seen&&actor.timer>.30)actor.chargeTarget=hell?actor.lastKnown?.slice()??actor.chargeTarget:[s.x,s.z];
    if(!actor.timer){actor.state='recovery';actor.timer=[.12,.16,.23,.11][i];}
   }else if(actor.state==='recovery'){
    if(!actor.timer)actor.state=actor.pursuit?'alert':heard?'search':'patrol';
@@ -377,13 +378,13 @@ export function updateHaunt(root,blocks,rootForward,dt,rng=Math.random){
   }else if(actor.pursuit){
    actor.state=seen?'alert':'search';
    if(actor.age>.65&&seen&&dist<(i===2?2.75:1.80)&&s.y<eyeHeights[i]+.24){
-    actor.state='windup';actor.timer=[.18,.22,.28,.17][i];actor.chargeTarget=[s.x,s.z];
+    actor.state='windup';actor.timer=[.18,.22,.28,.17][i];actor.chargeTarget=hell?actor.lastKnown?.slice()??[s.x,s.z]:[s.x,s.z];
    }
   }else if(heard){actor.state='search';actor.timer=5;}
   else if(actor.state==='search'&&!actor.timer){actor.state='patrol';actor.lastKnown=null;}
   // Follow one plausible continuation of the last observed motion, then sweep.
   if(actor.state==='search'&&actor.lastKnown&&!seen&&!safe&&!hiding&&!actor.trailUsed&&Math.hypot(actor.x-actor.lastKnown[0],actor.z-actor.lastKnown[1])<1.3){
-   const trail=lostTrail(actor,nav,body);if(trail){actor.lastKnown=trail.slice();actor.searchPoint=null;actor.inspect=null;actor.navDelay=0;}
+   const trail=lostTrail(actor,nav,body,profile);if(trail){actor.lastKnown=trail.slice();actor.searchPoint=null;actor.inspect=null;actor.navDelay=0;}
   }
   // Inspect likely hiding entrances using only the last known position.
   if(actor.state==='search'&&actor.lastKnown&&!seen&&!safe){
@@ -407,11 +408,13 @@ export function updateHaunt(root,blocks,rootForward,dt,rng=Math.random){
   if(actor.state==='search'&&!actor.inspect&&actor.lastKnown&&(actor.searchPoint||Math.hypot(actor.x-actor.lastKnown[0],actor.z-actor.lastKnown[1])<.75)){
    actor.searchDelay=(actor.searchDelay??0)-dt;
    if(!actor.searchPoint||actor.searchDelay<=0||Math.hypot(actor.x-actor.searchPoint[0],actor.z-actor.searchPoint[1])<.65){
-    if(actor.searchPoint&&Math.hypot(actor.x-actor.searchPoint[0],actor.z-actor.searchPoint[1])<.9)rememberSweep(actor,actor.searchPoint);
-    actor.searchDelay=1.2;
+    if(actor.searchPoint&&(hell||Math.hypot(actor.x-actor.searchPoint[0],actor.z-actor.searchPoint[1])<.9))rememberSweep(actor,actor.searchPoint);
+    actor.searchDelay=hell?1.85:1.2;
     const phase=(actor.scanPhase??0)+2.40;actor.scanPhase=phase;
     const center=actor.lastKnown;
-    for(let k=0;k<8;k++){const angle=searchBearing(actor,phase)+k*Math.PI/4,r=1.5+(k%3)*.85,x=center[0]+Math.sin(angle)*r,z=center[1]+Math.cos(angle)*r;
+    // Give collision-checked branches time to resolve; do not ping-pong between them.
+    if(hell)actor.searchPoint=hellSweep(actor,nav,body,center,(x,z)=>inMap(x,z,root));
+    for(let k=0;k<8&&(!hell||!actor.searchPoint);k++){const angle=searchBearing(actor,phase)+k*Math.PI/4,r=1.5+(k%3)*.85,x=center[0]+Math.sin(angle)*r,z=center[1]+Math.cos(angle)*r;
      if(inMap(x,z,root)&&!sweepVisited(actor,[x,z])&&clear(blocks,x,z,sizes[i],type.float,bodyHeights[i])){actor.searchPoint=[x,z];break;}}
    }
   }
@@ -419,7 +422,7 @@ export function updateHaunt(root,blocks,rootForward,dt,rng=Math.random){
   actor.aggression=approach(actor.aggression,chasing?1:actor.state==='windup'?.75:0,dt*5.5);
   if(actor.state==='patrol'&&Math.hypot(path[actor.pathIndex][0]-actor.x,path[actor.pathIndex][1]-actor.z)<.5)
    actor.pathIndex=(actor.pathIndex+actor.direction+path.length)%path.length;
-  const target=actor.state==='lockerSearch'?entry:actor.state==='lockerWait'?[(actor.lockerPaceOrigin?.[0]??actor.x)+Math.sin(actor.age*2.1)*.36,actor.lockerPaceOrigin?.[1]??actor.z]:['lockerLeave','lockerAway'].includes(actor.state)?(actor.lockerAway??[actor.x,actor.z]):actor.state==='guard'?(actor.guardPoint??[actor.x,actor.z]):actor.state==='fakeLeave'?(actor.fakeTarget??[actor.x,actor.z]):actor.state==='ambush'?[actor.x,actor.z]:actor.inspect&&(actor.state==='search'||actor.state==='inspect')?actor.inspect:(actor.state==='charge'||actor.state==='windup')?(actor.chargeTarget??actor.lastKnown??[s.x,s.z]):actor.state==='search'&&actor.lastKnown?(actor.searchPoint??actor.lastKnown):chasing?(seen?pursueVisible(actor,s,nav,body,dt):(actor.lastKnown??path[actor.pathIndex])):path[actor.pathIndex];
+  const target=actor.state==='lockerSearch'?entry:actor.state==='lockerWait'?[(actor.lockerPaceOrigin?.[0]??actor.x)+Math.sin(actor.age*2.1)*.36,actor.lockerPaceOrigin?.[1]??actor.z]:['lockerLeave','lockerAway'].includes(actor.state)?(actor.lockerAway??[actor.x,actor.z]):actor.state==='guard'?(actor.guardPoint??[actor.x,actor.z]):actor.state==='fakeLeave'?(actor.fakeTarget??[actor.x,actor.z]):actor.state==='ambush'?[actor.x,actor.z]:actor.inspect&&(actor.state==='search'||actor.state==='inspect')?actor.inspect:(actor.state==='charge'||actor.state==='windup')?(actor.chargeTarget??actor.lastKnown??[s.x,s.z]):actor.state==='search'&&actor.lastKnown?(actor.searchPoint??actor.lastKnown):chasing?(seen?pursueVisible(actor,s,nav,body,dt,profile):(actor.lastKnown??path[actor.pathIndex])):path[actor.pathIndex];
   const retreat=actor.state==='retreat';
   const still=actor.state==='inspect'||actor.state==='ambush'||(investigating&&Math.hypot(actor.x-actor.signalPoint[0],actor.z-actor.signalPoint[1])<.65);
   if(actor.navState!==actor.state){actor.navState=actor.state;actor.navDelay=0;actor.navDirect=false;if(still||retreat){actor.navPath=null;actor.navJob=null;actor.recoverPoint=null;}}
