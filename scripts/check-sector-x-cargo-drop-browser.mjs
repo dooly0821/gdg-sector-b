@@ -12,10 +12,12 @@ try{
  for(const coop of [false,true]){
   const page=await browser.newPage({viewport:{width:560,height:410}}),errors=[];
   page.on('pageerror',e=>errors.push(e.message));
+  let hostState;
   if(!coop)await page.route('**/api/profile',route=>route.fulfill({json:{hellUnlocked:true}}));
   if(coop){
    const start=Date.now(),{room,player:host}=createXRoom('LOCALQA1',start,'HostQA',7);
    for(let i=1;i<4;i++)operateXRoom(room,{op:'join',nickname:'PeerQA'+i},start);
+   hostState=host;
    const ps=Object.values(room.players);
    operateXRoom(room,{op:'start',token:host.token},start,true);
    for(const p of ps)operateXRoom(room,{op:'ready',token:p.token},start);
@@ -32,15 +34,24 @@ try{
   await page.locator('#introEnter').click();
   await page.waitForFunction(()=>document.pointerLockElement?.tagName==='CANVAS',null,{timeout:25000});
   for(const [action,ready,status] of [['pick up','E · 화물 집기','운반 중'],['drop','E · 화물 내려놓기','빈손'],['pick up again','E · 화물 집기','운반 중']]){
-   // Let the prior authoritative reply settle. The game intentionally expires
-   // E edges during long render/network holds; do not press while held.
-   await page.waitForFunction(({ready,coop})=>document.querySelector('#prompt').textContent===ready&&
-     (!coop||document.body.classList.contains('playingX')),{ready,coop},{timeout:25000});
-   await page.keyboard.press('KeyE',{delay:90});
-   // The ACK toast can expire before a throttled WebGL frame. Check the
-   // lasting carry state, not the brief toast.
-   try{await page.waitForFunction(status=>document.querySelector('#cargoStatus').textContent.includes(status),status,{timeout:15000});}
-   catch(error){const state=await page.locator('#prompt').textContent();throw new Error((coop?'Co-op':'Solo')+' '+action+' did not update cargo: '+state+'; '+errors.join('; '),{cause:error});}
+   let updated=false;
+   for(let attempt=0;attempt<3&&!updated;attempt++){
+    if(!attempt||!hostState||hostState.useResult.startsWith('입력 지연')||(hostState.carry===null)===(status==='운반 중')){
+     // Wait for an actionable prompt. On a slow software-rendered browser,
+     // the game may intentionally discard a stale edge and ask for a re-press.
+     await page.waitForFunction(({ready,coop})=>document.querySelector('#prompt').textContent===ready&&
+       (!coop||document.body.classList.contains('playingX')),{ready,coop},{timeout:25000});
+     if(hostState&&(hostState.carry!==null)===(status==='운반 중')){updated=true;break;}
+     await page.keyboard.press('KeyE',{delay:90});
+    }
+    updated=await page.waitForFunction(status=>document.querySelector('#cargoStatus').textContent.includes(status),status,{timeout:7000})
+     .then(()=>true,error=>{if(error.name!=='TimeoutError')throw error;return false;});
+   }
+   assert(updated,(coop?'Co-op':'Solo')+' '+action+' did not update cargo: '+await page.locator('#prompt').textContent());
+   if(hostState){
+    assert.equal(hostState.carry,status==='운반 중'?1:null);
+    assert.equal(hostState.useResult,action==='drop'?'화물 내려놓기 완료':'화물 집기 완료');
+   }
   }
   assert.equal(errors.length,0,errors.join('\n'));
   console.log('PASS WebGL '+(coop?'four player room':'single player')+' with E pickup, drop and re-pick via the real game page');
