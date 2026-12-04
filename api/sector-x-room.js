@@ -1,3 +1,4 @@
+import {redisREST,storageIssueField} from '../server/redis-rest.js';
 import {randomBytes} from 'node:crypto';
 import {xHostAuthorized,xRoomKey,productionCreateScript,checkedXOperation} from '../server/sector-x-access.js';
 import {createSyncEngine} from '../server/room-sync.js';
@@ -16,7 +17,7 @@ export default async function handler(req,res){
  if(!b||!['config','create','join','status','start','ready','sync','leave'].includes(b.op))fail('잘못된 요청',400);
  if(b.op==='config')return res.status(200).json({production,operatorOnly:production,maxPlayers:4});
  const url=process.env.UPSTASH_REDIS_REST_URL||process.env.KV_REST_API_URL,token=process.env.UPSTASH_REDIS_REST_TOKEN||process.env.KV_REST_API_TOKEN;if(!url||!token)fail('테스트 저장소 연결 필요',503);
- const redis=async cmd=>{const q=await fetch(url.replace(/\/$/,''),{method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:JSON.stringify(cmd),signal:AbortSignal.timeout(3000)});const d=await q.json();if(!q.ok||d.error)fail('테스트 저장소 오류',503);return d.result;};
+ const redis=cmd=>redisREST({url,token},cmd,{timeout:3000});
  const now=Date.now(),auth=()=>xHostAuthorized(b,redis,production);
  if(b.op==='create'){
   if(!(await auth()))fail(production?'운영자 코드 인증 브라우저에서만 방을 만들 수 있습니다.':'방장 해금 인증이 필요합니다.',403);
@@ -31,5 +32,5 @@ export default async function handler(req,res){
  if(b.op==='sync'){if(!Array.isArray(b.frames)||b.frames.length>48||!Number.isSafeInteger(b.seq)||b.seq<1)fail('잘못된 입력 프레임',400);return res.status(200).json(await engine.sync(key,{redis,key},b));}
  for(let i=0;i<5;i++){const raw=await redis(['GET',key]);if(!raw)fail('방 없음',404);const room=JSON.parse(raw),result=checkedXOperation(room,b,Date.now(),authorized,operateXRoom);if(Number(await redis(['EVAL',cas,1,key,raw,serializeXRoom(room),ttl]))===1)return res.status(200).json(result);}
  fail('방 동기화 경합 · 다시 시도하세요.',423);
- }catch(e){return res.status(e.status||503).json({error:e.status?e.message:'보스 테스트 서버 오류'});}
+ }catch(e){return res.status(e.status||503).json({error:e.status?e.message:'보스 테스트 서버 오류',...storageIssueField(e)});}
 }

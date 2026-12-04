@@ -18,6 +18,7 @@ jobs:
       - run: node scripts/check-sector-x-cargo-drop.mjs
       - run: node scripts/check-sector-x-cargo-matrix.mjs
       - run: node scripts/check-sector-x-rescue.mjs
+      - run: node scripts/check-redis-rest-recovery.mjs
       - run: node scripts/check-upper-plan.mjs
       - run: node scripts/check-layout-revision.mjs
       - run: node scripts/check-upper-network.mjs
