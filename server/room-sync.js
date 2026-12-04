@@ -37,7 +37,7 @@ export function createSyncEngine({read,compare,operate,serialize,error,clock=Dat
    const response=await compare(ctx,raw,next,room);
    if(!Array.isArray(response))throw error('협동 저장 서버 처리 오류입니다.',503);
    const status=Number(response[0]);
-   if(status===1){remember(key,next,room);const n=Math.max(0,(pressure.get(key)??0)-1);if(n)pressure.set(key,n);else pressure.delete(key);return results;}
+   if(status===1){remember(key,room.phase==='closed'?null:next,room.phase==='closed'?null:room);const n=Math.max(0,(pressure.get(key)??0)-1);if(n)pressure.set(key,n);else pressure.delete(key);return results;}
    if(status===3){remember(key,null);throw error('방을 찾을 수 없습니다.',404);}
    if(status===2||status===0){pressure.set(key,Math.min(8,(pressure.get(key)??0)+2));if(pressure.size>64)pressure.delete(pressure.keys().next().value);}
     if(typeof response[1]==='string'&&response[1]){raw=response[1];remember(key,raw);fresh=true;}
