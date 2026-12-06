@@ -1,0 +1,26 @@
+{
+  "name": "gdg-multiplayer",
+  "main": "cloudflare/worker.js",
+  "compatibility_date": "2025-04-07",
+  "compatibility_flags": [
+    "nodejs_compat"
+  ],
+  "workers_dev": true,
+  "preview_urls": false,
+  "durable_objects": {
+    "bindings": [
+      {
+        "name": "QA_ROOMS",
+        "class_name": "PrivateRooms"
+      }
+    ]
+  },
+  "migrations": [
+    {
+      "tag": "qa-v1",
+      "new_sqlite_classes": [
+        "PrivateRooms"
+      ]
+    }
+  ]
+}

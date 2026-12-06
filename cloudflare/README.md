@@ -1,0 +1,3 @@
+# Isolated Cloudflare QA
+
+Not a production migration. Deploy only as gdg-multiplayer on Workers Free. No Redis access or production routing changes. GET /health verifies the binding; /api/room stays offline. POST /test/room requires a private QA_ACCESS_TOKEN secret (32+ characters), configured in Cloudflare, never committed. Existing Sector B engine is reused with in-memory test rooms (maximum two, five-minute idle expiry); eviction may end sessions. Boss, profile migration, WebSocket transport, CPU/latency and browser tests are outstanding. Do not connect production until all release gates pass.
