@@ -1,7 +1,3 @@
-# Isolated Cloudflare QA
+# GDG Cloudflare isolated QA v2
 
-Not a production migration. Deploy only as gdg-multiplayer on Workers Free. No Redis access or production routing changes. GET /health verifies the binding; /api/room stays offline. POST /test/room requires a private QA_ACCESS_TOKEN secret (32+ characters), configured in Cloudflare, never committed. Existing Sector B engine is reused with in-memory test rooms (maximum two, five-minute idle expiry); eviction may end sessions. Boss, profile migration, WebSocket transport, CPU/latency and browser tests are outstanding. Do not connect production until all release gates pass.
-
-## Initial deployment check
-
-After connecting the dedicated branch, verify the first build in Cloudflare and GET `/health`. Expect `qaBinding: true`, `mode: isolated-qa`, and `online: false` until production release gates are passed. Do not route production traffic to this worker.
+This is a private staging prototype, not production. Deploy on Workers Free only. `/health` reports `qaProtocol:2` after successful deployment. The Wrangler custom build runs `node scripts/check-cloudflare-qa.mjs` before uploading. It checks 2/3/4 player lifecycle, movement and rejection paths using the existing game engine, not network latency or browser FPS. `/test/room` and `/test/ws` require the same Cloudflare secret `QA_ACCESS_TOKEN` (32+ characters), via Authorization header; never store it in Git or browser code. The websocket envelope is `{id,body}` and response `{id,status,data}`. QA public slots are simulated in a private namespace, never Vercel rooms. Standard non-hibernating sockets and in-memory rooms are temporary and may lose state on eviction. No production routes, profiles, boss auth, persistence, or browser transport are migrated. Free usage and actual network tests are required before release.

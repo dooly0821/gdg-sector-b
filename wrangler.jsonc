@@ -7,6 +7,9 @@
   ],
   "workers_dev": true,
   "preview_urls": false,
+  "build": {
+    "command": "node scripts/check-cloudflare-qa.mjs"
+  },
   "durable_objects": {
     "bindings": [
       {
