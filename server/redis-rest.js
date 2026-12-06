@@ -19,13 +19,29 @@ const wait=ms=>new Promise(r=>setTimeout(r,ms));
 // A provider quota rejection is not transient CAS contention. Suppress bursts
 // per database in this warm instance; never fabricate a successful response.
 const quotaCooldown=new Map();
-const cooldownMs={'request-quota':2000,'bandwidth-quota':2000,'rate-limited':1000};
+// Hard quotas cannot recover on a two-second retry loop. Keep rate-limit backoff unchanged.
+const cooldownMs={'request-quota':30000,'bandwidth-quota':30000,'rate-limited':1000};
+const sharedReads=new Map();
 function rejected(endpoint,issue,clock,message){
  const delay=cooldownMs[issue];
  if(delay){quotaCooldown.delete(endpoint);quotaCooldown.set(endpoint,{issue,until:clock()+delay});while(quotaCooldown.size>64)quotaCooldown.delete(quotaCooldown.keys().next().value);}
  return new RedisRestError(message,issue);
 }
-export async function redisREST({url,token},command,{timeout,fetcher=fetch,sleep=wait,clock=Date.now}){
+// Coalesce only identical concurrent PING/MGET calls; never cache a response or
+// merge gameplay GET/CAS/writes. A completed request is removed immediately.
+export async function redisREST(config,command,options){
+ const {url,token}=config;
+ if(command[0]!=='PING'&&command[0]!=='MGET')return performRedisREST(config,command,options);
+ const key=JSON.stringify([url.replace(/\/$/,''),token,command,options.timeout]);
+ let pending=sharedReads.get(key);
+ if(!pending){
+  if(sharedReads.size>=64)return performRedisREST(config,command,options);
+  pending=performRedisREST(config,command,options).finally(()=>sharedReads.delete(key));
+  sharedReads.set(key,pending);
+ }
+ const result=await pending;return Array.isArray(result)?result.slice():result;
+}
+async function performRedisREST({url,token},command,{timeout,fetcher=fetch,sleep=wait,clock=Date.now}){
  const endpoint=url.replace(/\/$/,'');
  const cooldown=quotaCooldown.get(endpoint);
  if(cooldown&&clock()<cooldown.until)throw new RedisRestError('협동 저장 서버 요청 한도 복구 대기 중입니다.',cooldown.issue);
