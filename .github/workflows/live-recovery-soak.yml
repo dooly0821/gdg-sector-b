@@ -1,0 +1,39 @@
+name: Live production isolated gameplay soak
+on:
+  push:
+    branches: [qa-live-recovery-20261207]
+permissions:
+  contents: read
+concurrency:
+  group: gdg-live-recovery-soak
+  cancel-in-progress: false
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --no-save --no-package-lock playwright
+      - run: npx playwright install chromium
+      - run: node scripts/check-live-recovery-soak.mjs
+        env:
+          QA_PLAYERS: '2'
+          QA_SECONDS: '45'
+  soak:
+    needs: smoke
+    runs-on: ubuntu-latest
+    timeout-minutes: 16
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --no-save --no-package-lock playwright
+      - run: npx playwright install chromium
+      - run: node scripts/check-live-recovery-soak.mjs
+        env:
+          QA_PLAYERS: '4'
+          QA_SECONDS: '600'
