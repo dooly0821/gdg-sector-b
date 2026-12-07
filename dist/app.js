@@ -11,7 +11,7 @@ import {sectorName,clock,telemetry,progressBar,decorateManual,updateHud} from '.
 import {normalizeNickname,escapeNickname} from './nickname.js';
 import {progressRequest,deviceKey} from './progress.js?v=20261203-access-repair';
 import {PUBLIC_SERVERS,serverName} from './public-servers.js';
-import {CoopClient,peerLayers,applyCoopSnapshot,interpolateCoopHaunt,advanceCoopPrediction,coopRenderPosition} from './multiplayer.js?v=20261204-custom-macro';
+import {CoopClient,peerLayers,applyCoopSnapshot,interpolateCoopHaunt,advanceCoopPrediction,coopRenderPosition} from './multiplayer.js?v=20261207-emergency-normal';
 import {REVIVE_SECONDS,findReviveTarget,reviveGauge} from './revive.js';
 import {spectatorTarget,spectatorCamera,rescueLayers} from './spectator.js';
 import {remoteAt} from './net-smoothing.js';
@@ -87,7 +87,7 @@ async function refreshServers(){
  try{
   const data=await new CoopClient().request('list');
   if(generation!==coopListGeneration||pane!=='coop'||coop)return;
-  drawServerList(data.servers??[]);if($('#coop-notice'))$('#coop-notice').textContent='닉네임을 입력하고 서버를 선택하세요. 최소 2명부터 시작합니다.';
+  drawServerList(data.servers??[]);if($('#coop-notice'))$('#coop-notice').textContent=data.recoveryMode?'일반 멀티 긴급 복구 서버 · 보스 및 해금 발급은 점검 중입니다.':'닉네임을 입력하고 서버를 선택하세요. 최소 2명부터 시작합니다.';
  }catch(e){if(generation===coopListGeneration&&pane==='coop'&&!coop)coopMessage(e);}
  finally{if(generation===coopListGeneration){coopListBusy=false;if(pane==='coop'&&!coop&&!coopBusy)coopListTimer=setTimeout(refreshServers,5000);}}
 }
@@ -107,6 +107,7 @@ function prepareAccessArt(){
 function refreshAccess(multiplayer=false){
  stopAccessPoll();const node=$('#paneBody [data-access-state]');if(!node)return;prepareAccessArt();
  const snap=coop?.snapshot,token=coop?.token;
+ if(multiplayer&&snap?.recoveryMode){node.textContent='일반 멀티 복구 모드 · 보스 및 해금 발급 점검 중';for(const b of node.closest('.access-panel').querySelectorAll('button'))b.disabled=true;return;}
  if(multiplayer&&snap){const chosen=!!snap.sectorXSelected;node.closest('.access-panel').dataset.state=chosen?'granted':'denied';node.textContent=chosen?'ACCESS GRANTED · SECTOR X 선택 완료 · 팀원 함께 입장':'ACCESS DENIED · 운영자 방장 인증 필요';return;}
  const job=progressRequest('status');
  job.then(v=>{if(!node.isConnected)return;if(multiplayer&&snap){node.closest('.access-panel').dataset.state=v.hostAuthorized?'granted':'denied';node.textContent=v.hostAuthorized?'ACCESS GRANTED · 방장 인증 완료 · 팀원 입장 권한 준비':'ACCESS DENIED · 방장 인증 필요';}else{accessProfile=v;node.closest('.access-panel').dataset.state=v.hellUnlocked?'granted':'denied';node.textContent=v.hellUnlocked?'ACCESS GRANTED · 개인 해금 저장됨':'ACCESS DENIED · 헬 클리어 코드 필요';const start=$('#paneBody [data-action="sector-solo"]');if(start)start.disabled=!v.hellUnlocked;}}).catch(()=>{if(node.isConnected)node.textContent='권한 확인 불가 · 일반 근무 이용 가능';}).finally(()=>{if(multiplayer&&node.isConnected&&pane==='coop'&&mode==='menu'&&coop?.snapshot?.phase==='lobby'&&coop.snapshot.you!==coop.snapshot.host)accessTimer=setTimeout(()=>refreshAccess(true),6000);});
@@ -152,7 +153,7 @@ function coopLobby(){
   const isHost=snap.host===snap.you,roster='<section class="gdg-section coop-lobby-roster"><h3>현재 팀 정보</h3>'+coopSlots(snap.players.length,snap.players,snap.you,snap.host)+'</section>';
   panel('coop','<div class="coop-code">'+serverName(snap.room)+'</div><p>접속 작업자 '+snap.players.length+' / 4</p>'+roster+teamGoals(snap.players.length)+'<section class="gdg-section shift-lobby-difficulty"><h3>근무 난이도 · 화물 '+(snap.sectorXSelected?70:snap.quota??cargoQuota(snap.players.length))+'개</h3>'+difficultyChoices(snap.sectorXSelected?'sector-x':isHost?coop.chosenDifficulty??snap.difficulty?.level??'normal':snap.difficulty?.level??'normal','coop',!isHost)+'<small>'+(snap.sectorXSelected?'SECTOR X 선택됨 · 다른 난이도를 선택하면 일반 모드로 전환됩니다.':isHost?'방장이 난이도를 선택합니다.':'방장이 난이도를 선택 중입니다.')+'</small></section>'+accessSection(true,isHost)+note+'<div class="panel-actions">'+(isHost?'<button class="primary" data-action="coop-start" '+(snap.players.length<2?'disabled':'')+'>'+(snap.sectorXSelected?'SECTOR X · 보스 근무 시작':'협동 근무 시작')+'</button>':'')+action('coop-leave','서버 목록으로')+'</div>','협동 대기실','GDG / ONLINE SHIFT');refreshAccess(true);
  }
- if($('#coop-notice'))$('#coop-notice').textContent=coopError||(snap?'방장만 시작 가능 · 최소 2명':'공개 서버 상태를 확인합니다.');
+ if($('#coop-notice'))$('#coop-notice').textContent=coopError||(snap?.recoveryMode?'일반 멀티 긴급 복구 · 헬 클리어 코드 발급은 일시 중단':snap?'방장만 시작 가능 · 최소 2명':'공개 서버 상태를 확인합니다.');
 }
 function coopMessage(e){coopError=e.message||String(e);if(mode==='loading'&&coopAwaitingStart)reportProgress(1,coopError+' · Esc: 나가기');else if(pane==='coop'&&$('#coop-notice'))$('#coop-notice').textContent=coopError;else if(mode==='game')say(coopError,3);}
 async function coopConnect(id){

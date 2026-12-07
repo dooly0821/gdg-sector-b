@@ -49,6 +49,17 @@ export class PrivateRooms extends DurableObject{
 export default {async fetch(req,env){
  const path=new URL(req.url).pathname;
  if(path==="/api/room")return json({online:false,storage:"durable-object",storageIssue:"qa-only",maxPlayers:4},503);
+ const emergencyPath=path.match(/^\/internal\/emergency\/(production|preview)\/room$/);
+ if(emergencyPath){
+  if(!["GET","POST"].includes(req.method))return fail("Method not allowed",405);
+  const scope=emergencyPath[1],expected={"production":"4d4e5873d53d4c8375011b2a0ceef8a84a630ca8aa746db4d0a4d4bef73956ae","preview":"420c7a729e6660861c97cb76324157404c0632339f0b35475868ac3d79b77dd1"}[scope];
+  const token=req.headers.get("Authorization")?.match(/^Bearer ([a-f0-9]{64})$/)?.[1];
+  if(!token)return fail("Unauthorized",401);
+  const digest=Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(token))),x=>x.toString(16).padStart(2,"0")).join("");
+  if(digest!==expected)return fail("Unauthorized",401);
+  const headers=new Headers(req.headers);headers.delete("Authorization");
+  return env.PERSISTED_QA.get(env.PERSISTED_QA.idFromName("emergency-normal-v1-"+scope)).fetch(new Request(req,{headers}));
+ }
  const qa=()=>env.QA_ROOMS.get(env.QA_ROOMS.idFromName("isolated-qa-v1"));
  if(path==="/health"&&req.method==="GET")return qa().fetch(req);
  if(path==="/test/persist-probe-v2"&&req.method==="GET"){
@@ -96,6 +107,25 @@ export class PersistedQaRooms extends DurableObject{
  }
  async fetch(req){
   const path=new URL(req.url).pathname;
+  const emergencyPath=path.match(/^\/internal\/emergency\/(production|preview)\/room$/);
+  if(emergencyPath){
+   const budget=emergencyPath[1]==="production"?70000:3000;
+   this.engine.writeLimit=budget;
+   const remaining=Math.max(0,budget-(this.engine.day===Math.floor(Date.now()/86400000)?this.engine.writes:0));
+   const health={online:remaining>0,storage:"durable-object",maxPlayers:4,netRevision:6,region:null,recoveryMode:true,bossOnline:false,remainingWrites:remaining};
+   if(req.method==="GET")return json(health,health.online?200:503);
+   if(req.method!=="POST")return fail("Method not allowed",405);
+   try{
+    const b=await readBody(req);
+    if(b?.op==="health")return json(health,health.online?200:503);
+    if(b?.op==="sectorSelect"||b?.sectorX===true)return fail("보스 멀티 인증 저장소 점검 중입니다. 일반 근무는 이용 가능합니다.",403);
+    if(b?.op==="list"&&!health.online)return json({...health,error:"오늘 무료 동기화 한도에 도달했습니다.",storageIssue:"request-quota"},503);
+    const result=this.engine.request("normal",b);
+    if(result.snapshot){result.snapshot.recoveryMode=true;result.snapshot.minPollMs=180;}
+    if(b.op==="list"){result.recoveryMode=true;result.bossOnline=false;}
+    return json(result);
+   }catch(e){return json({error:e.status?e.message:"공유 저장소 오류입니다.",...(e.status===429?{storageIssue:"request-quota"}:{})},e.status||503);}
+  }
   if(path==="/test/durable-health")return json({online:false,mode:"isolated-persistence-qa",storage:"sqlite",qaProtocol:3});
   const probe=path==="/test/persist-probe-v2";
   if((!probe&&path!=="/test/durable/ws")||req.headers.get("Upgrade")?.toLowerCase()!=="websocket")return fail("Upgrade required",426);

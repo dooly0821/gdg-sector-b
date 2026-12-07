@@ -56,7 +56,7 @@ export class CoopClient{
   if(!res.ok){const e=new Error(data.error||'서버 연결 오류');e.status=res.status;e.storageIssue=data.storageIssue;throw e;}
   const received=performance.now(),rtt=received-sent;
   this.rtt=this.rtt==null?rtt:blend(this.rtt,rtt,.2);
-  if(data.snapshot){const timing=sampleTiming(data.snapshot,sent,received);data.snapshot.netReceived=received;data.snapshot.netSample=timing.sample;data.snapshot.netRtt=rtt;data.snapshot.netTickTime=data.snapshot.serverTime-clamp(finite(data.snapshot.simLagMs),0,350);}
+  if(data.snapshot){this.minPollMs=data.snapshot.recoveryMode===true?Math.max(180,Math.min(250,finite(data.snapshot.minPollMs,180))):0;const timing=sampleTiming(data.snapshot,sent,received);data.snapshot.netReceived=received;data.snapshot.netSample=timing.sample;data.snapshot.netRtt=rtt;data.snapshot.netTickTime=data.snapshot.serverTime-clamp(finite(data.snapshot.simLagMs),0,350);}
   return data;
  }
  accept(data){
@@ -98,7 +98,7 @@ export class CoopClient{
   if(this.busy){this.pendingAction={op,extra};return;}
   this.busy=true;try{const data=await this.request(op,extra);if(this.running)this.accept(data);}catch(e){if(retryableAction(e))this.pendingAction={op,extra};else this.onError?.(e);}finally{this.busy=false;}
  }
- inputChanged(){if(!this.running||this.snapshot?.phase!=='playing')return;this.dirty=true;if(!this.busy&&this.runPoll){clearTimeout(this.timer);this.timer=setTimeout(this.runPoll,Math.max(0,30-(performance.now()-(this.lastRequestAt??0)),this.retryNotBefore-performance.now()));}}
+ inputChanged(){if(!this.running||this.snapshot?.phase!=='playing')return;this.dirty=true;if(!this.busy&&this.runPoll){clearTimeout(this.timer);this.timer=setTimeout(this.runPoll,Math.max(0,Math.max(30,this.minPollMs??0)-(performance.now()-(this.lastRequestAt??0)),this.retryNotBefore-performance.now()));}}
  // Look-only changes are already captured by motion frames at the physics rate.
  // Do not restart the network timer for every mouse movement; commands and
  // movement-key edges retain the immediate inputChanged path.
@@ -112,7 +112,7 @@ export class CoopClient{
   if(!this.running)return;
   const run=async()=>{
    if(!this.running)return;
-   const retryWait=this.retryNotBefore-performance.now();if(retryWait>0){this.timer=setTimeout(run,retryWait);return;}
+   const retryWait=Math.max(this.retryNotBefore-performance.now(),(this.minPollMs??0)-(performance.now()-(this.lastRequestAt??0)));if(retryWait>0){this.timer=setTimeout(run,retryWait);return;}
    let collided=false;
    if(!this.busy){
     this.busy=true;
@@ -129,7 +129,7 @@ export class CoopClient{
    if(this.running){
     const playing=this.snapshot?.phase==='playing',players=this.snapshot?.players?.length??2;
     const delay=pollDelay({playing,players,rtt:finite(this.rtt,120),collided,contention:this.contention??0,dirty:this.dirty||this.queue.length>0||this.motionDrain||this.motionFrames.length>=MAX_MOTION_BATCH/2,spectating:!!this.snapshot?.self?.failed,gap:this.snapshotGap??0});
-    const wait=Math.max(delay,Math.min(450,(this.failures??0)*60),quotaRetryDelay(this.storageIssue,this.failures??0));if(collided||this.failures>0)this.retryNotBefore=performance.now()+wait;this.timer=setTimeout(run,wait);
+    const wait=Math.max(delay,(this.minPollMs??0)-(performance.now()-(this.lastRequestAt??0)),Math.min(450,(this.failures??0)*60),quotaRetryDelay(this.storageIssue,this.failures??0));if(collided||this.failures>0)this.retryNotBefore=performance.now()+wait;this.timer=setTimeout(run,wait);
    }
   };this.runPoll=run;this.timer=setTimeout(run,70+Math.random()*70);
  }
