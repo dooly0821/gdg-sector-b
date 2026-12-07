@@ -8,13 +8,17 @@
   "workers_dev": true,
   "preview_urls": false,
   "build": {
-    "command": "node scripts/check-cloudflare-qa.mjs && node scripts/check-cloudflare-transport.mjs && node scripts/check-cloudflare-release.mjs"
+    "command": "node scripts/check-cloudflare-qa.mjs && node scripts/check-cloudflare-transport.mjs && node scripts/check-cloudflare-release.mjs && node scripts/check-cloudflare-durable.mjs"
   },
   "durable_objects": {
     "bindings": [
       {
         "name": "QA_ROOMS",
         "class_name": "PrivateRooms"
+      },
+      {
+        "name": "PERSISTED_QA",
+        "class_name": "PersistedQaRooms"
       }
     ]
   },
@@ -23,6 +27,12 @@
       "tag": "qa-v1",
       "new_sqlite_classes": [
         "PrivateRooms"
+      ]
+    },
+    {
+      "tag": "qa-v2-persist",
+      "new_sqlite_classes": [
+        "PersistedQaRooms"
       ]
     }
   ]

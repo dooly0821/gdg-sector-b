@@ -1,0 +1,38 @@
+import assert from "node:assert/strict";
+import {DurableQaState,durableReply} from "../cloudflare/durable-qa.js";
+let now=100000,stored=null,rejectWrite=false;
+const store={read:()=>stored?JSON.parse(stored):null,write:raw=>{if(rejectWrite)throw Error("storage unavailable");stored=raw;}};
+let state=new DurableQaState(store,{clock:()=>now});
+let seq=0;
+const call=(channel,body,operator=false)=>durableReply(state,JSON.stringify({id:++seq,channel,body}),{operator});
+const ok=(channel,body,operator=false)=>{const r=call(channel,body,operator);assert.equal(r.status,200,JSON.stringify(r.data));return r.data;};
+for(const n of [2,3,4]){
+ const a=ok("normal",{op:"create",nickname:"HOST",layoutRevision:4}),room=a.snapshot.room,tokens=[a.token];
+ for(let i=1;i<n;i++)tokens.push(ok("normal",{op:"join",room,nickname:"QA"+i,layoutRevision:4}).token);
+ const cmd=(i,op,extra={})=>ok("normal",{op,room,token:tokens[i],...extra});
+ cmd(0,"start");for(let i=0;i<n;i++)cmd(i,"ready");
+ now+=100;cmd(0,"sync",{inputSeq:1,input:{keys:["KeyW"],yaw:0,pitch:0}});
+ const before=stored;
+ state=new DurableQaState(store,{clock:()=>now});
+ assert.equal(state.normal.rooms.get(room).phase,"playing");
+ assert.equal(state.normal.rooms.get(room).players[a.snapshot.you].token,a.token);
+ rejectWrite=true;assert.equal(call("normal",{op:"leave",room,token:tokens[0]}).status,503);assert.equal(stored,before);assert.equal(Object.keys(state.normal.rooms.get(room).players).length,n);rejectWrite=false;
+ for(let i=n-1;i>=0;i--)cmd(i,"leave");
+ assert.equal(state.normal.rooms.has(room),false);
+ assert.equal(call("boss",{op:"create",nickname:"HOST",operator:true}).status,403);
+ const x=ok("boss",{op:"create",nickname:"HOST"},true),code=x.snapshot.room,xt=[x.token];
+ for(let i=1;i<n;i++)xt.push(ok("boss",{op:"join",room:code,nickname:"QA"+i}).token);
+ const xcmd=(i,op,extra={},auth=false)=>ok("boss",{op,room:code,token:xt[i],...extra},auth);
+ assert.equal(call("boss",{op:"start",room:code,token:xt[0],operator:true}).status,403);
+ assert.equal(call("boss",{op:"start",room:code,token:xt[1]},true).status,403);
+ xcmd(0,"start",{},true);for(let i=0;i<n;i++)xcmd(i,"ready");
+ state=new DurableQaState(store,{clock:()=>now});
+ now+=100;const snap=xcmd(0,"sync",{seq:1,frames:[]}).snapshot;
+ assert.equal(snap.phase,"playing");assert.equal(snap.players.length,n);assert.ok(snap.players.every(p=>!p.token));
+ assert.equal(call("boss",{op:"status",room:code,token:"0".repeat(48)}).status,401);
+ for(let i=n-1;i>=0;i--)xcmd(i,"leave");
+ assert.equal(state.boss,null);
+ console.log("PASS durable QA restart, failed-write rollback, boss operator separation",n);
+}
+let limited=new DurableQaState(store,{clock:()=>now,writeLimit:0});assert.throws(()=>limited.request("normal",{op:"create"}),{status:429});
+console.log("PASS durable QA storage budget (fixture; not measured production usage)");

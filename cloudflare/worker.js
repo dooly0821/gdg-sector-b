@@ -1,5 +1,6 @@
 import {DurableObject} from "cloudflare:workers";
 import {QaRooms,authorized,reply} from "./qa-room.js";
+import {DurableQaState,durableReply} from "./durable-qa.js";
 const json=(b,status=200)=>Response.json(b,{status,headers:{"Cache-Control":"no-store"}});
 const fail=(error,status)=>json({error},status);
 async function readBody(req){
@@ -50,6 +51,13 @@ export default {async fetch(req,env){
  if(path==="/api/room")return json({online:false,storage:"durable-object",storageIssue:"qa-only",maxPlayers:4},503);
  const qa=()=>env.QA_ROOMS.get(env.QA_ROOMS.idFromName("isolated-qa-v1"));
  if(path==="/health"&&req.method==="GET")return qa().fetch(req);
+ if(path==="/test/durable-health"&&req.method==="GET")return env.PERSISTED_QA.get(env.PERSISTED_QA.idFromName("isolated-persist-v1")).fetch(req);
+ if(path==="/test/durable/ws"&&req.method==="GET"){
+  const credential=req.headers.get("Authorization"),user=authorized(credential,env.QA_ACCESS_TOKEN),operator=authorized(credential,env.QA_OPERATOR_TOKEN);
+  if(!user&&!operator)return fail("Unauthorized",401);
+  const headers=new Headers(req.headers);headers.delete("x-gdg-qa-operator");headers.set("x-gdg-qa-operator",operator?"1":"0");headers.delete("Authorization");
+  return env.PERSISTED_QA.get(env.PERSISTED_QA.idFromName("isolated-persist-v1")).fetch(new Request(req,{headers}));
+ }
  if(path==="/test/probe-v1"&&req.method==="GET"){
   if(Date.now()>=Date.parse("2026-12-07T03:00:00Z"))return fail("Probe expired",410);
   const parts=(req.headers.get("Sec-WebSocket-Protocol")??"").split(",").map(x=>x.trim());
@@ -63,3 +71,38 @@ export default {async fetch(req,env){
  if(!authorized(req.headers.get("Authorization"),env.QA_ACCESS_TOKEN))return fail("Unauthorized",401);
  return qa().fetch(req);
 }};
+
+// Independent QA namespace. Production paths remain unavailable until explicit
+// migration, real account verification and release approval.
+export class PersistedQaRooms extends DurableObject{
+ constructor(ctx,env){
+  super(ctx,env);this.ctx=ctx;
+  const sql=ctx.storage.sql;
+  sql.exec("CREATE TABLE IF NOT EXISTS room_state (id INTEGER PRIMARY KEY CHECK(id=1), payload TEXT NOT NULL)");
+  this.engine=new DurableQaState({
+   read:()=>{const rows=sql.exec("SELECT payload FROM room_state WHERE id=1").toArray();return rows.length?JSON.parse(rows[0].payload):null;},
+   write:payload=>sql.exec("INSERT INTO room_state(id,payload) VALUES (1,?) ON CONFLICT(id) DO UPDATE SET payload=excluded.payload",payload)
+  });
+ }
+ async fetch(req){
+  const path=new URL(req.url).pathname;
+  if(path==="/test/durable-health")return json({online:false,mode:"isolated-persistence-qa",storage:"sqlite",qaProtocol:3});
+  if(path!=="/test/durable/ws"||req.headers.get("Upgrade")?.toLowerCase()!=="websocket")return fail("Upgrade required",426);
+  if(this.ctx.getWebSockets().length>=8)return fail("QA connection limit",429);
+  const pair=new WebSocketPair();
+  this.ctx.acceptWebSocket(pair[1]);
+  // Worker overwrites this internal marker after verifying the separate
+  // QA operator secret; client input cannot elevate its own privileges.
+  pair[1].serializeAttachment({operator:req.headers.get("x-gdg-qa-operator")==="1",window:0,count:0});
+  return new Response(null,{status:101,webSocket:pair[0]});
+ }
+ webSocketMessage(ws,message){
+  const a=ws.deserializeAttachment()??{},now=Date.now(),window=Math.floor(now/1000);
+  a.count=a.window===window?(a.count??0)+1:1;a.window=window;
+  if(a.count>40||typeof message!=="string"||message.length>12000){ws.close(1008,"QA limit");return;}
+  ws.serializeAttachment(a);
+  ws.send(JSON.stringify(durableReply(this.engine,message,{operator:a.operator===true})));
+ }
+ webSocketClose(ws,code,reason){try{ws.close(code===1006?1000:code,reason);}catch{}}
+ webSocketError(ws){try{ws.close(1011,"QA error");}catch{}}
+}
