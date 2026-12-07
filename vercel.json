@@ -5,5 +5,10 @@
   "outputDirectory": "dist",
   "regions": [
     "hnd1"
-  ]
+  ],
+  "functions": {
+    "api/cf-qa-probe.js": {
+      "maxDuration": 60
+    }
+  }
 }
