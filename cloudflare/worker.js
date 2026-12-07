@@ -51,6 +51,16 @@ export default {async fetch(req,env){
  if(path==="/api/room")return json({online:false,storage:"durable-object",storageIssue:"qa-only",maxPlayers:4},503);
  const qa=()=>env.QA_ROOMS.get(env.QA_ROOMS.idFromName("isolated-qa-v1"));
  if(path==="/health"&&req.method==="GET")return qa().fetch(req);
+ if(path==="/test/persist-probe-v2"&&req.method==="GET"){
+  if(Date.now()>=Date.parse("2026-12-07T03:00:00Z"))return fail("Probe expired",410);
+  const parts=(req.headers.get("Sec-WebSocket-Protocol")??"").split(",").map(x=>x.trim());
+  if(parts.length!==3||parts[0]!=="gdg-persist-v2"||! /^[a-f0-9]{64}$/.test(parts[1])||!["qa-host","qa-peer"].includes(parts[2]))return fail("Unauthorized",401);
+  const hash=Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(parts[1]))),x=>x.toString(16).padStart(2,"0")).join("");
+  if(hash!=="c0961e43c8e114874df77910b6d1f76f2e08161224a62988840a67e8d4d1c56a")return fail("Unauthorized",401);
+  const headers=new Headers(req.headers);headers.set("x-gdg-qa-operator",parts[2]==="qa-host"?"1":"0");
+  headers.set("Sec-WebSocket-Protocol","gdg-persist-v2");
+  return env.PERSISTED_QA.get(env.PERSISTED_QA.idFromName("isolated-persist-probe-v2")).fetch(new Request(req,{headers}));
+ }
  if(path==="/test/durable-health"&&req.method==="GET")return env.PERSISTED_QA.get(env.PERSISTED_QA.idFromName("isolated-persist-v1")).fetch(req);
  if(path==="/test/durable/ws"&&req.method==="GET"){
   const credential=req.headers.get("Authorization"),user=authorized(credential,env.QA_ACCESS_TOKEN),operator=authorized(credential,env.QA_OPERATOR_TOKEN);
@@ -87,20 +97,32 @@ export class PersistedQaRooms extends DurableObject{
  async fetch(req){
   const path=new URL(req.url).pathname;
   if(path==="/test/durable-health")return json({online:false,mode:"isolated-persistence-qa",storage:"sqlite",qaProtocol:3});
-  if(path!=="/test/durable/ws"||req.headers.get("Upgrade")?.toLowerCase()!=="websocket")return fail("Upgrade required",426);
+  const probe=path==="/test/persist-probe-v2";
+  if((!probe&&path!=="/test/durable/ws")||req.headers.get("Upgrade")?.toLowerCase()!=="websocket")return fail("Upgrade required",426);
+  if(probe){
+   if(Date.now()>=Date.parse("2026-12-07T03:00:00Z"))return fail("Probe expired",410);
+   const sql=this.ctx.storage.sql;
+   sql.exec("CREATE TABLE IF NOT EXISTS probe_admissions (id INTEGER PRIMARY KEY CHECK(id=1), n INTEGER NOT NULL)");
+   const allowed=this.ctx.storage.transactionSync(()=>{const n=sql.exec("SELECT n FROM probe_admissions WHERE id=1").toArray()[0]?.n??0;if(n>=9)return false;sql.exec("INSERT INTO probe_admissions(id,n) VALUES(1,?) ON CONFLICT(id) DO UPDATE SET n=excluded.n",n+1);return true;});
+   if(!allowed)return fail("Probe used",410);
+  }
   if(this.ctx.getWebSockets().length>=8)return fail("QA connection limit",429);
   const pair=new WebSocketPair();
   this.ctx.acceptWebSocket(pair[1]);
   // Worker overwrites this internal marker after verifying the separate
   // QA operator secret; client input cannot elevate its own privileges.
-  pair[1].serializeAttachment({operator:req.headers.get("x-gdg-qa-operator")==="1",window:0,count:0});
-  return new Response(null,{status:101,webSocket:pair[0]});
+  pair[1].serializeAttachment({operator:req.headers.get("x-gdg-qa-operator")==="1",window:0,count:0,probe,total:0});
+  return new Response(null,{status:101,webSocket:pair[0],...(probe?{headers:{"Sec-WebSocket-Protocol":"gdg-persist-v2"}}:{})});
  }
  webSocketMessage(ws,message){
   const a=ws.deserializeAttachment()??{},now=Date.now(),window=Math.floor(now/1000);
   a.count=a.window===window?(a.count??0)+1:1;a.window=window;
-  if(a.count>40||typeof message!=="string"||message.length>12000){ws.close(1008,"QA limit");return;}
+  a.total=(a.total??0)+1;
+  if(a.count>40||(a.probe&&a.total>32)||typeof message!=="string"||message.length>12000){ws.close(1008,"QA limit");return;}
   ws.serializeAttachment(a);
+  // Force a reload from real SQLite before every probe operation; this tests
+  // serialization continuity rather than claiming actual platform eviction.
+  if(a.probe)this.engine.reload();
   ws.send(JSON.stringify(durableReply(this.engine,message,{operator:a.operator===true})));
  }
  webSocketClose(ws,code,reason){try{ws.close(code===1006?1000:code,reason);}catch{}}

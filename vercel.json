@@ -9,6 +9,9 @@
   "functions": {
     "api/cf-qa-probe.js": {
       "maxDuration": 60
+    },
+    "api/cf-persist-probe.js": {
+      "maxDuration": 60
     }
   }
 }
