@@ -8,7 +8,7 @@
   "workers_dev": true,
   "preview_urls": false,
   "build": {
-    "command": "node scripts/check-cloudflare-qa.mjs"
+    "command": "node scripts/check-cloudflare-qa.mjs && node scripts/check-cloudflare-transport.mjs && node scripts/check-cloudflare-release.mjs"
   },
   "durable_objects": {
     "bindings": [

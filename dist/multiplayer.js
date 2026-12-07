@@ -47,10 +47,11 @@ import {pendingMacro,queueMacro} from './team-macro.js';
 export function quotaRetryDelay(issue,failures,random=Math.random){return ['request-quota','bandwidth-quota','rate-limited'].includes(issue)?Math.min(5000,1000*2**Math.min(3,Math.max(0,failures-1)))+random()*250:0;}
 export const retryableAction=e=>!e?.status||[408,423,429,500,502,503,504].includes(e.status);
 export class CoopClient{
- constructor(onState,onError,input){this.onState=onState;this.onError=onError;this.input=input;this.room=null;this.token=null;this.snapshot=null;this.seq=0;this.inputSeq=0;this.queue=[];this.running=false;this.busy=false;this.peers=new Map();this.remoteTracks=new Map();this.motionFrames=[];this.motionSeq=0;this.motionEpoch=null;this.motionAckPose=null;this.enableMotion=false;this.retryNotBefore=0;}
+ constructor(onState,onError,input,transport=null){this.transport=transport;this.onState=onState;this.onError=onError;this.input=input;this.room=null;this.token=null;this.snapshot=null;this.seq=0;this.inputSeq=0;this.queue=[];this.running=false;this.busy=false;this.peers=new Map();this.remoteTracks=new Map();this.motionFrames=[];this.motionSeq=0;this.motionEpoch=null;this.motionAckPose=null;this.enableMotion=false;this.retryNotBefore=0;}
  async request(op,extra={}){
   const sent=performance.now();this.lastRequestAt=sent;
-  const res=await fetch('/api/room',{method:'POST',headers:{'Content-Type':'application/json'},cache:'no-store',body:JSON.stringify({op,room:this.room,token:this.token,layoutRevision:4,...extra}),signal:AbortSignal.timeout(op==='sync'?3000:10000)});
+  const body={op,room:this.room,token:this.token,layoutRevision:4,...extra},signal=AbortSignal.timeout(op==='sync'?3000:10000);
+  const res=this.transport?await this.transport.request(body,{signal}):await fetch('/api/room',{method:'POST',headers:{'Content-Type':'application/json'},cache:'no-store',body:JSON.stringify(body),signal});
   let data;try{data=await res.json();}catch{const e=new Error('협동 서버 응답을 읽을 수 없습니다.');if(!res.ok)e.status=res.status;throw e;}
   if(!res.ok){const e=new Error(data.error||'서버 연결 오류');e.status=res.status;e.storageIssue=data.storageIssue;throw e;}
   const received=performance.now(),rtt=received-sent;
