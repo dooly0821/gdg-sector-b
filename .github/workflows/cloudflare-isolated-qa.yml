@@ -1,0 +1,48 @@
+name: Isolated Cloudflare browser and motion QA
+on:
+  push:
+    branches: [qa-cf-browser-20261207]
+permissions:
+  contents: read
+jobs:
+  browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {players: 2, level: normal}
+          - {players: 3, level: hard}
+          - {players: 4, level: hell}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --no-save --no-package-lock playwright ws
+      - run: npx playwright install chromium
+      - run: node scripts/check-cloudflare-browser.mjs
+        env:
+          QA_PLAYERS: ${{ matrix.players }}
+          QA_LEVEL: ${{ matrix.level }}
+  motion:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {players: 2, level: normal}
+          - {players: 3, level: hard}
+          - {players: 4, level: hell}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node scripts/check-cloudflare-qa.mjs && node scripts/check-cloudflare-transport.mjs
+      - run: node scripts/check-cloudflare-mixed-session.mjs
+        env:
+          QA_PLAYERS: ${{ matrix.players }}
+          QA_LEVEL: ${{ matrix.level }}
