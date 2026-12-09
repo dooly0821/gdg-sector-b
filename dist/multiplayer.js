@@ -98,7 +98,9 @@ export class CoopClient{
   if(this.busy){this.pendingAction={op,extra};return;}
   this.busy=true;try{const data=await this.request(op,extra);if(this.running)this.accept(data);}catch(e){if(retryableAction(e))this.pendingAction={op,extra};else this.onError?.(e);}finally{this.busy=false;}
  }
- inputChanged(){if(!this.running||this.snapshot?.phase!=='playing')return;this.dirty=true;if(!this.busy&&this.runPoll){clearTimeout(this.timer);this.timer=setTimeout(this.runPoll,Math.max(0,Math.max(30,this.minPollMs??0)-(performance.now()-(this.lastRequestAt??0)),this.retryNotBefore-performance.now()));}}
+ // Preserve an already-earlier poll deadline under repeated mouse/key events.
+ armPoll(run,delay,earlierOnly=false){const now=performance.now(),due=now+Math.max(0,delay);if(earlierOnly&&Number.isFinite(this.pollDue)&&this.pollDue<=due)return;clearTimeout(this.timer);this.pollDue=due;this.timer=setTimeout(()=>{this.pollDue=Infinity;run();},Math.max(0,due-now));}
+ inputChanged(){if(!this.running||this.snapshot?.phase!=='playing')return;this.dirty=true;if(!this.busy&&this.runPoll){const now=performance.now();this.armPoll(this.runPoll,Math.max(0,Math.max(30,this.minPollMs??0)-(now-(this.lastRequestAt??0)),this.retryNotBefore-now),true);}}
  // Look-only changes are already captured by motion frames at the physics rate.
  // Do not restart the network timer for every mouse movement; commands and
  // movement-key edges retain the immediate inputChanged path.
@@ -112,7 +114,7 @@ export class CoopClient{
   if(!this.running)return;
   const run=async()=>{
    if(!this.running)return;
-   const retryWait=Math.max(this.retryNotBefore-performance.now(),(this.minPollMs??0)-(performance.now()-(this.lastRequestAt??0)));if(retryWait>0){this.timer=setTimeout(run,retryWait);return;}
+   const retryWait=Math.max(this.retryNotBefore-performance.now(),(this.minPollMs??0)-(performance.now()-(this.lastRequestAt??0)));if(retryWait>0){this.armPoll(run,retryWait);return;}
    let collided=false;
    if(!this.busy){
     this.busy=true;
@@ -129,11 +131,13 @@ export class CoopClient{
    if(this.running){
     const playing=this.snapshot?.phase==='playing',players=this.snapshot?.players?.length??2;
     const delay=pollDelay({playing,players,rtt:finite(this.rtt,120),collided,contention:this.contention??0,dirty:this.dirty||this.queue.length>0||this.motionDrain||this.motionFrames.length>=MAX_MOTION_BATCH/2,spectating:!!this.snapshot?.self?.failed,gap:this.snapshotGap??0});
-    const wait=Math.max(delay,(this.minPollMs??0)-(performance.now()-(this.lastRequestAt??0)),Math.min(450,(this.failures??0)*60),quotaRetryDelay(this.storageIssue,this.failures??0));if(collided||this.failures>0)this.retryNotBefore=performance.now()+wait;this.timer=setTimeout(run,wait);
+    // Urgent queued inputs in recovery mode need not wait an extra client-side idle delay after a slow response. Keep the server floor and all failure backoff.
+    const urgent=playing&&!this.snapshot?.self?.failed&&!collided&&!this.failures&&(this.dirty||this.queue.length>0||this.pendingAction||this.motionDrain);
+    const wait=Math.max(urgent&&(this.minPollMs??0)>0?0:delay,(this.minPollMs??0)-(performance.now()-(this.lastRequestAt??0)),Math.min(450,(this.failures??0)*60),quotaRetryDelay(this.storageIssue,this.failures??0));if(collided||this.failures>0)this.retryNotBefore=performance.now()+wait;this.armPoll(run,wait);
    }
-  };this.runPoll=run;this.timer=setTimeout(run,70+Math.random()*70);
+  };this.runPoll=run;this.pollDue=Infinity;this.armPoll(run,70+Math.random()*70);
  }
- async leave(){const room=this.room,token=this.token;this.running=false;clearTimeout(this.timer);this.room=this.token=null;this.snapshot=null;this.pendingAction=null;this.runPoll=null;this.peers.clear();this.remoteTracks.clear();this.motionFrames=[];return retryLeave(this.request.bind(this),room,token);}
+ async leave(){const room=this.room,token=this.token;this.running=false;clearTimeout(this.timer);this.pollDue=Infinity;this.room=this.token=null;this.snapshot=null;this.pendingAction=null;this.runPoll=null;this.peers.clear();this.remoteTracks.clear();this.motionFrames=[];return retryLeave(this.request.bind(this),room,token);}
 }
 export function peerLayers(client,s,dt,group,focusId=null){
  if(!client?.snapshot)return [];
